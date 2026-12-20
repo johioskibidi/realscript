@@ -39,6 +39,16 @@ mw = 10
 mx = 0
 my = 0
 dragging = false
+wheelacc = 0
+w = 0
+wstep = 0
+textchanged = false
+forcefollow = false
+lastln = 1
+total = 1
+maxscroll = 0
+thumbh = 0
+thumby = 0
 lo = 1
 hi = 1
 has = false
@@ -457,9 +467,11 @@ every frame
     else
       buf = split(txt, "")
     end
-    cursor = length(buf) + 1
-    anchor = cursor
+    cursor = 1
+    anchor = 1
     scroll = 0
+    lastln = 1
+    wheelacc = 0
     fname = filename()
     prevtext = txt
     savedtext = txt
@@ -529,6 +541,7 @@ every frame
       cursor = length(buf) + 1
       anchor = cursor
       prevtext = snap
+      forcefollow = true
       dragging = false
       msg = "Undo"
       msgframes = 60
@@ -547,6 +560,7 @@ every frame
       cursor = length(buf) + 1
       anchor = cursor
       prevtext = snap
+      forcefollow = true
       dragging = false
       msg = "Redo"
       msgframes = 60
@@ -765,7 +779,8 @@ every frame
 
   # Remember the old text for undo when the text changes
   cur = join(buf, "")
-  if cur != prevtext
+  textchanged = cur != prevtext
+  if textchanged
     undo = put(undo, prevtext)
     if length(undo) > 80
       undo = drop_first(undo)
@@ -781,16 +796,41 @@ every frame
   word = word_before(buf, cursor)
   sug = suggest(word)
 
-  # Keep the cursor line on screen
-  if ln - 1 < scroll
-    scroll = ln - 1
+  # Mouse wheel: scroll the text up and down
+  w = wheel()
+  if w != 0
+    wheelacc = wheelacc + w
+    wstep = round(wheelacc / 100)
+    if wstep != 0
+      scroll = scroll + wstep
+      wheelacc = wheelacc - wstep * 100
+    end
   end
-  if ln - 1 >= scroll + 21
-    scroll = ln - 21
+  total = line_at(buf, length(buf) + 1)
+  maxscroll = total - 21
+  if maxscroll < 0
+    maxscroll = 0
+  end
+  if scroll > maxscroll
+    scroll = maxscroll
   end
   if scroll < 0
     scroll = 0
   end
+  # Auto scroll: keep the cursor line on screen when the cursor moves or text changes
+  if ln != lastln or textchanged or forcefollow
+    if ln - 1 < scroll
+      scroll = ln - 1
+    end
+    if ln - 1 >= scroll + 21
+      scroll = ln - 21
+    end
+    if scroll < 0
+      scroll = 0
+    end
+  end
+  lastln = ln
+  forcefollow = false
   if msgframes > 0
     msgframes = msgframes - 1
   end
@@ -840,7 +880,7 @@ every frame
 
   # Text lines, with syntax colors and selection
   lines = split(join(buf, ""), "\n")
-  y = 82
+  y = 82 - scroll * 24
   num = 0
   nw = monowidth(16)
   lineStart = 1
@@ -886,6 +926,20 @@ every frame
   # Cursor
   cy = 82 + (ln - 1 - scroll) * 24
   rect(80 + col * mw, cy - 19, 2, 23, "#58a6ff")
+
+  # Scrollbar
+  if total > 21
+    roundrect(944, 52, 6, 530, 3, "#151e29")
+    thumbh = 530 * 21 / total
+    if thumbh < 32
+      thumbh = 32
+    end
+    if maxscroll < 1
+      maxscroll = 1
+    end
+    thumby = 52 + (530 - thumbh) * scroll / maxscroll
+    roundrect(944, thumby, 6, thumbh, 3, "#3b4756")
+  end
 
   # Status bar
   rect(0, 590, 960, 50, "#11161d")

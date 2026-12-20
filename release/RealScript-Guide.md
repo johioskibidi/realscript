@@ -624,6 +624,7 @@ in 2D games and in 3D games.
 | `mousey()` | The mouse point down the game, from the top. The number is in game pixels. It starts in the middle. |
 | `mousedown()` | `true` while the mouse button is held down after a press on the game. |
 | `clicked()` | `true` only on the frame when the mouse button goes down on the game. |
+| `wheel()` | How far the mouse wheel moved this frame. Positive when you scroll down. It is 0 when the wheel did not move. |
 
 ```
 # Move a ball with the arrow keys. Move it up and down with the mouse.
@@ -793,7 +794,7 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/blockworld.rs` | A block-style world with a walking block player. |
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
-| `examples/editor.rs` | A live text editor with syntax colors, line numbers, mouse selection, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
+| `examples/editor.rs` | A live text editor with syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
 
 More commands to try in the REPL (`realscript repl`):
 

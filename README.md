@@ -1,4 +1,4 @@
-# RealScript 1.7.0
+# RealScript 1.7.1
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -157,7 +157,7 @@ every frame ... end            draw each frame:
                                 2D: rect, circle, line, pic, label, clear
                                 3D: camera, box, sphere, model, label
 input (in a game)              key("left"), keypressed("space"), mousex(), mousey(),
-                                mousedown(), clicked()
+                                mousedown(), clicked(), wheel()
 n = fetchfile("http://...", "file")   download a file (http only)
 ok = fetchaudio("http://...", "song") download and check a sound file
 ok = fetchvideo("http://...", "clip") download and check a video file
