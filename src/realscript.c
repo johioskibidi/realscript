@@ -640,6 +640,7 @@ typedef struct { char *kind; double n[6]; char *s; char *s2; } GOp;
 typedef struct { GOp *ops; int n; } GFrame;
 static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_width = 800, g_height = 600;
 static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
+static int g_fullapp = 0; /* 1 = show only the app canvas, with no page heading or badge */
 /* 3D scene and models from a RealScript Studio project (.rsp) */
 typedef struct { int kind; char *name; double n[7]; char *color; } SceneObj; /* kind 0 cube, 1 sphere, 2 model */
 typedef struct { char *name; double *verts; int nverts; int *faces; int nfaces; } ModelDef; /* verts: x,y,z flat; faces: 0-based triangle indices */
@@ -721,6 +722,7 @@ static void apply_setting(const char *name, Value v) {
     else if (seq(name, "height") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_height = (int)x; }
     else if (seq(name, "frames") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 3600) x = 3600; g_set_frames = (int)x; }
     else if (seq(name, "fps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 120) x = 120; g_fps = (int)x; }
+    else if (seq(name, "fullapp") == 0) g_fullapp = truthy(v);
     else if (seq(name, "mode") == 0) {
         if (v.type == V_STR) g_mode3d = (seq(v.str, "3d") == 0 || seq(v.str, "3D") == 0 || seq(v.str, "3") == 0);
         else g_mode3d = (v.num >= 2.5);
@@ -731,7 +733,7 @@ static void reset_run(void) {
     int i;
     genv = env_new(0);
     g_gui = 0; g_game = 0; g_loop = 1; g_set_frames = 240; g_fps = 60; g_width = 800; g_height = 600;
-    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0;
+    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0;
     g_nscene = 0; g_nmodels = 0; g_mode3d = 0;
     g_nitems = 0; g_nmovie = 0; cur_nops = 0; g_finished = 0; g_live = 0;
     g_start = 0; g_frame = 0; g_prog = 0; had_error = 0;
@@ -1092,6 +1094,30 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         if (!need_args(name, n, 0, line)) return nul;
         return v_bool(0);
     }
+    /* ---- page file, clipboard and text box helpers (they run in the live page) ---- */
+    if (seq(name, "savefile") == 0) {
+        if (!need_args(name, n, 2, line)) return nul;
+        return v_bool(0);
+    }
+    if (seq(name, "asktext") == 0) {
+        char *ans;
+        if (n < 1 || n > 2) { fail_at(line, "Use: asktext(\"Question\", \"start text\")"); return nul; }
+        { char *q = val_str(a[0]); emit(q); emit(" "); }
+        ans = input_line();
+        return v_str(ans);
+    }
+    if (seq(name, "openfile") == 0 || seq(name, "filedone") == 0 || seq(name, "pasted") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_bool(0);
+    }
+    if (seq(name, "filetext") == 0 || seq(name, "filename") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_str("");
+    }
+    if (seq(name, "clipcopy") == 0) {
+        if (!need_args(name, n, 1, line)) return nul;
+        return v_bool(0);
+    }
     /* ---- game engine drawing ---- */
     if (seq(name, "rect") == 0) {
         if (!need_args(name, n, 5, line)) return nul;
@@ -1316,7 +1342,8 @@ static Value eval(Node *e, Env *env) {
 static int is_setting_name(const char *n) {
     return seq(n, "gui") == 0 || seq(n, "game") == 0 || seq(n, "title") == 0 || seq(n, "theme") == 0 ||
            seq(n, "background") == 0 || seq(n, "color") == 0 || seq(n, "loop") == 0 || seq(n, "width") == 0 ||
-           seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "mode") == 0;
+           seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "mode") == 0 ||
+           seq(n, "fullapp") == 0;
 }
 
 static int call_command(Cmd *c, Value *args, int argc, Value *out) {
@@ -1496,7 +1523,10 @@ static int exec_block(Node *blk, Env *env) {
 
 static int name_is_input(const char *n) {
     return seq(n, "key") == 0 || seq(n, "keypressed") == 0 || seq(n, "mousex") == 0 ||
-           seq(n, "mousey") == 0 || seq(n, "mousedown") == 0 || seq(n, "clicked") == 0;
+           seq(n, "mousey") == 0 || seq(n, "mousedown") == 0 || seq(n, "clicked") == 0 ||
+           seq(n, "savefile") == 0 || seq(n, "asktext") == 0 || seq(n, "openfile") == 0 ||
+           seq(n, "filedone") == 0 || seq(n, "filetext") == 0 || seq(n, "filename") == 0 ||
+           seq(n, "clipcopy") == 0 || seq(n, "pasted") == 0;
 }
 static int node_uses_input(Node *n) {
     int i;
@@ -1846,12 +1876,16 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,last=0,acc=0,stopped=false;\n");
     sb_add(b, "function KN(k){k=String(k).toLowerCase();if(k===' '||k==='space'||k==='spacebar')return 'space';if(k==='arrowleft'||k==='leftarrow')return 'left';if(k==='arrowright'||k==='rightarrow')return 'right';if(k==='arrowup'||k==='uparrow')return 'up';if(k==='arrowdown'||k==='downarrow')return 'down';if(k==='esc')return 'escape';if(k==='return')return 'enter';if(k==='ctrl')return 'control';return k;}\n");
     sb_add(b, "function EK(e){var k=e.key;if(!k||k==='Unidentified'){k=e.code||'';if(k.indexOf('Key')===0)k=k.slice(3);else if(k.indexOf('Digit')===0)k=k.slice(5);}return KN(k);}\n");
-    sb_add(b, "window.addEventListener('keydown',function(e){var k=EK(e);if(!KEY[k])PRESS[k]=true;KEY[k]=true;if(k==='space'||k==='left'||k==='right'||k==='up'||k==='down')e.preventDefault();});\n");
+    sb_add(b, "var KF=null;function ensureKeyFocus(){try{if(!KF){KF=document.createElement('textarea');KF.setAttribute('autocapitalize','off');KF.setAttribute('autocorrect','off');KF.setAttribute('autocomplete','off');KF.setAttribute('spellcheck','false');KF.setAttribute('aria-hidden','true');KF.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;border:0;padding:0;margin:0;resize:none;overflow:hidden;z-index:-1';KF.addEventListener('input',function(){KF.value='';});document.body.appendChild(KF);}KF.focus({preventScroll:true});}catch(e){try{if(KF)KF.focus();}catch(_){}}}\n");
+    sb_add(b, "function onKey(e){var k=EK(e);if(!KEY[k])PRESS[k]=true;KEY[k]=true;if(k==='space'||k==='tab'||k==='backspace'||k==='left'||k==='right'||k==='up'||k==='down')e.preventDefault();}\n");
+    sb_add(b, "window.addEventListener('keydown',onKey);document.addEventListener('keydown',onKey);\n");
     sb_add(b, "window.addEventListener('keyup',function(e){KEY[EK(e)]=false;});\n");
     sb_add(b, "window.addEventListener('blur',function(){KEY={};MD=false;});\n");
+    sb_add(b, "document.addEventListener('visibilitychange',function(){KEY={};MD=false;});\n");
+    sb_add(b, "window.addEventListener('error',function(ev){try{var d=document.getElementById('rserr');if(!d){d=document.createElement('div');d.id='rserr';d.style.cssText='position:fixed;left:8px;bottom:8px;z-index:9999;max-width:90vw;background:#3a0d12;color:#ffd7d7;font:12px monospace;padding:8px 12px;border-radius:8px;white-space:pre-wrap';document.body.appendChild(d);}d.textContent='RealScript error: '+(ev.message||'unknown');}catch(_){}});\n");
     sb_add(b, "function setm(e){var r=cv.getBoundingClientRect();MX=(e.clientX-r.left)*cv.width/(r.width||1);MY=(e.clientY-r.top)*cv.height/(r.height||1);}\n");
-    sb_add(b, "cv.style.touchAction='none';\n");
-    sb_add(b, "cv.addEventListener('pointerdown',function(e){setm(e);MD=true;CLICK=true;if(e.preventDefault)e.preventDefault();});\n");
+    sb_add(b, "cv.style.touchAction='none';cv.style.outline='none';\n");
+    sb_add(b, "cv.addEventListener('pointerdown',function(e){setm(e);MD=true;CLICK=true;if(e.preventDefault)e.preventDefault();ensureKeyFocus();});\n");
     sb_add(b, "window.addEventListener('pointermove',function(e){setm(e);});\n");
     sb_add(b, "window.addEventListener('pointerup',function(){MD=false;});\n");
     sb_add(b, "window.addEventListener('pointercancel',function(){MD=false;});\n");
@@ -1866,6 +1900,17 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_mousey(){return MY;}\n");
     sb_add(b, "function B_mousedown(){return MD;}\n");
     sb_add(b, "function B_clicked(){return CLICK;}\n");
+    sb_add(b, "var FILETXT='',FILENAME='',FILEDONE=false,PASTED='';\n");
+    sb_add(b, "function B_savefile(name,text){try{var b=new Blob([S(text)],{type:'text/plain;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=S(name)||'file.txt';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){try{URL.revokeObjectURL(a.href);}catch(_){}if(a.parentNode)a.parentNode.removeChild(a);},800);return true;}catch(e){return false;}}\n");
+    sb_add(b, "function B_asktext(msg,def){try{var r=window.prompt(S(msg),def===undefined?'':S(def));return r===null?'':String(r);}catch(e){return '';}}\n");
+    sb_add(b, "function B_openfile(){try{var inp=document.getElementById('rsfile');if(!inp){inp=document.createElement('input');inp.type='file';inp.id='rsfile';inp.style.display='none';inp.accept='.rs,.rsp,.txt,.md,.html,.js,.json,.csv,text/*';inp.addEventListener('change',function(){var f=inp.files&&inp.files[0];if(!f)return;var rd=new FileReader();rd.onload=function(){FILETXT=String(rd.result||'');FILENAME=f.name;FILEDONE=true;inp.value='';};rd.readAsText(f);});document.body.appendChild(inp);}inp.value='';inp.click();return true;}catch(e){return false;}}\n");
+    sb_add(b, "function B_filedone(){if(FILEDONE){FILEDONE=false;return true;}return false;}\n");
+    sb_add(b, "function B_filetext(){return FILETXT;}\n");
+    sb_add(b, "function B_filename(){return FILENAME;}\n");
+    sb_add(b, "function B_clipcopy(t){try{var s=S(t);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).catch(function(){});return true;}var ta=document.createElement('textarea');ta.value=s;ta.style.position='fixed';ta.style.left='-9999px';document.body.appendChild(ta);ta.select();var ok=document.execCommand('copy');if(ta.parentNode)ta.parentNode.removeChild(ta);return !!ok;}catch(e){return false;}}\n");
+    sb_add(b, "function B_pasted(){if(PASTED){var s=PASTED;PASTED='';return s;}return '';}\n");
+    sb_add(b, "document.addEventListener('paste',function(e){try{var t=(e.clipboardData||window.clipboardData).getData('text');if(t)PASTED=PASTED+t;}catch(_){}});\n");
+    sb_add(b, "setTimeout(function(){try{ensureKeyFocus();}catch(e){}},60);\n");
     sb_add(b, "function B_random(a,b){a=+a;b=+b;if(b<a){var t=a;a=b;b=t;}return Math.floor(a+Math.random()*(b-a+1));}\n");
     sb_add(b, "function B_ask(){return '';}\n");
     sb_add(b, "function B_length(x){if(typeof x==='string'||Array.isArray(x))return x.length;return 0;}\n");
@@ -1944,7 +1989,7 @@ static void add_game_script(SB *b) {
     int f, k;
     const char *bg = color_norm(g_bg ? g_bg : "#000000");
     int is3d = g_mode3d || g_nscene > 0 || g_nmodels > 0;
-    sb_add(b, "<div class=\"item\"><canvas id=\"game\" width=\""); sb_num(b, (double)g_width); sb_add(b, "\" height=\""); sb_num(b, (double)g_height); sb_add(b, "\"></canvas></div>\n");
+    sb_add(b, "<div class=\"item\"><canvas id=\"game\" tabindex=\"0\" width=\""); sb_num(b, (double)g_width); sb_add(b, "\" height=\""); sb_num(b, (double)g_height); sb_add(b, "\"></canvas></div>\n");
     sb_add(b, "<script>\n");
     if (g_live) { add_live_js(b, is3d, bg); return; }
     if (is3d) emit_scene_js(b);
@@ -2022,6 +2067,7 @@ static void add_game_script(SB *b) {
 
 static char *build_page(void) {
     SB b; int i, j, light = g_theme && seq(g_theme, "light") == 0;
+    int full = g_fullapp;
     const char *title = g_title ? g_title : "RealScript";
     sb_init(&b);
     for (i = 1; i < g_nitems; i++) {
@@ -2034,15 +2080,22 @@ static char *build_page(void) {
     sb_add(&b, "</title>\n<style>\n");
     if (light) sb_add(&b, "body{margin:0;font-family:system-ui,'Segoe UI',Arial,sans-serif;background:#f4f6fb;color:#12151c}\n");
     else sb_add(&b, "body{margin:0;font-family:system-ui,'Segoe UI',Arial,sans-serif;background:#0e1116;color:#e8edf4}\n");
-    sb_add(&b, ".page{max-width:920px;margin:0 auto;padding:28px 20px 60px}\nh1{font-size:34px;margin:8px 0 22px}\n.item{margin:16px 0;line-height:1.55;font-size:20px;white-space:pre-wrap}\n.item img{max-width:100%;border-radius:16px;display:block}\n.item video{max-width:100%;border-radius:16px;display:block;background:#000}\ncanvas{display:block;width:100%;height:auto;background:#000;border-radius:16px}\n.badge{margin-top:34px;font-size:13px;opacity:.55;text-align:center}\n</style></head><body>\n<div class=\"page\">\n");
-    sb_add(&b, "<h1>"); html_esc(&b, title); sb_add(&b, "</h1>\n");
+    sb_add(&b, ".page{max-width:920px;margin:0 auto;padding:28px 20px 60px}\nh1{font-size:34px;margin:8px 0 22px}\n.item{margin:16px 0;line-height:1.55;font-size:20px;white-space:pre-wrap}\n.item img{max-width:100%;border-radius:16px;display:block}\n.item video{max-width:100%;border-radius:16px;display:block;background:#000}\ncanvas{display:block;width:100%;height:auto;background:#000;border-radius:16px}\n.badge{margin-top:34px;font-size:13px;opacity:.55;text-align:center}\n");
+    if (full) {
+        const char *fbg = color_norm(g_bg ? g_bg : (light ? "#f4f6fb" : "#0e1116"));
+        sb_add(&b, "html,body{height:100%;overflow:hidden}\nbody{background:"); sb_add(&b, fbg);
+        sb_add(&b, "}\n.full .page{max-width:none;margin:0;padding:0}\n.full .item{margin:0;line-height:0}\n.full canvas{display:block;width:100vw;height:100vh;max-width:none;border-radius:0;background:"); sb_add(&b, fbg); sb_add(&b, "}\n");
+    }
+    sb_add(&b, "</style></head><body"); if (full) sb_add(&b, " class=\"full\""); sb_add(&b, ">\n<div class=\"page\">\n");
+    if (!full) { sb_add(&b, "<h1>"); html_esc(&b, title); sb_add(&b, "</h1>\n"); }
     for (i = 0; i < g_nitems; i++) {
         if (g_items[i].kind == 0) { sb_add(&b, "<div class=\"item\">"); html_esc(&b, g_items[i].s); sb_add(&b, "</div>\n"); }
         else if (g_items[i].kind == 1) { sb_add(&b, "<div class=\"item\"><img src=\""); html_esc(&b, g_items[i].s); sb_add(&b, "\" alt=\"RealScript image\"></div>\n"); }
         else { sb_add(&b, "<div class=\"item\"><video controls preload=\"metadata\" playsinline src=\""); html_esc(&b, g_items[i].s); sb_add(&b, "\"></video></div>\n"); }
     }
     if (g_game && (g_nmovie > 0 || g_live)) add_game_script(&b);
-    sb_add(&b, "<div class=\"badge\">Made with RealScript</div>\n</div>\n</body></html>\n");
+    if (!full) sb_add(&b, "<div class=\"badge\">Made with RealScript</div>\n");
+    sb_add(&b, "</div>\n</body></html>\n");
     return sb_take(&b);
 }
 
@@ -2477,7 +2530,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.6.0 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.7.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2509,8 +2562,8 @@ static void cmd_ext_list(const char *argv0) {
         n++;
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
-    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, clear\n  camera, box, sphere, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked (live game input)\n");
-    printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, loop, mode\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, sphere, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked (live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
+    printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
     char *base = sdup(name);
@@ -2546,7 +2599,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.6.0 - the easy language that makes pages and games.\n"
+"RealScript 1.7.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -2587,6 +2640,7 @@ static void print_help(void) {
 "  every frame ... end            Draw one frame with the drawing commands\n"
 "  frames = 300   fps = 60        How many frames to record, and how fast to play\n"
 "  loop = enabled                 Play the frames again and again\n"
+"  fullapp = true                 Show only the game or app. No page heading, no badge\n"
 "  if ... else ... end            Pick a path. Also: if ... then ... (one line)\n"
 "  repeat 10 times ... end        Loop. Also: repeat while ... end, repeat forever ... end\n"
 "  for i from 1 to 10 ... end     Count. Add: step 2. Also: for x in mylist ... end\n"
@@ -2603,6 +2657,12 @@ static void print_help(void) {
 "        frame the key goes down. mousex() mousey() give the mouse point on the game.\n"
 "        mousedown() is true while the mouse button is held. clicked() is true on the\n"
 "        frame of a click. Games that use input run live while the page is open.\n"
+"  Live page helpers (they work in a live game page):\n"
+"        savefile(name, text) saves text as a file download. asktext(q, start)\n"
+"        shows a text box and gives the answer. openfile() opens a file picker.\n"
+"        filedone() is true once after a file loads. filetext() gives its text.\n"
+"        filename() gives its name. clipcopy(text) copies text. pasted() gives\n"
+"        text the user pasted.\n"
 "  Built-in commands: random(a,b) length(x) upper(s) lower(s) join(list,sep)\n"
 "        split(s,sep) put(list,x) contains(x,y) number(s) str(x) abs(x) round(x)\n"
 "        floor(x) ceil(x) sqrt(x) sin(x) cos(x) min(a,b) max(a,b) now() ask(prompt)\n"
@@ -2624,11 +2684,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.6.0\nType: realscript help\n");
+        printf("RealScript 1.7.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.6.0\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.7.0\n"); return 0; }
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }

@@ -1,4 +1,4 @@
-# RealScript 1.6.0
+# RealScript 1.7.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -116,6 +116,12 @@ Make a game playable with keyboard and mouse input in `every frame`:
 `clicked()`. A game that uses these runs its code live while the page is open.
 Try `realscript examples/pong.rs run` for a complete playable Pong game.
 
+Add `fullapp = true` to a game or app script to show only the canvas. The page
+heading and the "Made with RealScript" badge are removed, and the canvas fills
+the window. `realscript examples/editor.rs run` shows a full text editor made
+this way, with syntax colors, mouse selection, Open and Save As, undo and redo,
+and Tab autocomplete.
+
 Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
 engine.
 
@@ -146,6 +152,7 @@ text(1) Hello                  add a text line (number 1-100000 sorts it)
 fetchimage(2) https://.../a.png  add an image (number 1-100000 sorts it)
 game = enabled                 make a game canvas
 mode = "2d"  or  mode = "3d"   choose the game drawing mode
+fullapp = true                 show only the game or app (no heading, no badge)
 every frame ... end            draw each frame:
                                 2D: rect, circle, line, pic, label, clear
                                 3D: camera, box, sphere, model, label
@@ -154,6 +161,11 @@ input (in a game)              key("left"), keypressed("space"), mousex(), mouse
 n = fetchfile("http://...", "file")   download a file (http only)
 ok = fetchaudio("http://...", "song") download and check a sound file
 ok = fetchvideo("http://...", "clip") download and check a video file
+savefile("notes.txt", text)    save text as a file (live page)
+asktext("File name?", "a.rs")  text box in the page (live page)
+openfile()  filedone()         open a file, then check when it is ready (live page)
+filetext()  filename()         text and name of the opened file (live page)
+clipcopy(text)  pasted()       clipboard copy and paste text (live page)
 say "Hello"                    print a line
 name = ask("Name?")            ask a question
 if ... else ... end            choose

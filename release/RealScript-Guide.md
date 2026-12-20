@@ -430,6 +430,22 @@ A command without `return` gives `nothing`.
 | `fetchaudio(url, path)` | true if an audio file was saved | `fetchaudio("http://example.com/song.mp3", "song.mp3")` |
 | `fetchvideo(url, path)` | true if a video file was saved | `fetchvideo("http://example.com/clip.mp4", "clip.mp4")` |
 | `fetchvideo(n) url` | adds a video player to the page | `fetchvideo(2) http://example.com/clip.mp4` |
+| `savefile(name, text)` | save text as a file download (live page) | `savefile("notes.txt", "Hello")` |
+| `asktext(question, start)` | show a text box and give the answer (live page) | `name = asktext("File name?", "notes.txt")` |
+| `openfile()` | open the file picker (live page) | `openfile()` |
+| `filedone()` | `true` one time after a chosen file loads | `if filedone() ... end` |
+| `filetext()` | the text of the loaded file | `t = filetext()` |
+| `filename()` | the name of the loaded file | `n = filename()` |
+| `clipcopy(text)` | copy text to the clipboard | `clipcopy("Hi")` |
+| `pasted()` | the text the user pasted, one time | `t = pasted()` |
+
+`savefile`, `asktext`, `openfile`, `filedone`, `filetext`, `filename`, `clipcopy`
+and `pasted` work in a live page (a game that uses keyboard or mouse input).
+`openfile()` opens the file picker. Then check `filedone()` in `every frame`:
+it is `true` one time when the file is ready. Read its text with `filetext()` and
+its name with `filename()`. `asktext` shows a small text box in the browser.
+`savefile` downloads the text as a file. `pasted()` gives the text from the last
+Ctrl+V in the page. See `examples/editor.rs` for a full example.
 
 `fetchfile`, `fetchaudio` and `fetchvideo` download from `http://` links only (there
 is no https). If you leave the path empty, the file name comes from the link.
@@ -459,6 +475,7 @@ normal browser opens it.
 | `gui = enabled` | | Turn the page on. `gui = disabled` turns it off. |
 | `title = "..."` | `title = "My Page"` | Big heading and window title. |
 | `theme = dark` | or `theme = light` | Page colors. |
+| `fullapp = true` | | Show only the game or app. No page heading and no "Made with RealScript" badge. |
 | `color = "#dbe7f5"` | | Default game text color. |
 | `background = "#101830"` | | Game background color. |
 | `width = 800` | `height = 600` | Game size. From 100 to 2000. |
@@ -525,6 +542,10 @@ Set `game = enabled` to make a game canvas. RealScript runs your `every frame`
 block again and again and records a drawing for each frame. Then it saves a page
 with an HTML canvas player and opens it. The player shows the frames in your
 app window at `fps` frames per second.
+
+Add `fullapp = true` to show only the canvas. The page heading and the "Made with
+RealScript" badge are removed, and the canvas fills the whole window. This is
+good for apps and editors like `examples/editor.rs`.
 
 Use `mode = "2d"` for flat 2D drawing (rectangles, circles, pictures) and
 `mode = "3d"` for 3D drawing (boxes, spheres, models, a camera). If you do not
@@ -772,7 +793,7 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/blockworld.rs` | A block-style world with a walking block player. |
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
-| `examples/editor.rs` | A live text editor with line numbers, a status bar, and Tab autocomplete for RealScript words. Run it with `realscript examples/editor.rs run`. |
+| `examples/editor.rs` | A live text editor with syntax colors, line numbers, mouse selection, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
 
 More commands to try in the REPL (`realscript repl`):
 
