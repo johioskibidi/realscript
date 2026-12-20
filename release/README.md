@@ -1,4 +1,4 @@
-# RealScript 1.8.2
+# RealScript 1.8.3
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -130,7 +130,9 @@ flat ground or water rectangle drawn under everything. `lockmouse()` locks the
 mouse to the game after a click, `locked()` tells you if it is locked, and
 `movedx()` / `movedy()` give the mouse movement this frame for mouse look.
 Try `realscript examples/oceancity.rs run` for a 3D open-world city demo with
-cars, boats, enterable buildings and a map.
+a 400 by 400 island, downtown towers, beaches and docks, cars, boats, enterable
+buildings, a zoomed minimap and a full map (M) where you click to set a
+waypoint with a 3D beacon and distance counter.
 
 Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
 engine.

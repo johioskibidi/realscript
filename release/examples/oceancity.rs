@@ -1,9 +1,10 @@
 # Ocean City - an open-world 3D city game made in RealScript.
-# An original game, not a GTA game. Explore the island on foot, drive cars,
-# sail boats, walk into buildings, and deliver parcels for cash.
+# An original game, not a GTA game. Explore a big island on foot, drive cars,
+# sail boats, walk into buildings, deliver parcels, and set your own waypoints.
 # Click the game to lock the mouse. Esc frees the mouse.
 # Keys: WASD move or drive. Shift run or brake. Space jump.
-#       F enter or leave a car or boat. M big map. R reset. Esc free mouse.
+#       F enter or leave a car or boat. M map (click the map to set a waypoint).
+#       C clear waypoint. R reset. Esc free mouse.
 
 game = enabled
 mode = "3d"
@@ -31,6 +32,9 @@ score = 0
 spoti = 1
 mkx = 20
 mkz = 2
+wayx = 0
+wayz = 0
+wayon = 0
 msg = ""
 msgframes = 0
 mapon = 0
@@ -85,12 +89,10 @@ mx0 = 0
 my0 = 0
 mcx = 0
 mcy = 0
-msc = 0.7636
-bs = 2.1
+msc = 1.05
+bs = 1.0667
 bcx = 0
 bcy = 0
-kx = 0
-kz = 0
 kmh = 0
 stat = ""
 helptext = ""
@@ -103,90 +105,163 @@ tcy = 0
 tcz = 0
 blk = []
 cb = []
+bxlist = []
+bzlist = []
+roomcells = []
+parkcells = []
+beachcells = []
+pcolors = []
+hroads = []
+vroads = []
+treepark = []
+palms = []
+bx = 0
+bz = 0
+bi9 = 0
+near = 0
+h1 = 0
+h2 = 0
+c1 = ""
+c2 = ""
+rc = []
+pk = []
+bc = []
+tp = []
+useb = false
+hr = 0
+vr = 0
+skipc = 0
+ddx = 0
+ddz = 0
+dd = 0
+lim = 0
+bp = []
+wp = []
+wdist = 0
+mmx = 0
+mmy = 0
+wxw = 0
+wzw = 0
+roadc = "#3b4250"
+linec = "#e8c34a"
+grassc = "#4f8f45"
+sandc = "#e9d8a6"
 
 # ------------------------------- world data -------------------------------
+# The island is 400 by 400. Roads sit every 60 units, with a ring road at the edge.
+hroads = [0 - 180, 0 - 120, 0 - 60, 0, 60, 120, 180]
+vroads = [0 - 180, 0 - 120, 0 - 60, 0, 60, 120, 180]
+
 # Buildings: [center x, center z, width, depth, height, color]
 plan = []
-plan = put(plan, [16, -34, 12, 14, 26, "#6b7280"])
-plan = put(plan, [32, -34, 14, 14, 36, "#55606f"])
-plan = put(plan, [16, -16, 12, 10, 16, "#7c8594"])
-plan = put(plan, [34, -16, 12, 12, 28, "#64748b"])
-plan = put(plan, [-14, -34, 10, 12, 20, "#7a8494"])
-plan = put(plan, [-14, -16, 12, 10, 12, "#8b8d98"])
-plan = put(plan, [-14, 16, 8, 10, 10, "#a1887f"])
-plan = put(plan, [-14, 34, 10, 14, 18, "#7f8c8d"])
-plan = put(plan, [13, 16, 8, 10, 10, "#9aa0ad"])
-plan = put(plan, [12, 34, 6, 12, 14, "#8d6e63"])
-plan = put(plan, [41, 20, 6, 18, 12, "#7c8594"])
-plan = put(plan, [-72, -30, 14, 12, 8, "#c9a227"])
-plan = put(plan, [-88, -30, 10, 12, 7, "#a67c52"])
-plan = put(plan, [-70, -14, 12, 10, 9, "#b08968"])
-plan = put(plan, [64, -32, 14, 14, 10, "#8b8d98"])
-plan = put(plan, [82, -30, 12, 12, 7, "#a67c52"])
-plan = put(plan, [64, -14, 12, 8, 6, "#b08968"])
-plan = put(plan, [-84, 34, 12, 10, 7, "#b08968"])
-plan = put(plan, [64, 18, 14, 16, 12, "#6b7280"])
-plan = put(plan, [84, 20, 12, 18, 9, "#7a7a7a"])
-plan = put(plan, [-32, -76, 16, 12, 8, "#a67c52"])
-plan = put(plan, [-8, -78, 14, 12, 9, "#b08968"])
-plan = put(plan, [16, -76, 16, 12, 8, "#a67c52"])
-plan = put(plan, [38, -78, 12, 12, 7, "#8d6e63"])
-plan = put(plan, [-30, 76, 18, 14, 9, "#6b7280"])
-plan = put(plan, [4, 78, 16, 12, 8, "#7a8494"])
-plan = put(plan, [32, 76, 14, 14, 10, "#64748b"])
-plan = put(plan, [-78, -76, 14, 12, 8, "#b08968"])
-plan = put(plan, [78, -76, 14, 12, 8, "#b08968"])
-plan = put(plan, [-78, 76, 14, 12, 8, "#8d6e63"])
-plan = put(plan, [78, 76, 14, 12, 8, "#a67c52"])
+# Blocks with an enterable room, a park or the beach do not get tall buildings.
+roomcells = [[0 - 30, 30], [30, 30], [0 - 30, 0 - 30], [90, 0 - 30]]
+parkcells = [[0 - 150, 0 - 90], [150, 0 - 90], [0 - 150, 150], [90, 0 - 150]]
+beachcells = [[150, 0 - 30], [150, 30], [150, 90]]
+pcolors = ["#6b7280", "#7c8594", "#8b8d98", "#a1887f", "#b08968", "#9aa0ad", "#64748b", "#8d6e63"]
+bzlist = [0 - 150, 0 - 90, 0 - 30, 30, 90, 150]
+bxlist = [0 - 150, 0 - 90, 0 - 30, 30, 90, 150]
+bi9 = 0
+for bz in bzlist
+  for bx in bxlist
+    bi9 = bi9 + 1
+    useb = true
+    for rc in roomcells
+      if abs(bx - rc[1]) < 1 and abs(bz - rc[2]) < 1
+        useb = false
+      end
+    end
+    for pk in parkcells
+      if abs(bx - pk[1]) < 1 and abs(bz - pk[2]) < 1
+        useb = false
+      end
+    end
+    for bc in beachcells
+      if abs(bx - bc[1]) < 1 and abs(bz - bc[2]) < 1
+        useb = false
+      end
+    end
+    if useb
+      near = abs(bx) + abs(bz)
+      h1 = 6 + (bi9 * 7) % 4
+      h2 = 5 + (bi9 * 5) % 3
+      c1 = pcolors[((bi9 * 3) % 8) + 1]
+      c2 = pcolors[((bi9 * 5 + 3) % 8) + 1]
+      if near <= 60
+        # downtown towers
+        h1 = 20 + (bi9 * 7) % 22
+        h2 = 16 + (bi9 * 11) % 20
+      else if near <= 120
+        # mid town
+        h1 = 9 + (bi9 * 7) % 8
+        h2 = 8 + (bi9 * 5) % 7
+      end
+      plan = put(plan, [bx - 10, bz, 17, 26, h1, c1])
+      plan = put(plan, [bx + 10, bz, 17, 26, h2, c2])
+    end
+  end
+end
 
 # Enterable rooms: [cx, cz, w, d, h, wall color, roof color, floor color]
 rooms = []
-rooms = put(rooms, [-28, 26, 16, 12, 4.6, "#d9b98a", "#8b3a2a", "#c9c3b6"])
+rooms = put(rooms, [0 - 28, 26, 16, 12, 4.6, "#d9b98a", "#8b3a2a", "#c9c3b6"])
 rooms = put(rooms, [28, 28, 18, 14, 5.0, "#9aa5b1", "#475569", "#aab2bd"])
-rooms = put(rooms, [-30, -28, 16, 12, 6.0, "#b08968", "#6b4423", "#c2b8a3"])
+rooms = put(rooms, [0 - 30, 0 - 28, 16, 12, 6.0, "#b08968", "#6b4423", "#c2b8a3"])
+rooms = put(rooms, [90, 0 - 30, 22, 16, 7.0, "#cbd5e1", "#334155", "#d6d3d1"])
 
 # Tree spots: [x, z]
 trees = []
-trees = put(trees, [-72, 20])
-trees = put(trees, [-82, 26])
-trees = put(trees, [-68, 36])
-trees = put(trees, [-86, 38])
-trees = put(trees, [-76, 42])
-trees = put(trees, [-44, 14])
-trees = put(trees, [44, -14])
-trees = put(trees, [-16, -44])
-trees = put(trees, [14, 44])
-trees = put(trees, [62, 40])
-trees = put(trees, [-64, -42])
-trees = put(trees, [90, 60])
+treepark = [[0 - 12, 0 - 12], [10, 0 - 14], [0 - 14, 10], [12, 12], [0, 0]]
+palms = [[0 - 12, 0 - 14], [12, 14], [0 - 6, 2]]
+for pc in parkcells
+  for tp in treepark
+    trees = put(trees, [pc[1] + tp[1], pc[2] + tp[2]])
+  end
+end
+for bc in beachcells
+  for tp in palms
+    trees = put(trees, [bc[1] + tp[1], bc[2] + tp[2]])
+  end
+end
 
 # Delivery spots: [x, z]
 spots = []
 spots = put(spots, [20, 2])
-spots = put(spots, [0, -46])
-spots = put(spots, [46, 0])
-spots = put(spots, [0, 44])
-spots = put(spots, [-46, -20])
-spots = put(spots, [46, 46])
-spots = put(spots, [-80, 20])
-spots = put(spots, [0, 70])
+spots = put(spots, [0, 0 - 58])
+spots = put(spots, [57, 20])
+spots = put(spots, [0, 58])
+spots = put(spots, [0 - 58, 0 - 20])
+spots = put(spots, [58, 58])
+spots = put(spots, [0 - 120, 2])
+spots = put(spots, [2, 0 - 120])
+spots = put(spots, [120, 0 - 58])
+spots = put(spots, [0 - 58, 120])
+spots = put(spots, [180, 50])
+spots = put(spots, [0, 180])
+spots = put(spots, [0 - 180, 0])
+spots = put(spots, [120, 120])
 
 # Cars: [x, z, heading in radians, color]
 cars = []
-cars = put(cars, [-32, 2.6, pi / 2, "#e5484d"])
-cars = put(cars, [18, -2.6, 0 - pi / 2, "#3b82f6"])
+cars = put(cars, [0 - 32, 2.6, pi / 2, "#e5484d"])
+cars = put(cars, [18, 0 - 2.6, 0 - pi / 2, "#3b82f6"])
 cars = put(cars, [42, 2.6, pi / 2, "#f5c542"])
-cars = put(cars, [-46, -49, pi / 2, "#a855f7"])
+cars = put(cars, [0 - 56, 0 - 49, pi / 2, "#a855f7"])
 cars = put(cars, [49, 52, 0 - pi / 2, "#22c55e"])
-cars = put(cars, [2.6, -36, pi, "#f97316"])
+cars = put(cars, [2.6, 0 - 36, pi, "#f97316"])
+cars = put(cars, [0 - 90, 2.6, pi / 2, "#06b6d4"])
+cars = put(cars, [90, 0 - 2.6, 0 - pi / 2, "#ec4899"])
+cars = put(cars, [57.4, 90, pi, "#84cc16"])
+cars = put(cars, [0 - 2.6, 0 - 92, 0 - pi / 2, "#f43f5e"])
 
 # Boats: [x, z, heading in radians, color]
 boats = []
-boats = put(boats, [0, 120, 0, "#f8fafc"])
-boats = put(boats, [120, 0, pi / 2, "#fde68a"])
+boats = put(boats, [0, 220, 0, "#f8fafc"])
+boats = put(boats, [220, 0, pi / 2, "#fde68a"])
+boats = put(boats, [0 - 220, 0, 0 - pi / 2, "#bfdbfe"])
 
 # solids: static boxes ready to draw: [x, y, z, w, h, d, turn, color]
-# blocks: solid boxes on the ground for crashes: [min x, max x, min z, max z]
+# blocks: solid boxes on the ground for crashes: [min x, max x, min z, max z, height]
 solids = []
 blocks = []
 floors = []
@@ -249,9 +324,10 @@ for tr in trees
   camblocks = put(camblocks, [tr[1] - 2.1, tr[1] + 2.1, tr[2] - 2.1, tr[2] + 2.1, 4.6, 8.0])
 end
 
-# wooden docks
-solids = put(solids, [0, -0.12, 106, 6, 0.4, 16, 0, "#9c6b3f"])
-solids = put(solids, [106, -0.12, 0, 16, 0.4, 6, 0, "#9c6b3f"])
+# wooden docks: south, east and west
+solids = put(solids, [0, -0.12, 206, 6, 0.4, 16, 0, "#9c6b3f"])
+solids = put(solids, [206, -0.12, 0, 16, 0.4, 6, 0, "#9c6b3f"])
+solids = put(solids, [0 - 206, -0.12, 0, 16, 0.4, 6, 0, "#9c6b3f"])
 
 # the camera stays out of walls and buildings too
 for blk in blocks
@@ -278,13 +354,16 @@ command blocked3(x, y, z)
 end
 
 command walkable(x, z)
-  if abs(x) < 98.5 and abs(z) < 98.5
+  if abs(x) < 198.5 and abs(z) < 198.5
     return true
   end
-  if abs(x) < 2.8 and z > 98 and z < 113.6
+  if abs(x) < 2.8 and z > 198 and z < 213.6
     return true
   end
-  if abs(z) < 2.8 and x > 98 and x < 113.6
+  if abs(z) < 2.8 and x > 198 and x < 213.6
+    return true
+  end
+  if abs(z) < 2.8 and x < 0 - 198 and x > 0 - 213.6
     return true
   end
   return false
@@ -307,18 +386,61 @@ command angdiff(a, b)
   return d
 end
 
+# Draw a map rectangle only where it is inside the minimap box.
+command clamprect(x, y, w, h, x0, y0, x1, y1, col)
+  ax = x
+  ay = y
+  ex = x + w
+  ey = y + h
+  if ax < x0
+    ax = x0
+  end
+  if ay < y0
+    ay = y0
+  end
+  if ex > x1
+    ex = x1
+  end
+  if ey > y1
+    ey = y1
+  end
+  if ex > ax and ey > ay
+    rect(ax, ay, ex - ax, ey - ay, col)
+  end
+end
+
+# Keep a map marker on the minimap edge so you can always see its direction.
+command blip(cx, cy, ox, oy, half)
+  l = sqrt(ox * ox + oy * oy)
+  if l > half
+    ox = ox / l * half
+    oy = oy / l * half
+  end
+  return [cx + ox, cy + oy]
+end
+
 # ------------------------------- every frame -------------------------------
 every frame
   t = t + 1
   sw = screenwidth()
   sh = screenheight()
-  lockmouse()
+  bcx = sw / 2
+  bcy = sh / 2
+  bs = 240 / 225
 
-  # mouse look
+  if mapon == 0
+    lockmouse()
+  else
+    unlockmouse()
+  end
+
+  # mouse look (not while the map is open)
   mdx = movedx()
   mdy = movedy()
-  cyaw = cyaw - mdx * 0.0032
-  cpitch = cpitch - mdy * 0.0026
+  if mapon == 0
+    cyaw = cyaw - mdx * 0.0032
+    cpitch = cpitch - mdy * 0.0026
+  end
   if cpitch < 0.03
     cpitch = 0.03
   end
@@ -334,11 +456,35 @@ every frame
     end
   end
 
+  # clear the waypoint with C
+  if keypressed("c") and wayon > 0
+    wayon = 0
+    msg = "Waypoint cleared"
+    msgframes = 100
+  end
+
+  # click the open map to set a waypoint
+  if mapon > 0 and clicked()
+    mmx = mousex()
+    mmy = mousey()
+    if abs(mmx - bcx) < 240 and abs(mmy - bcy) < 240
+      wxw = (mmx - bcx) / bs
+      wzw = (mmy - bcy) / bs
+      if abs(wxw) < 212 and abs(wzw) < 212
+        wayx = wxw
+        wayz = wzw
+        wayon = 1
+        msg = "Waypoint set"
+        msgframes = 100
+      end
+    end
+  end
+
   if keypressed("r")
     vmode = 0
     veh = 0
     speed = 0
-    px = -34
+    px = 0 - 34
     py = 0
     pz = 0
     pvy = 0
@@ -349,7 +495,7 @@ every frame
     msgframes = 90
   end
 
-  if vmode == 0
+  if mapon == 0 and vmode == 0
     # ------------------------- walking -------------------------
     fw = 0
     st = 0
@@ -365,9 +511,9 @@ every frame
     if key("a") or key("left")
       st = st - 1
     end
-    spd = 0.23
+    spd = 0.25
     if key("shift")
-      spd = 0.4
+      spd = 0.42
     end
     bob = 0
     if fw != 0 or st != 0
@@ -444,10 +590,10 @@ every frame
       end
     end
 
-  else if vmode == 1
+  else if mapon == 0 and vmode == 1
     # ------------------------- car driving -------------------------
     if key("w") or key("up")
-      speed = speed + 0.18
+      speed = speed + 0.2
     end
     if key("s") or key("down")
       speed = speed - 0.13
@@ -461,17 +607,17 @@ every frame
     if key("shift")
       speed = speed * 0.9
     end
-    if speed > 0.62
-      speed = 0.62
+    if speed > 0.7
+      speed = 0.7
     end
     if speed < -0.3
       speed = -0.3
     end
     if key("a") or key("left")
-      pang = pang + 0.045 * (speed / 0.62)
+      pang = pang + 0.045 * (speed / 0.7)
     end
     if key("d") or key("right")
-      pang = pang - 0.045 * (speed / 0.62)
+      pang = pang - 0.045 * (speed / 0.7)
     end
     if abs(speed) > 0.03
       cd = angdiff(pang, cyaw)
@@ -479,7 +625,7 @@ every frame
     end
     nx = px + sin(pang) * speed
     nz = pz + cos(pang) * speed
-    if (not hits(nx, nz, 2.25)) and abs(nx) < 96 and abs(nz) < 96
+    if (not hits(nx, nz, 2.25)) and abs(nx) < 196 and abs(nz) < 196
       px = nx
       pz = nz
     else
@@ -509,10 +655,10 @@ every frame
       end
     end
 
-  else if vmode == 2
+  else if mapon == 0 and vmode == 2
     # ------------------------- boat driving -------------------------
     if key("w") or key("up")
-      speed = speed + 0.13
+      speed = speed + 0.14
     end
     if key("s") or key("down")
       speed = speed - 0.1
@@ -523,17 +669,17 @@ every frame
         speed = 0
       end
     end
-    if speed > 0.52
-      speed = 0.52
+    if speed > 0.56
+      speed = 0.56
     end
     if speed < -0.22
       speed = -0.22
     end
     if key("a") or key("left")
-      pang = pang + 0.035 * (speed / 0.52)
+      pang = pang + 0.035 * (speed / 0.56)
     end
     if key("d") or key("right")
-      pang = pang - 0.035 * (speed / 0.52)
+      pang = pang - 0.035 * (speed / 0.56)
     end
     if abs(speed) > 0.03
       cd = angdiff(pang, cyaw)
@@ -541,22 +687,29 @@ every frame
     end
     nx = px + sin(pang) * speed
     nz = pz + cos(pang) * speed
-    if abs(nx) < 242 and abs(nz) < 242 and (abs(nx) > 105 or abs(nz) > 105)
+    if abs(nx) < 460 and abs(nz) < 460 and (abs(nx) > 205 or abs(nz) > 205)
       px = nx
       pz = nz
     else
       speed = 0 - speed * 0.1
     end
     if keypressed("f")
-      if abs(px) < 10 and pz > 108 and pz < 132
+      if abs(px) < 10 and pz > 212 and pz < 232
         px = 0
-        pz = 111
+        pz = 211
         vmode = 0
         speed = 0
         msg = "On the dock"
         msgframes = 80
-      else if abs(pz) < 10 and px > 108 and px < 132
-        px = 111
+      else if abs(pz) < 10 and px > 212 and px < 232
+        px = 211
+        pz = 0
+        vmode = 0
+        speed = 0
+        msg = "On the dock"
+        msgframes = 80
+      else if abs(pz) < 10 and px < 0 - 212 and px > 0 - 232
+        px = 0 - 211
         pz = 0
         vmode = 0
         speed = 0
@@ -660,25 +813,28 @@ every frame
   else
     wc = "#2073ad"
   end
-  ground(-250, -250, 250, -100, -1.0, wc)
-  ground(-250, 100, 250, 250, -1.0, wc)
-  ground(-250, -100, -100, 100, -1.0, wc)
-  ground(100, -100, 250, 100, -1.0, wc)
-  ground(-100, -100, 100, 100, 0, "#4f8f45")
+  ground(0 - 520, 0 - 520, 520, 0 - 200, -1.0, wc)
+  ground(0 - 520, 200, 520, 520, -1.0, wc)
+  ground(0 - 520, 0 - 200, 0 - 200, 200, -1.0, wc)
+  ground(200, 0 - 200, 520, 200, -1.0, wc)
+  # island grass and sand beaches
+  ground(0 - 200, 0 - 200, 200, 200, 0, grassc)
+  ground(176, 0 - 195, 200, 195, 0.02, sandc)
+  ground(0 - 195, 176, 195, 200, 0.02, sandc)
   # roads
-  ground(-96, -5, 96, 5, 0.06, "#3b4250")
-  ground(-5, -96, 5, 96, 0.06, "#3b4250")
-  ground(-96, -54, 96, -46, 0.06, "#3b4250")
-  ground(-96, 46, 96, 54, 0.06, "#3b4250")
-  ground(-54, -96, -46, 96, 0.06, "#3b4250")
-  ground(46, -96, 54, 96, 0.06, "#3b4250")
+  for hr in hroads
+    ground(0 - 195, hr - 5, 195, hr + 5, 0.06, roadc)
+  end
+  for vr in vroads
+    ground(vr - 5, 0 - 195, vr + 5, 195, 0.06, roadc)
+  end
   # road center lines
-  ground(-94, -0.3, 94, 0.3, 0.07, "#e8c34a")
-  ground(-0.3, -94, 0.3, 94, 0.07, "#e8c34a")
-  ground(-94, -50.3, 94, -49.7, 0.07, "#e8c34a")
-  ground(-94, 49.7, 94, 50.3, 0.07, "#e8c34a")
-  ground(-50.3, -94, -49.7, 94, 0.07, "#e8c34a")
-  ground(49.7, -94, 50.3, 94, 0.07, "#e8c34a")
+  for hr in hroads
+    ground(0 - 193, hr - 0.3, 193, hr + 0.3, 0.07, linec)
+  end
+  for vr in vroads
+    ground(vr - 0.3, 0 - 193, vr + 0.3, 193, 0.07, linec)
+  end
   # room floors
   for g in floors
     ground(g[1], g[2], g[3], g[4], g[5], g[6])
@@ -686,11 +842,26 @@ every frame
 
   # ------------------------- static world -------------------------
   for s in solids
-    rbox(s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8])
+    ddx = s[1] - px
+    ddz = s[3] - pz
+    dd = ddx * ddx + ddz * ddz
+    lim = 110 * 110
+    if s[5] > 14
+      lim = 210 * 210
+    end
+    if dd < lim
+      rbox(s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8])
+    end
   end
 
   # delivery marker
   sphere(mkx, 1.6 + sin(t / 16) * 0.35, mkz, 0.7, "#ffd60a")
+
+  # waypoint beacon
+  if wayon > 0
+    rbox(wayx, 3.2, wayz, 0.35, 6.4, 0.35, 0, "#c084fc")
+    sphere(wayx, 6.8 + sin(t / 14) * 0.3, wayz, 0.6, "#e9d5ff")
+  end
 
   # cars
   for cc in cars
@@ -724,43 +895,72 @@ every frame
     rbox(px, py + 1.95 + bob, pz, 0.46, 0.46, 0.46, pang * 180 / pi, "#f2c9a0")
   end
 
-  # ------------------------- HUD: money and title -------------------------
-  roundrect(14, 14, 270, 66, 12, "#0e1726")
-  label(28, 42, "OCEAN CITY", 22, "#fbbf24")
-  label(28, 68, "$" + str(cash) + "   Deliveries " + str(score), 16, "#4ade80")
+  # ------------------------- HUD: money and waypoint -------------------------
+  roundrect(14, 14, 300, 94, 12, "#0e1726")
+  label(28, 40, "OCEAN CITY", 22, "#fbbf24")
+  label(28, 64, "$" + str(cash) + "   Deliveries " + str(score), 16, "#4ade80")
+  if wayon > 0
+    wdist = sqrt((wayx - px) * (wayx - px) + (wayz - pz) * (wayz - pz))
+    label(28, 88, "Waypoint  " + str(round(wdist)) + " m", 16, "#c084fc")
+  else
+    label(28, 88, "M: map   Click map: waypoint", 15, "#9fb0c8")
+  end
 
-  # ------------------------- HUD: minimap -------------------------
+  # ------------------------- HUD: minimap (zoomed near you) -------------------------
   mx0 = sw - 190
   my0 = 18
   mcx = mx0 + 84
   mcy = my0 + 84
+  msc = 1.05
   roundrect(mx0 - 6, my0 - 6, 180, 180, 12, "#0e1726")
   rect(mx0, my0, 168, 168, wc)
-  rect(mcx - 100 * msc, mcy - 100 * msc, 200 * msc, 200 * msc, "#4f8f45")
-  rect(mcx - 96 * msc, mcy - 5 * msc, 192 * msc, 10 * msc, "#3b4250")
-  rect(mcx - 5 * msc, mcy - 96 * msc, 10 * msc, 192 * msc, "#3b4250")
-  rect(mcx - 96 * msc, mcy - 54 * msc, 192 * msc, 8 * msc, "#3b4250")
-  rect(mcx - 96 * msc, mcy + 46 * msc, 192 * msc, 8 * msc, "#3b4250")
-  rect(mcx - 54 * msc, mcy - 96 * msc, 8 * msc, 192 * msc, "#3b4250")
-  rect(mcx + 46 * msc, mcy - 96 * msc, 8 * msc, 192 * msc, "#3b4250")
-  # docks on map
-  rect(mcx - 3 * msc, mcy + 98 * msc, 6 * msc, 16 * msc, "#9c6b3f")
-  rect(mcx + 98 * msc, mcy - 3 * msc, 16 * msc, 6 * msc, "#9c6b3f")
+  # island, sand, roads and docks (clipped to the minimap box)
+  clamprect(mcx + (0 - 200 - px) * msc, mcy + (0 - 200 - pz) * msc, 400 * msc, 400 * msc, mx0, my0, mx0 + 168, my0 + 168, grassc)
+  clamprect(mcx + (176 - px) * msc, mcy + (0 - 195 - pz) * msc, 24 * msc, 390 * msc, mx0, my0, mx0 + 168, my0 + 168, sandc)
+  clamprect(mcx + (0 - 195 - px) * msc, mcy + (176 - pz) * msc, 390 * msc, 24 * msc, mx0, my0, mx0 + 168, my0 + 168, sandc)
+  for hr in hroads
+    clamprect(mcx + (0 - 195 - px) * msc, mcy + (hr - 5 - pz) * msc, 390 * msc, 10 * msc, mx0, my0, mx0 + 168, my0 + 168, roadc)
+  end
+  for vr in vroads
+    clamprect(mcx + (vr - 5 - px) * msc, mcy + (0 - 195 - pz) * msc, 10 * msc, 390 * msc, mx0, my0, mx0 + 168, my0 + 168, roadc)
+  end
+  clamprect(mcx + (0 - 3 - px) * msc, mcy + (198 - pz) * msc, 6 * msc, 16 * msc, mx0, my0, mx0 + 168, my0 + 168, "#9c6b3f")
+  clamprect(mcx + (198 - px) * msc, mcy + (0 - 3 - pz) * msc, 16 * msc, 6 * msc, mx0, my0, mx0 + 168, my0 + 168, "#9c6b3f")
+  clamprect(mcx + (0 - 214 - px) * msc, mcy + (0 - 3 - pz) * msc, 16 * msc, 6 * msc, mx0, my0, mx0 + 168, my0 + 168, "#9c6b3f")
   for b in plan
-    rect(mcx + (b[1] - b[3] / 2) * msc, mcy + (b[2] - b[4] / 2) * msc, b[3] * msc, b[4] * msc, "#cbd5e1")
+    clamprect(mcx + (b[1] - b[3] / 2 - px) * msc, mcy + (b[2] - b[4] / 2 - pz) * msc, b[3] * msc, b[4] * msc, mx0, my0, mx0 + 168, my0 + 168, "#cbd5e1")
   end
   for r in rooms
-    rect(mcx + (r[1] - r[3] / 2) * msc, mcy + (r[2] - r[4] / 2) * msc, r[3] * msc, r[4] * msc, "#fbbf24")
+    clamprect(mcx + (r[1] - r[3] / 2 - px) * msc, mcy + (r[2] - r[4] / 2 - pz) * msc, r[3] * msc, r[4] * msc, mx0, my0, mx0 + 168, my0 + 168, "#fbbf24")
   end
+  # nearby cars and boats
   for cc in cars
-    circle(mcx + cc[1] * msc, mcy + cc[2] * msc, 2.4, "#ef4444")
+    kx = mcx + (cc[1] - px) * msc
+    kz = mcy + (cc[2] - pz) * msc
+    if kx > mx0 + 3 and kx < mx0 + 165 and kz > my0 + 3 and kz < my0 + 165
+      circle(kx, kz, 2.4, "#ef4444")
+    end
   end
   for bb in boats
-    circle(mcx + bb[1] * msc, mcy + bb[2] * msc, 2.4, "#f8fafc")
+    kx = mcx + (bb[1] - px) * msc
+    kz = mcy + (bb[2] - pz) * msc
+    if kx > mx0 + 3 and kx < mx0 + 165 and kz > my0 + 3 and kz < my0 + 165
+      circle(kx, kz, 2.4, "#f8fafc")
+    end
   end
-  circle(mcx + mkx * msc, mcy + mkz * msc, 4.5, "#ffd60a")
-  circle(mcx + px * msc, mcy + pz * msc, 4.6, "#ffffff")
-  circle(mcx + px * msc, mcy + pz * msc, 3.0, "#38bdf8")
+  # delivery and waypoint blips clamp to the minimap edge
+  bp = blip(mcx, mcy, (mkx - px) * msc, (mkz - pz) * msc, 72)
+  line(mcx, mcy, bp[1], bp[2], "#e8c34a")
+  circle(bp[1], bp[2], 4.5, "#ffd60a")
+  if wayon > 0
+    wp = blip(mcx, mcy, (wayx - px) * msc, (wayz - pz) * msc, 70)
+    line(mcx, mcy, wp[1], wp[2], "#c084fc")
+    circle(wp[1], wp[2], 5.2, "#ffffff")
+    circle(wp[1], wp[2], 4.0, "#c084fc")
+  end
+  # you are the dot in the middle
+  circle(mcx, mcy, 4.6, "#ffffff")
+  circle(mcx, mcy, 3.0, "#38bdf8")
   label(mx0 + 79, my0 + 15, "N", 13, "#f8fafc")
 
   # ------------------------- HUD: speed and help -------------------------
@@ -777,7 +977,7 @@ every frame
     kmh = round(abs(speed) * 130)
     label(sw - 220, sh - 36, str(kmh) + " km/h", 26, "#4ade80")
   end
-  roundrect(14, sh - 96, 640, 80, 12, "#0e1726")
+  roundrect(14, sh - 96, 660, 80, 12, "#0e1726")
   if vmode == 1
     helptext = "W/S: drive   A/D: steer   Shift: brake   F: leave car"
   else if vmode == 2
@@ -786,7 +986,7 @@ every frame
     helptext = "WASD: move   Shift: run   Space: jump   F: enter car or boat"
   end
   label(28, sh - 66, helptext, 16, "#dbe7f5")
-  label(28, sh - 40, "Mouse: look   Click: lock mouse   M: map   R: reset   Esc: free mouse", 16, "#9fb0c8")
+  label(28, sh - 40, "Mouse: look   M: map   C: clear waypoint   R: reset   Esc: free mouse", 16, "#9fb0c8")
 
   # ------------------------- HUD: messages -------------------------
   if msgframes > 0
@@ -800,40 +1000,55 @@ every frame
 
   # ------------------------- HUD: big map -------------------------
   if mapon > 0
-    bcx = sw / 2
-    bcy = sh / 2
-    bs = 2.1
-    roundrect(bcx - 270, bcy - 285, 540, 570, 18, "#0b1220")
-    label(bcx - 250, bcy - 256, "OCEAN CITY  -  MAP", 22, "#fbbf24")
-    rect(bcx - 110 * bs, bcy - 110 * bs, 220 * bs, 220 * bs, wc)
-    rect(bcx - 100 * bs, bcy - 100 * bs, 200 * bs, 200 * bs, "#4f8f45")
-    rect(bcx - 96 * bs, bcy - 5 * bs, 192 * bs, 10 * bs, "#3b4250")
-    rect(bcx - 5 * bs, bcy - 96 * bs, 10 * bs, 192 * bs, "#3b4250")
-    rect(bcx - 96 * bs, bcy - 54 * bs, 192 * bs, 8 * bs, "#3b4250")
-    rect(bcx - 96 * bs, bcy + 46 * bs, 192 * bs, 8 * bs, "#3b4250")
-    rect(bcx - 54 * bs, bcy - 96 * bs, 8 * bs, 192 * bs, "#3b4250")
-    rect(bcx + 46 * bs, bcy - 96 * bs, 8 * bs, 192 * bs, "#3b4250")
-    rect(bcx - 3 * bs, bcy + 98 * bs, 6 * bs, 16 * bs, "#9c6b3f")
-    rect(bcx + 98 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, "#9c6b3f")
+    roundrect(bcx - 280, bcy - 300, 560, 600, 18, "#0b1220")
+    label(bcx - 258, bcy - 270, "OCEAN CITY  -  MAP", 22, "#fbbf24")
+    # water and the 400 by 400 island (the map shows 450 by 450)
+    rect(bcx - 240, bcy - 240, 480, 480, wc)
+    rect(bcx - 200 * bs, bcy - 200 * bs, 400 * bs, 400 * bs, grassc)
+    rect(bcx + 176 * bs, bcy - 200 * bs, 24 * bs, 400 * bs, sandc)
+    rect(bcx - 200 * bs, bcy + 176 * bs, 400 * bs, 24 * bs, sandc)
+    # roads
+    for hr in hroads
+      rect(bcx - 195 * bs, bcy + (hr - 5) * bs, 390 * bs, 10 * bs, roadc)
+    end
+    for vr in vroads
+      rect(bcx + (vr - 5) * bs, bcy - 195 * bs, 10 * bs, 390 * bs, roadc)
+    end
+    # docks
+    rect(bcx - 3 * bs, bcy + 198 * bs, 6 * bs, 16 * bs, "#9c6b3f")
+    rect(bcx + 198 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, "#9c6b3f")
+    rect(bcx - 214 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, "#9c6b3f")
+    # buildings and enterable rooms
     for b in plan
       rect(bcx + (b[1] - b[3] / 2) * bs, bcy + (b[2] - b[4] / 2) * bs, b[3] * bs, b[4] * bs, "#cbd5e1")
     end
     for r in rooms
       rect(bcx + (r[1] - r[3] / 2) * bs, bcy + (r[2] - r[4] / 2) * bs, r[3] * bs, r[4] * bs, "#fbbf24")
     end
+    # delivery marker
+    circle(bcx + mkx * bs, bcy + mkz * bs, 5, "#ffd60a")
+    # waypoint and a line to it
+    if wayon > 0
+      line(bcx + px * bs, bcy + pz * bs, bcx + wayx * bs, bcy + wayz * bs, "#c084fc")
+      circle(bcx + wayx * bs, bcy + wayz * bs, 7, "#ffffff")
+      circle(bcx + wayx * bs, bcy + wayz * bs, 5, "#c084fc")
+    end
     for cc in cars
-      circle(bcx + cc[1] * bs, bcy + cc[2] * bs, 3, "#ef4444")
+      circle(bcx + cc[1] * bs, bcy + cc[2] * bs, 2.5, "#ef4444")
     end
     for bb in boats
-      circle(bcx + bb[1] * bs, bcy + bb[2] * bs, 3, "#f8fafc")
+      circle(bcx + bb[1] * bs, bcy + bb[2] * bs, 2.5, "#f8fafc")
     end
-    circle(bcx + mkx * bs, bcy + mkz * bs, 7, "#ffd60a")
-    circle(bcx + px * bs, bcy + pz * bs, 7, "#ffffff")
-    circle(bcx + px * bs, bcy + pz * bs, 4.5, "#38bdf8")
-    label(bcx - 36, bcy + 104 * bs, "DOCK", 13, "#f8fafc")
-    label(bcx + 84 * bs, bcy + 4, "DOCK", 13, "#f8fafc")
-    label(bcx - 150, bcy - 84 * bs, "DOWNTOWN", 15, "#f8fafc")
-    label(bcx - 178, bcy + 32, "PARK", 15, "#14532d")
-    label(bcx - 250, bcy + 262, "Gold: enterable  Blue: you  Yellow: delivery", 15, "#9fb0c8")
+    # you
+    circle(bcx + px * bs, bcy + pz * bs, 6.5, "#ffffff")
+    circle(bcx + px * bs, bcy + pz * bs, 4.2, "#38bdf8")
+    # labels
+    rect(bcx - 52, bcy - 86, 104, 22, "#0b1220")
+    label(bcx - 44, bcy - 70, "DOWNTOWN", 14, "#f8fafc")
+    rect(bcx + 146 * bs, bcy - 178 * bs, 62, 20, "#0b1220")
+    label(bcx + 152 * bs, bcy - 163 * bs, "BEACH", 13, "#f8fafc")
+    rect(bcx - 28, bcy + 218, 56, 17, "#0b1220")
+    label(bcx - 22, bcy + 231, "DOCK", 12, "#f8fafc")
+    label(bcx - 258, bcy + 282, "Click the map: set waypoint   C: clear   M: close", 16, "#9fb0c8")
   end
 end

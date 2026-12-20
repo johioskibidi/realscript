@@ -725,8 +725,9 @@ menus. It has no sound, no physics, no collision detection built in, no network
 play and no textures on 3D models. 3D drawing is flat-shaded polygons in a
 painter's order, so very close or very large objects can overlap in the wrong
 order. It cannot copy Minecraft or GTA V in full. `examples/oceancity.rs` shows
-how much one RealScript file can do inside these limits: an original 3D city with
-cars, boats, enterable buildings and maps. RealScript gives you the easy first
+how much one RealScript file can do inside these limits: an original 400 by 400
+island city with downtown towers, beaches, docks, cars, boats, enterable
+buildings, waypoints and maps. RealScript gives you the easy first
 step: pictures, 3D shapes and playable games made from simple words. If you want
 live questions in a terminal, use `ask(...)` in a terminal script (like
 `examples/guess.rs`).
@@ -816,7 +817,7 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
 | `examples/editor.rs` | A live text editor that fills the window. It has syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
-| `examples/oceancity.rs` | Ocean City: a live 3D open-world city game in one file. It fills the window, locks the mouse on click, and has a big island map, water, cars you can drive, boats you can sail, buildings you can walk into, a minimap, a full map (M), delivery parcels for cash, and a third-person character. Run it with `realscript examples/oceancity.rs run`. |
+| `examples/oceancity.rs` | Ocean City: a live 3D open-world city game in one file. It fills the window, locks the mouse on click, and has a 400 by 400 island with downtown towers, beaches, parks and three docks, water, cars you can drive, boats you can sail, buildings you can walk into (house, garage, lobby and mall), a zoomed minimap that tracks your car and waypoint, a full map (M) where you click to set a waypoint, a 3D waypoint beacon with a distance counter (C clears it), delivery parcels for cash, a speed display and a third-person character. Run it with `realscript examples/oceancity.rs run`. |
 
 More commands to try in the REPL (`realscript repl`):
 
