@@ -173,10 +173,16 @@ static void lex_all(const char *text) {
             size_t st = i;
             while (i < len && is_alnum((unsigned char)text[i])) i++;
             tk.kind = T_ID; tk.num = 0; tk.str = sdup_n(text + st, i - st); tk.line = line; tk.start = st; tk.end = i; PUSH(tk);
-            if (line_start && (seq(tk.str, "text") == 0 || seq(tk.str, "fetchimage") == 0)) {
+            if (line_start) {
+                int is_gui = seq(tk.str, "text") == 0 || seq(tk.str, "fetchimage") == 0;
                 size_t j = i;
                 while (j < len && (text[j] == ' ' || text[j] == '\t')) j++;
-                if (j < len && text[j] == '(') gui_armed = 1;
+                if (!is_gui && seq(tk.str, "fetchvideo") == 0 && j < len && text[j] == '(') {
+                    size_t k2 = j + 1;
+                    while (k2 < len && (text[k2] == ' ' || text[k2] == '\t')) k2++;
+                    if (k2 < len && is_digit((unsigned char)text[k2])) is_gui = 1;
+                }
+                if (is_gui && j < len && text[j] == '(') gui_armed = 1;
             }
             line_start = 0;
             continue;
@@ -323,13 +329,13 @@ static Node *parse_if(void) {
 
 static Node *parse_guiitem(void) {
     int line = T()->line;
-    int kind = at_id("text") ? 0 : 1;
+    int kind = at_id("text") ? 0 : (at_id("fetchimage") ? 1 : 2);
     Node *n = nn(N_GUIITEM, line);
     size_t from, to, len, s, e;
     char *raw;
     n->num = (double)kind;
     tp++;
-    if (!eat_op("(")) { fail_at(line, "Put a number in ( ) after 'text' or 'fetchimage'."); return n; }
+    if (!eat_op("(")) { fail_at(line, "Put a number in ( ) after 'text', 'fetchimage' or 'fetchvideo'."); return n; }
     n->a = parse_expr();
     if (at_op(",")) {
         nadd(n, n->a);
@@ -432,6 +438,7 @@ static Node *parse_stmt(void) {
     if (at_id("finish")) { tp++; return nn(N_FINISH, line); }
     if (at_id("do")) { Node *n = nn(N_EXPR, line); tp++; n->a = parse_or(); return n; }
     if (at_id("text") || at_id("fetchimage")) return parse_guiitem();
+    if (at_id("fetchvideo") && Tat(1)->kind == T_OP && seq(Tat(1)->str, "(") == 0 && Tat(2)->kind == T_NUM) return parse_guiitem();
     if (T()->kind == T_ID && Tat(1)->kind == T_OP &&
         (seq(Tat(1)->str, "=") == 0 || seq(Tat(1)->str, "+=") == 0 || seq(Tat(1)->str, "-=") == 0 ||
          seq(Tat(1)->str, "*=") == 0 || seq(Tat(1)->str, "/=") == 0)) {
@@ -628,7 +635,7 @@ static void env_set(Env *e, const char *name, Value val) {
 }
 
 /* ============================ runtime state ============================ */
-typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 1 = image */
+typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 1 = image, 2 = video */
 typedef struct { char *kind; double n[6]; char *s; char *s2; } GOp;
 typedef struct { GOp *ops; int n; } GFrame;
 static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_width = 800, g_height = 600;
@@ -1427,7 +1434,7 @@ static int exec_stmt(Node *s, Env *env) {
     case N_FINISH: return FLOW_FINISH;
     case N_EXPR: { Value v = eval(s->a, env); (void)v; return had_error ? FLOW_ERR : FLOW_OK; }
     case N_GUIITEM: {
-        Value nv = eval(s->a, env); double num; int is_img = s->num == 1;
+        Value nv = eval(s->a, env); double num; int itkind = (int)s->num;
         char *txt;
         if (had_error) return FLOW_ERR;
         if (!anum(nv, &num)) { fail_at(s->line, "The number in ( ) must be a number from 1 to 100000."); return FLOW_ERR; }
@@ -1439,7 +1446,7 @@ static int exec_stmt(Node *s, Env *env) {
             txt = sb_take(&b);
         } else txt = sdup("");
         g_items = (GItem *)realloc(g_items, (size_t)(g_nitems + 1) * sizeof(GItem));
-        g_items[g_nitems].kind = is_img ? 1 : 0; g_items[g_nitems].num = num; g_items[g_nitems].s = txt; g_nitems++;
+        g_items[g_nitems].kind = itkind; g_items[g_nitems].num = num; g_items[g_nitems].s = txt; g_nitems++;
         return FLOW_OK;
     }
     case N_START: g_start = s->d; return FLOW_OK;
@@ -1995,11 +2002,12 @@ static char *build_page(void) {
     sb_add(&b, "</title>\n<style>\n");
     if (light) sb_add(&b, "body{margin:0;font-family:system-ui,'Segoe UI',Arial,sans-serif;background:#f4f6fb;color:#12151c}\n");
     else sb_add(&b, "body{margin:0;font-family:system-ui,'Segoe UI',Arial,sans-serif;background:#0e1116;color:#e8edf4}\n");
-    sb_add(&b, ".page{max-width:920px;margin:0 auto;padding:28px 20px 60px}\nh1{font-size:34px;margin:8px 0 22px}\n.item{margin:16px 0;line-height:1.55;font-size:20px;white-space:pre-wrap}\n.item img{max-width:100%;border-radius:16px;display:block}\ncanvas{display:block;width:100%;height:auto;background:#000;border-radius:16px}\n.badge{margin-top:34px;font-size:13px;opacity:.55;text-align:center}\n</style></head><body>\n<div class=\"page\">\n");
+    sb_add(&b, ".page{max-width:920px;margin:0 auto;padding:28px 20px 60px}\nh1{font-size:34px;margin:8px 0 22px}\n.item{margin:16px 0;line-height:1.55;font-size:20px;white-space:pre-wrap}\n.item img{max-width:100%;border-radius:16px;display:block}\n.item video{max-width:100%;border-radius:16px;display:block;background:#000}\ncanvas{display:block;width:100%;height:auto;background:#000;border-radius:16px}\n.badge{margin-top:34px;font-size:13px;opacity:.55;text-align:center}\n</style></head><body>\n<div class=\"page\">\n");
     sb_add(&b, "<h1>"); html_esc(&b, title); sb_add(&b, "</h1>\n");
     for (i = 0; i < g_nitems; i++) {
         if (g_items[i].kind == 0) { sb_add(&b, "<div class=\"item\">"); html_esc(&b, g_items[i].s); sb_add(&b, "</div>\n"); }
-        else { sb_add(&b, "<div class=\"item\"><img src=\""); html_esc(&b, g_items[i].s); sb_add(&b, "\" alt=\"RealScript image\"></div>\n"); }
+        else if (g_items[i].kind == 1) { sb_add(&b, "<div class=\"item\"><img src=\""); html_esc(&b, g_items[i].s); sb_add(&b, "\" alt=\"RealScript image\"></div>\n"); }
+        else { sb_add(&b, "<div class=\"item\"><video controls preload=\"metadata\" playsinline src=\""); html_esc(&b, g_items[i].s); sb_add(&b, "\"></video></div>\n"); }
     }
     if (g_game && (g_nmovie > 0 || g_live)) add_game_script(&b);
     sb_add(&b, "<div class=\"badge\">Made with RealScript</div>\n</div>\n</body></html>\n");
@@ -2534,6 +2542,7 @@ static void print_help(void) {
 "  fetchfile(\"http://...\", \"file\")  Download a file from the internet and save it\n"
 "  fetchaudio(\"http://...\", \"file\") Download a sound file and check that it is audio\n"
 "  fetchvideo(\"http://...\", \"file\") Download a video file and check that it is video\n"
+"  fetchvideo(2) http://...       Add a video player to the page. The number sets the order\n"
 "  title = \"My Page\"              Page title\n"
 "  width = 800   height = 600     Page or game size\n"
 "  theme = dark   (or light)      Page colors\n"

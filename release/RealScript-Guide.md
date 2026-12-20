@@ -417,6 +417,7 @@ A command without `return` gives `nothing`.
 | `fetchfile(url, path)` | number of saved bytes, or -1 on error | `fetchfile("http://example.com/file.txt", "file.txt")` |
 | `fetchaudio(url, path)` | true if an audio file was saved | `fetchaudio("http://example.com/song.mp3", "song.mp3")` |
 | `fetchvideo(url, path)` | true if a video file was saved | `fetchvideo("http://example.com/clip.mp4", "clip.mp4")` |
+| `fetchvideo(n) url` | adds a video player to the page | `fetchvideo(2) http://example.com/clip.mp4` |
 
 `fetchfile`, `fetchaudio` and `fetchvideo` download from `http://` links only (there
 is no https). If you leave the path empty, the file name comes from the link.
@@ -473,6 +474,22 @@ The number is from **1 to 100000**. Images and text lines are sorted together, s
 image 2 shows between text 1 and text 5. The browser loads the image from the
 internet, so the computer needs internet for web images. A local file works too:
 `fetchimage(4) cat.png` (put the image next to the script or the HTML file).
+
+### Adding a video
+
+```
+fetchvideo(2) http://example.com/clip.mp4
+fetchvideo(3, "http://example.com/" + fileName + ".mp4")
+```
+
+Use a number before the link, like `fetchimage`. This adds a video player with
+play and pause buttons to the page. Videos and text lines sort together by their
+number. A local file works too: `fetchvideo(4) clip.mp4` (put the video next to
+the script or the HTML file). The browser plays formats it knows, such as MP4
+and WebM.
+
+Note: `fetchvideo("http://...", "file.mp4")` without a number does not add a
+player. It only downloads the file to the computer and checks that it is a video.
 
 ### A full page example
 

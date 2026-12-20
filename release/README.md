@@ -154,6 +154,7 @@ input (in a game)              key("left"), keypressed("space"), mousex(), mouse
 n = fetchfile("http://...", "file")   download a file (http only)
 ok = fetchaudio("http://...", "song") download and check a sound file
 ok = fetchvideo("http://...", "clip") download and check a video file
+fetchvideo(2) http://.../a.mp4   add a video player to the page (number sorts it)
 say "Hello"                    print a line
 name = ask("Name?")            ask a question
 if ... else ... end            choose
