@@ -1,0 +1,49 @@
+RealScriptProject 1
+name World 3D
+mode 3d
+width 800
+height 560
+fps 60
+frames 600
+loop 1
+background #87ceeb
+scene
+cube 0 -0.25 0 16 0.5 16 0 #2f8f4f
+cube -2.5 1.25 0 3 2.5 3 15 #d98b4a
+cube -2.5 2.75 0 3.4 0.5 3.4 15 #8b3a2a
+model Tree 3 0 -1 1.4 20 #2f9e44
+sphere -6 5 -6 1.2 #ffd60a
+endscene
+models
+model Tree
+v -1 0 -1
+v 1 0 -1
+v 1 0 1
+v -1 0 1
+v 0 2.2 0
+f 1 2 5
+f 2 3 5
+f 3 4 5
+f 4 1 5
+f 1 2 3
+f 1 3 4
+endmodel
+endmodels
+code
+# World 3D: a RealScript Studio project.
+# The scene above is drawn first, then this code runs every frame.
+game = enabled
+
+t = 0
+every frame
+  t = t + 1
+  a = t / 60
+  camera(sin(a) * 12, 6, cos(a) * 12, 0, 1, 0)
+  # a gold ball that bounces up and down
+  b = 1 + abs(sin(t / 12)) * 4
+  sphere(-5, b, 3, 0.7, gold)
+  # a purple box near the house
+  box(1, 0.8, 4, 1.4, 1.4, 1.4, purple)
+  label(20, 36, "World 3D", 28, white)
+end
+endcode

@@ -1,0 +1,5 @@
+build/
+.cloud-attachments/
+release.7z
+release/RealScript-Release/
+release/RealScript-Release.zip

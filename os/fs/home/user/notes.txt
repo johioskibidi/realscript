@@ -1,0 +1,10 @@
+RealOS notes
+============
+- Type help in the terminal to see all commands.
+- Try: mkdir test, ls, ddir test
+- Try: edit hello.rs
+- Try: realscript hello.rs run
+- Try: python hello.py
+- Type startdesktop to open the desktop.
+- Type startdesktopauto to start the desktop on boot (after install).
+- Type install to put RealOS on the hard disk.

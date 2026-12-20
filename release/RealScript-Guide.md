@@ -1,0 +1,820 @@
+# RealScript — The Complete Guide
+
+RealScript is a very easy programming language. It makes pages and small games with
+plain words. You write a script in a file that ends with `.rs`. Then you run it in
+your terminal with one short command.
+
+RealScript has its own engine, written in C. No Python, JavaScript, Ruby or other
+language runs your scripts. Only the page that RealScript makes uses a little
+HTML and JavaScript so your browser can show it.
+
+---
+
+## 1. Install RealScript
+
+### Windows
+
+1. Open the `release` folder.
+2. Double-click **RealScriptInstaller.exe**.
+3. Close the window when it says "RealScript is ready".
+4. Open a **new** terminal (Command Prompt or PowerShell).
+5. Type `realscript help` and press Enter.
+
+The installer copies RealScript to `%LOCALAPPDATA%\RealScript` and adds it to your
+PATH. After that, the command `realscript` works in every folder.
+
+The installer also copies the game engine and the RealScript Studio editor (the
+`engine` folder). Open the editor with `realscript studio`.
+
+You can also skip the installer. Open a terminal in the `release` folder and type
+`.\realscript.exe help`.
+
+### Linux and macOS
+
+1. Open a terminal in the `release` folder.
+2. Type `sh install.sh`.
+3. Open a new terminal.
+4. Type `realscript help`.
+
+Or run it in place: `./realscript help`.
+
+### Android
+
+1. Copy `Realscript.apk` to your phone.
+2. Tap it and allow install from this source.
+3. Open **RealScript**. Type code in the box and tap **Run**.
+4. Use **Open .rs** to load a `.rs` file and **Save .rs** to keep your code.
+
+---
+
+## 2. Your first script
+
+Make a file called `hello.rs`:
+
+```
+say "Hello, world!"
+gui = enabled
+title = "My first page"
+text(1) Hello from RealScript!
+```
+
+Run it:
+
+```
+realscript hello.rs run
+```
+
+You see `Hello, world!` in the terminal. A page opens in an app window (Edge or
+Chrome, with no tabs and no address bar) with the
+title and the text line. The page is also saved as `hello.html` next to your script.
+
+---
+
+## 3. Terminal commands
+
+| Command | What it does |
+|---|---|
+| `realscript filename.rs run` | Run a `.rs` script. Makes and opens the page when `gui` or `game` is on. |
+| `realscript run filename.rs` | The same as above. |
+| `realscript check filename.rs` | Only check for mistakes. Does not run the script. |
+| `realscript repl` | Chat mode. Type one line of code and see the result at once. |
+| `realscript new mygame` | Make a new starter file `mygame.rs`. |
+| `realscript help` | List all terminal commands and all script commands. |
+| `realscript version` | Show the version. |
+| `realscript examples` | List the example scripts that come with RealScript. |
+| `realscript compile filename.rs` | Make an app from your script: Windows .exe + Setup, Linux tar.gz, Android .apk. See section 4. |
+| `realscript studio` | Open RealScript Studio, the game editor: build a 3D scene, import `.obj` models, write game code, save a `.rsp` project. See section 5. |
+| `realscript file.rsp run` | Run a RealScript Studio project (a 2D or 3D game). |
+| `realscript compile file.rsp` | Make apps from a Studio project. It makes the same files as for a `.rs` script. |
+| `realscript ext list` | List all commands: built-in ones and the ones from your extensions. |
+| `realscript ext new boom` | Make a new extension file `extensions/boom.rsx`. |
+| `realscript ext install myext.rsx` | Install an extension so it works in every folder. |
+
+Tip: set the environment variable `REALSCRIPT_NO_OPEN=1` to stop RealScript from
+opening the app window or browser. The page is still saved as a `.html` file.
+
+---
+
+## 4. Make an app: `realscript compile`
+
+`realscript compile filename.rs` turns your page, game or Studio project (`.rsp`)
+into real app files.
+It works **offline**. You do not need Python, Android Studio, or any other tool.
+Everything it needs is in the `compiler` folder next to `realscript`.
+
+```
+realscript compile hello.rs
+```
+
+It makes a folder `hello_app` next to `hello.rs` with these files:
+
+| File | What it is |
+|---|---|
+| `hello.exe` | Windows app. Double-click it. It shows your page in an app window (no tabs, no address bar). |
+| `hello_Setup.exe` | Windows installer for the app. It copies the app to `%LOCALAPPDATA%\Programs\hello` and makes a Desktop shortcut and a Start Menu shortcut. |
+| `hello-linux.tar.gz` | Linux app. Unpack it with `tar xzf hello-linux.tar.gz`, then run `sh install.sh`. Start it from the app menu or type `hello`. |
+| `hello.apk` | Android app. Copy it to your phone and open it. It shows your page full screen. |
+| `hello.html` | The page itself. |
+
+The app name comes from the file name: `mygame.rs` (or `mygame.rsp`) makes
+`mygame.exe`, `mygame_Setup.exe`, `mygame-linux.tar.gz` and `mygame.apk`.
+
+### What the app window is
+
+The Windows app starts an **Edge app window** (or Chrome, if Edge is not there).
+It has no tabs, no bookmarks and no address bar. It looks and acts like a
+program window. Windows 10 and Windows 11 already have Edge, so this works
+without an install. The same app window opens when you run
+`realscript filename.rs run` with `gui = enabled` or `game = enabled`.
+
+The Linux app tries Chromium, Chrome, and Microsoft Edge as an app window. If
+none is found, it opens the page in the normal browser.
+
+### What is inside the .exe and the .apk
+
+- The `.exe` is a small native GUI start program with your finished page added
+  to the end of the file. It does not run any other language engine.
+- The `.apk` is a small Android WebView app with your finished page in
+  `assets/app.html`. It opens the page directly when you start it. The WebView
+  is the only browser part; the rest is a normal Android app.
+- The `.tar.gz` holds the RealScript engine with your page added to the end,
+  plus `install.sh` and `README.txt`.
+
+### Limits of compiled apps
+
+- The page is recorded when you compile. The app shows the same page every
+  time. It does not run `say` or `ask` again; those are terminal things.
+- A game that does not use input commands plays the frames that were recorded at
+  compile time. A game that uses keyboard or mouse input (see section 8) keeps
+  its game code in the page and runs it live, so the app still reads the
+  keyboard and mouse.
+- `hello_Setup.exe` works for the current user only. It does not ask for
+  administrator rights.
+- Images that start with `https://` need the internet. The app itself works
+  offline.
+- The Android app is signed with the RealScript key. Android 11 and newer
+  accept it because it asks for an older target version. If your phone blocks
+  the install, allow "install unknown apps" for your file manager.
+
+### If compile says a file is missing
+
+The `compiler` folder must be next to `realscript.exe` (or `realscript`).
+The Windows installer and `install.sh` copy it for you. If you move
+`realscript.exe` alone, copy the `compiler` folder with it.
+
+## 5. RealScript Studio: the game editor
+
+RealScript comes with a game engine and a visual editor. The editor is called
+**RealScript Studio**. It opens in an app window, like your pages and games.
+
+```
+realscript studio
+```
+
+You can also open a project at once:
+
+```
+realscript studio mygame.rsp
+```
+
+The Studio window is a page with a little HTML and JavaScript for its buttons
+and 3D view. The game code you write and save in a project is still read and
+run by the RealScript engine in C.
+
+### What you can do in Studio
+
+- **Import 3D models.** Click **Import 3D model (.obj)**. Pick a Wavefront `.obj`
+  file (`.obj` is a common 3D model file type). Studio reads its points and
+  triangles and places the model in the scene. It fits the model on the ground
+  at size 2. You can then change its **Size**, **Turn**, **Color** and position.
+- **Build a scene.** Use **+ Cube**, **+ Sphere** and **+ Model**. Click an
+  object in the Scene list to change its numbers. Drag in the 3D view to turn
+  the camera, and scroll to zoom.
+- **Write game code.** The code box on the right holds normal RealScript code.
+  This is where you control the game: movement, rules, camera, and moving
+  objects. The scene is drawn first, then your `every frame` code draws on top
+  of it each frame.
+- **Save a project.** Click **Save .rsp**. A project is one file that ends with
+  `.rsp`. It holds the scene, the 3D models, the settings, and the game code.
+  Click **Open .rsp** to load it again later.
+- **Run the game.**
+
+```
+realscript mygame.rsp run
+```
+
+  The game opens in an app window and the page is saved as `mygame.html` next
+  to the `.rsp` file. The same project also makes real apps:
+
+```
+realscript compile mygame.rsp
+```
+
+  That makes `mygame_app/` with the Windows `.exe` and Setup, the Linux
+  `tar.gz`, and the Android `.apk`. See section 4.
+
+### Scene objects in a project
+
+A project saves these object types in its scene:
+
+| Object | What it is |
+|---|---|
+| Cube | A box with X, Y, Z, Width, Height, Depth, Turn (degrees) and Color. |
+| Sphere | A ball with X, Y, Z, Radius and Color. |
+| Model | An imported `.obj` model with X, Y, Z, Size, Turn (degrees) and Color. |
+
+The 3D world uses these axes: **X** is left and right, **Y** is up, and **Z**
+is forward and back. The ground is at Y = 0.
+
+### 2D or 3D: you choose in code
+
+The engine has two drawing modes. You set the mode in your code:
+
+- **2D games** are made with code. Use `mode = "2d"` (or no mode at all) and
+  draw with `rect`, `circle`, `line`, `pic`, `label` and `clear`.
+- **3D games** use `mode = "3d"`. A Studio project with 3D objects in the scene
+  is a 3D game automatically. In code you add and move 3D things with `box`,
+  `sphere` and `model`, and you set the view with `camera`.
+
+```
+# 3D game code example
+game = enabled
+mode = "3d"
+
+t = 0
+every frame
+  t = t + 1
+  a = t / 40
+  camera(sin(a) * 12, 6, cos(a) * 12, 0, 1, 0)
+  sphere(cos(a) * 5, 2, sin(a) * 5, 0.8, gold)
+  box(0, 0.8, 4, 1.2, 1.2, 1.2, purple)
+end
+```
+
+```
+# 2D game code example
+game = enabled
+mode = "2d"
+width = 800
+height = 600
+background = "#101830"
+frames = 300
+fps = 60
+loop = enabled
+
+x = 100
+dx = 6
+
+every frame
+  x = x + dx
+  if x > 700
+    dx = 0 - dx
+  end
+  circle(x, 300, 40, gold)
+  label(20, 40, "My 2D game", 28, white)
+end
+```
+
+Look at `examples/world3d.rsp` for a full 3D Studio project that uses a model.
+Open it with `realscript studio examples/world3d.rsp`, or run it with
+`realscript examples/world3d.rsp run`.
+Look at `examples/pong.rs` for a playable Pong game that uses the keyboard and
+the mouse. Run it with `realscript examples/pong.rs run`.
+
+### Limits of the game engine
+
+- A game that does not use input commands records its frames when you run or
+  compile it. The app plays those frames.
+- A game that uses `key`, `keypressed`, `mousex`, `mousey`, `mousedown` or
+  `clicked` runs its game code live in the page, so it reads the keyboard and
+  mouse while it plays. See "Keyboard and mouse input" below.
+- There is no sound, no physics, and no collision detection built in. You write
+  the game rules in code with numbers, lists, commands and `if`.
+- 3D drawing uses flat-shaded triangles in a painter's order. It has no
+  shadows, no textures on 3D models, and no transparency.
+- Models must be `.obj` files with faces. Studio keeps their points and
+  triangles. It does not keep UV maps or materials.
+
+---
+
+## 6. The language in one page
+
+RealScript uses one instruction per line. Many lines are just English words. You do
+not need semicolons. Lines that start with `#` are comments for humans.
+
+```
+# This is a comment
+say "Hi!"                 # print a line
+name = "Sam"              # make a variable
+age = 7                   # numbers
+likes = [1, 2, 3]         # a list
+happy = true              # true or false
+```
+
+### Text and numbers
+
+- Put text in double quotes: `"hello"`.
+- Join text with `+`: `say "Hi " + name`.
+- Math: `+ - * / % ^` (`%` is the rest after division, `^` is power).
+- Compare with `== != < > <= >=`.
+- Combine true/false with `and`, `or`, `not`.
+- Lists use `[ ]`. The first item is number **1**: `say likes[1]`.
+
+### Asking questions
+
+```
+name = ask("What is your name?")
+say "Hello, " + name
+```
+
+`ask` prints the question, waits for your answer, and gives the text back.
+Use `number(text)` to turn text into a number.
+
+### If
+
+```
+if age >= 18
+  say "You are a grown up."
+else if age >= 13
+  say "You are a teenager."
+else
+  say "You are a child."
+end
+```
+
+One-line form (no `end` needed):
+
+```
+if age > 10 then say "Big kid!"
+```
+
+### Loops
+
+```
+repeat 5 times
+  say "Clap!"
+end
+
+repeat while age < 10
+  age = age + 1
+end
+
+repeat forever
+  say "Press Ctrl+C to stop me."
+end
+
+for i from 1 to 10
+  say i
+end
+
+for i from 10 to 1 step -2
+  say i
+end
+
+for fruit in ["apple", "pear", "plum"]
+  say fruit
+end
+```
+
+Inside a loop:
+
+- `stop` leaves the loop.
+- `skip` goes to the next round.
+
+### Your own commands
+
+```
+command greet(who)
+  return "Hello, " + who + "!"
+end
+
+say greet("Ada")
+```
+
+A command can take zero or more inputs. Use `return` to give a value back.
+A command without `return` gives `nothing`.
+
+### Built-in commands
+
+| Command | Gives back | Example |
+|---|---|---|
+| `random(a, b)` | a whole number from a to b | `random(1, 6)` |
+| `ask(question)` | the text you typed | `ask("Name?")` |
+| `length(x)` | how many letters or list items | `length("cat")` is 3 |
+| `upper(s)` / `lower(s)` | text in capital or small letters | `upper("hi")` is `HI` |
+| `join(list, sep)` | one text from a list | `join(["a","b"], "-")` is `a-b` |
+| `split(text, sep)` | a list of parts | `split("a,b", ",")` |
+| `put(list, x)` | a new list with x at the end | `put([1,2], 3)` |
+| `contains(x, y)` | true if x has y | `contains("hello", "ell")` |
+| `number(text)` | text turned into a number | `number("42")` |
+| `str(x)` | any value turned into text | `str(42)` |
+| `abs(x)` | the value without a minus | `abs(0 - 5)` is 5 |
+| `round(x)`, `floor(x)`, `ceil(x)` | round to a whole number | `round(2.6)` is 3 |
+| `sqrt(x)` | square root | `sqrt(9)` is 3 |
+| `sin(x)`, `cos(x)` | sine and cosine (radians) | `sin(0)` is 0 |
+| `min(a, b)`, `max(a, b)` | the smaller or larger number | `max(2, 9)` is 9 |
+| `now()` | seconds since 1970 | `now()` |
+| `fetchfile(url, path)` | number of saved bytes, or -1 on error | `fetchfile("http://example.com/file.txt", "file.txt")` |
+| `fetchaudio(url, path)` | true if an audio file was saved | `fetchaudio("http://example.com/song.mp3", "song.mp3")` |
+| `fetchvideo(url, path)` | true if a video file was saved | `fetchvideo("http://example.com/clip.mp4", "clip.mp4")` |
+
+`fetchfile`, `fetchaudio` and `fetchvideo` download from `http://` links only (there
+is no https). If you leave the path empty, the file name comes from the link.
+`fetchaudio` and `fetchvideo` check the first bytes of the file and only save it
+when it is really audio or video. They work in the RealScript terminal program on
+a computer. They are not available inside a page on Android.
+
+### Built-in words
+
+These words are constants: `true`, `false`, `enabled`, `disabled`, `on`, `off`, `pi`.
+These words are colors: `red`, `green`, `blue`, `white`, `black`, `yellow`, `orange`,
+`purple`, `pink`, `gray`, `grey`, `cyan`, `brown`, `lime`, `navy`, `gold`, `skyblue`,
+`teal`, `violet`, `silver`, `maroon`, `olive`, `aqua`, `magenta`. You can also use any
+hex color: `"#ff8800"`.
+
+---
+
+## 7. Pages (the GUI)
+
+Set `gui = enabled` to make a page. RealScript collects your text lines and images,
+sorts them by the number in `( )`, saves the page as `yourfile.html` next to your
+script, and opens it in an app window (Edge or Chrome). If neither is there, the
+normal browser opens it.
+
+| Setting | Example | Meaning |
+|---|---|---|
+| `gui = enabled` | | Turn the page on. `gui = disabled` turns it off. |
+| `title = "..."` | `title = "My Page"` | Big heading and window title. |
+| `theme = dark` | or `theme = light` | Page colors. |
+| `color = "#dbe7f5"` | | Default game text color. |
+| `background = "#101830"` | | Game background color. |
+| `width = 800` | `height = 600` | Game size. From 100 to 2000. |
+
+### Adding a text line
+
+```
+text(1) Hello, world!
+text(20) This line comes after line 1.
+text(5, "Hello, " + name + "!")     # call form, when you need variables
+```
+
+The number is from **1 to 100000**. Small numbers show first. Two lines can have
+the same number; they keep the order you wrote them in. Use the call form
+`text(number, text)` when the text must be built from variables or commands.
+
+### Adding an image
+
+```
+fetchimage(2) https://picsum.photos/seed/cat/600/400
+fetchimage(3, "https://example.com/" + fileName)
+```
+
+The number is from **1 to 100000**. Images and text lines are sorted together, so
+image 2 shows between text 1 and text 5. The browser loads the image from the
+internet, so the computer needs internet for web images. A local file works too:
+`fetchimage(4) cat.png` (put the image next to the script or the HTML file).
+
+### A full page example
+
+```
+gui = enabled
+title = "My Holiday"
+theme = dark
+
+fetchimage(1) https://picsum.photos/seed/beach/900/400
+text(2) Day 1: We went to the beach.
+fetchimage(3) https://picsum.photos/seed/mountain/900/400
+text(4) Day 2: We climbed a mountain.
+text(5, "Days: " + 2 + "  Rating: " + "*****")
+```
+
+---
+
+## 8. The built-in game engine
+
+Set `game = enabled` to make a game canvas. RealScript runs your `every frame`
+block again and again and records a drawing for each frame. Then it saves a page
+with an HTML canvas player and opens it. The player shows the frames in your
+app window at `fps` frames per second.
+
+Use `mode = "2d"` for flat 2D drawing (rectangles, circles, pictures) and
+`mode = "3d"` for 3D drawing (boxes, spheres, models, a camera). If you do not
+write `mode`, 2D is used.
+
+```
+game = enabled
+mode = "2d"
+title = "Bounce!"
+width = 640
+height = 480
+background = "#101830"
+frames = 600      # how many frames to record (1 to 3600). Default 240.
+fps = 60          # playback speed (1 to 120). Default 60.
+loop = enabled    # play the frames again and again. Default: enabled.
+
+x = 100
+dx = 5
+
+every frame
+  x = x + dx
+  if x > 600
+    dx = 0 - dx
+  end
+  circle(x, 240, 40, gold)
+  label(20, 40, "Bounce!", 28, white)
+end
+```
+
+`when game starts ... end` runs one time before the first frame. Use it to set up
+values.
+
+### Drawing commands
+
+All drawing commands can be used inside `every frame` or `when game starts`.
+All of them draw on the **current frame**.
+
+| Command | What it draws |
+|---|---|
+| `rect(x, y, w, h, color)` | A filled rectangle. `x, y` is the top-left corner. |
+| `circle(x, y, r, color)` | A filled circle with radius `r`. |
+| `line(x1, y1, x2, y2, color)` | A line 2 pixels wide. |
+| `pic(image number, x, y, w, h)` | An image added with `fetchimage(...)`, drawn at `x, y` with size `w × h`. |
+| `label(x, y, "text", size, color)` | Text. `x, y` is the left end of the text's base line. |
+| `clear(color)` | Fill the whole canvas with `color`. |
+
+Every frame starts with the `background` color. If you do not draw anything, you
+see only the background.
+
+### 3D drawing commands
+
+Use these in `every frame` when `mode = "3d"`. The camera looks at the world
+from a point in space, toward another point.
+
+| Command | What it draws |
+|---|---|
+| `camera(x, y, z, look x, look y, look z)` | Put the camera at `x, y, z` and make it look at the second point. Without this, the camera starts at `0, 4, 12` and looks at `0, 1, 0`. |
+| `box(x, y, z, width, height, depth, color)` | A 3D box. `x, y, z` is the middle of the box. |
+| `sphere(x, y, z, radius, color)` | A 3D ball. `x, y, z` is the middle of the ball. |
+| `model("name", x, y, z, size, turn, color)` | A model imported in RealScript Studio. `size` scales it, `turn` turns it around the up axis in degrees. |
+| `label(x, y, "text", size, color)` | Text on top of the 3D view (a HUD). |
+
+### Keyboard and mouse input
+
+Add these commands in `every frame` to make a game that you can play. They work
+in 2D games and in 3D games.
+
+| Command | What it gives |
+|---|---|
+| `key("name")` | `true` while the key is held down. Names: `left`, `right`, `up`, `down`, `space`, `enter`, `escape`, `shift`, `tab`, `backspace`, or one letter or digit such as `"w"` or `"1"`. |
+| `keypressed("name")` | `true` only on the frame when the key goes down. Use it for a new ball or a jump. |
+| `mousex()` | The mouse point across the game, from the left. The number is in game pixels. It starts in the middle. |
+| `mousey()` | The mouse point down the game, from the top. The number is in game pixels. It starts in the middle. |
+| `mousedown()` | `true` while the mouse button is held down after a press on the game. |
+| `clicked()` | `true` only on the frame when the mouse button goes down on the game. |
+
+```
+# Move a ball with the arrow keys. Move it up and down with the mouse.
+game = enabled
+mode = "2d"
+title = "Move Me"
+width = 640
+height = 480
+background = "#101830"
+fps = 60
+
+x = 320
+every frame
+  if key("left")
+    x = x - 6
+  end
+  if key("right")
+    x = x + 6
+  end
+  if x < 24
+    x = 24
+  end
+  if x > 616
+    x = 616
+  end
+  if keypressed("space")
+    x = 320
+  end
+  circle(x, mousey(), 24, gold)
+  label(20, 30, "Arrow keys: left and right. Mouse: up and down.", 20, white)
+end
+```
+
+When a game uses any of these commands, RealScript does not record a fixed
+number of frames. The page runs your game code for each new frame while the
+page is open. The engine in C writes the code into the page as JavaScript for
+this. `frames` and `loop` are not used in a live game. Use `finish` to stop it.
+
+A game that does not use these commands still records its frames and plays them
+as before. Keyboard keys work when the game window is the active window. Click
+the game window first if the keys do not move the game.
+
+```
+# A 3D game in one file
+game = enabled
+mode = "3d"
+title = "Spinning Ball"
+background = "#101830"
+frames = 600
+fps = 60
+loop = enabled
+
+t = 0
+every frame
+  t = t + 1
+  a = t / 60
+  camera(sin(a) * 10, 5, cos(a) * 10, 0, 1, 0)
+  box(0, 0.5, 0, 2, 2, 2, orange)
+  sphere(cos(a * 2) * 4, 2, sin(a * 2) * 4, 0.8, gold)
+  label(20, 36, "Spinning Ball", 26, white)
+end
+```
+
+In a RealScript Studio project (`.rsp`), the scene objects are drawn first and
+then your `every frame` code runs on top of them. See section 5.
+
+### What the game engine can and cannot do
+
+RealScript's engine draws **2D shapes and images and 3D boxes, balls and models
+in a canvas, frame by frame**, with numbers, commands, loops, and lists. With it
+you can build: bouncing balls, pong-like scenes, top-down driving scenes,
+platform scenes, block worlds, simple 3D worlds with imported models, story
+scenes with pictures, simple animations, and playable games that read the
+keyboard and mouse. Look at `examples/blockworld.rs`, `examples/citydrive.rs`,
+`examples/pong.rs` and `examples/world3d.rsp`.
+
+Be honest about the limits: it is a small engine, not a big studio engine. Games
+without input are recorded animations. Games with input read the keyboard and the
+mouse, but only on the game canvas: there are no built-in buttons, text boxes or
+menus. It has no sound, no physics, no collision detection, no network play and
+no textures on 3D models. It cannot copy Minecraft or GTA V in full. RealScript
+gives you the easy first step: pictures, 3D shapes and playable games made from
+simple words. If you want live questions in a terminal, use `ask(...)` in a
+terminal script (like `examples/guess.rs`).
+
+---
+
+## 9. Extensions
+
+An extension is a file with the ending `.rsx`. It adds new commands to the
+language. Extensions are written in RealScript itself.
+
+### Make an extension
+
+```
+realscript ext new boom
+```
+
+This makes `extensions/boom.rsx`:
+
+```
+extension "boom"
+
+command hello(who)
+  say "Hello " + who + "!"
+  return who
+end
+```
+
+Now, in any `.rs` file that is in the same folder as `extensions/`, or in a folder
+below it, you can write:
+
+```
+hello("Sam")          # prints: Hello Sam!
+say hello("Ada")      # prints the value that 'return' gives back
+```
+
+### Where RealScript looks for extensions
+
+1. `<folder of realscript.exe>/extensions/*.rsx`
+2. `extensions/*.rsx` in the current folder and in folders above it (when you run
+   `realscript` from your project folder)
+3. Your personal extensions folder:
+   - Windows: `%APPDATA%\RealScript\extensions`
+   - Linux and macOS: `~/.realscript/extensions`
+
+### Install an extension everywhere
+
+```
+realscript ext install myext.rsx
+```
+
+This copies the file into your personal extensions folder. After that the commands
+work in every folder.
+
+```
+realscript ext list
+```
+
+lists every command, including your own, with its inputs.
+
+Rules for extensions:
+
+- Use `command name(inputs)` blocks. They work like normal commands.
+- Extension commands can call built-in commands and other extension commands.
+- Put `extension "name"` at the top. It is a label for people; it does nothing.
+- Mistakes in an extension are shown with the file name, and the rest of your
+  script still runs.
+- You cannot add new `text(...)`-style words with an extension. You add commands.
+
+---
+
+## 10. Example scripts
+
+Run them with `realscript examples/<name>.rs run`. If you installed RealScript, the
+examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
+`~/.realscript/examples` (Linux and macOS). Use `realscript examples` to find them.
+
+| File | What it shows |
+|---|---|
+| `examples/hello.rs` | A page with text, a variable, an image, and sorted lines. |
+| `examples/story.rs` | A page with your own commands, a loop, and a picture. |
+| `examples/extension_demo.rs` | Using commands from `extensions/extra.rsx`. |
+| `examples/guess.rs` | A number guessing game in the terminal with `ask`. |
+| `examples/bounce.rs` | A bouncing ball animation with the game engine. |
+| `examples/pong.rs` | A playable Pong game. Left paddle: W/S or Up/Down. Right paddle: mouse. Space: new ball. |
+| `examples/blockworld.rs` | A block-style world with a walking block player. |
+| `examples/citydrive.rs` | A top-down car on a road with buildings. |
+| `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
+
+More commands to try in the REPL (`realscript repl`):
+
+```
+say "Hello"
+say 2 + 3 * 4
+say upper("loud") + lower("QUIET")
+say join([1, 2, 3], " + ")
+if 5 > 3 then say "yes"
+for i from 1 to 3
+```
+(The REPL runs one line at a time. For `for`, `repeat`, `if` blocks, write a `.rs`
+file, or use the one-line `if ... then ...` form.)
+
+---
+
+## 11. Error messages
+
+RealScript explains mistakes in plain words and gives the line number:
+
+```
+Error on line 4: I need the word 'end' to close this 'if'.
+Error on line 2: I do not know the name 'nme'. Put text in quotes, like "hello".
+Error on line 7: I do not know the command 'shout'. Check the spelling, or type 'realscript help'.
+Error on line 9: I can only do math with numbers.
+Error on line 3: I can not divide by zero.
+Error on line 12: This loop ran too long, so I stopped it. Check that it can end.
+```
+
+`realscript check file.rs` checks the layout and the spelling of words without
+running the script.
+
+---
+
+## 12. Limits and good to know
+
+- Text line and image numbers are from 1 to 100000.
+- `frames` is from 1 to 3600. `fps` is from 1 to 120. `width` and `height` are from
+  100 to 2000.
+- `repeat while` and `repeat forever` stop after 5,000,000 rounds with an error, so
+  a mistake cannot freeze your computer. `for` stops after 10,000,000 rounds.
+- `^` needs a whole-number power from 0 to 1000.
+- Lists start at number 1. `list[0]` is an error.
+- The page is saved next to the `.rs` file with the same name and the ending
+  `.html`. Running `realscript song.rs run` makes `song.html`.
+- The GUI and game pages are made from a little HTML, CSS, and JavaScript. That is
+  only the viewer in your browser. Your RealScript code is read and checked by the
+  RealScript engine in C. For a game that uses keyboard or mouse input, the engine
+  writes the same game code into the page as JavaScript, so the page can run it
+  for each frame and read the keyboard and mouse. RealScript Studio (the game
+  editor) is also an HTML page with JavaScript for its buttons and 3D view. The
+  game code saved in a `.rsp` project is still read and checked by the engine in C.
+- The Android app runs single `.rs` files without `ask(...)` and without opening a
+  browser page. Use `say`, variables, loops, commands, math, text commands, and
+  lists. `gui` and `game` pages are skipped on Android.
+
+---
+
+## 13. RealScript in one minute (for very young coders)
+
+| You want to... | Write this |
+|---|---|
+| Say hello | `say "Hello"` |
+| Put words on a page | `gui = enabled` then `text(1) My words` |
+| Put a picture on a page | `fetchimage(2) https://.../cat.png` |
+| Remember something | `name = "Mia"` |
+| Ask something | `name = ask("Name?")` |
+| Do something again | `repeat 3 times ... end` |
+| Choose | `if age > 5 ... else ... end` |
+| Make a moving picture | `game = enabled` then `every frame ... end` |
+| Move something with keys | `if key("left")` then change a number, inside `every frame` |
+| Move something with the mouse | use `mousex()` or `mousey()` inside `every frame` |
+| Play a ready game | `realscript examples/pong.rs run` |
+| Make a 3D game | `realscript studio`, then **Save .rsp** and `realscript mygame.rsp run` |
+| Make a new word | `command hi(who) ... end` and call `hi("Sam")` |
+| Run it | `realscript myfile.rs run` |
+
+That is all of RealScript. Have fun!

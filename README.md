@@ -1,2 +1,174 @@
-# realscript
-This is the official RealScript Github Repo!
+# RealScript 1.3.0
+
+RealScript is an easy programming language for pages and games. Scripts are
+files that end with `.rs`. The language has its own game engine, written in C.
+No Python or other language runs your scripts. RealScript also comes with
+**RealScript Studio**, a visual game editor where you can import 3D models,
+build a 3D scene, and save a project as a `.rsp` file.
+
+## What is in this folder
+
+| File | What it is |
+|---|---|
+| `RealScriptInstaller.exe` | Windows installer. Adds `realscript` to PATH so it works in every terminal, and installs the engine and Studio editor. |
+| `realscript.exe` | The RealScript engine for Windows (64-bit). |
+| `realscript` | The RealScript engine for Linux (64-bit). |
+| `compiler/` | Files the `compile` command needs: GUI start program, Linux engine copy, APK template. Keep it next to `realscript`. |
+| `engine/` | The RealScript Studio editor (`studio.html`). It comes with RealScript. Do not delete it. |
+| `install.sh` | Linux and macOS installer. Copies the engine, compiler and Studio editor to `~/.local/bin` and `~/.realscript`. |
+| `Realscript.apk` | Android app. Type `.rs` code in the terminal and tap Run. |
+| `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
+| `examples/` | Example `.rs` scripts, a playable Pong game (`pong.rs`) and a 3D Studio project (`world3d.rsp`). |
+| `extensions/` | An example extension (`extra.rsx`) with new commands. |
+| `RealScript-Release.zip` | All of these files in one zip. |
+
+## Quick start (Windows)
+
+1. Double-click `RealScriptInstaller.exe`.
+2. Open a new terminal.
+3. Type:
+
+```
+realscript help
+realscript examples
+realscript examples/bounce.rs run
+realscript examples/pong.rs run
+realscript examples/world3d.rsp run
+realscript studio
+```
+
+## Quick start (no installer)
+
+Open a terminal in this folder and type:
+
+```
+realscript.exe examples/hello.rs run
+realscript.exe studio
+```
+
+or on Linux:
+
+```
+./realscript examples/hello.rs run
+```
+
+## First script
+
+Make `hello.rs`:
+
+```
+say "Hello!"
+gui = enabled
+title = "My first page"
+text(1) Hello from RealScript!
+fetchimage(2) https://picsum.photos/seed/rs/800/400
+```
+
+Run it:
+
+```
+realscript hello.rs run
+```
+
+## Terminal commands
+
+```
+realscript filename.rs run     run a .rs script
+realscript file.rsp run        run a RealScript Studio project (2D or 3D game)
+realscript run filename.rs     the same
+realscript studio [file.rsp]   open the game editor: import 3D models, make projects
+realscript compile file        make apps from a .rs file or .rsp project:
+                               Windows .exe + Setup, Linux tar.gz, Android .apk
+realscript check filename.rs   look for mistakes only
+realscript repl                chat mode: type code, see it work
+realscript new mygame          make a new starter file
+realscript help                list all commands
+realscript version             show the version
+realscript examples            list example scripts and projects
+realscript ext list            list built-in and extension commands
+realscript ext new boom        make a new extension extensions/boom.rsx
+realscript ext install f.rsx   install an extension for every folder
+```
+
+## Game engine and RealScript Studio
+
+`realscript studio` opens the game editor in an app window.
+
+- **Import 3D models:** click **Import 3D model (.obj)** and pick a Wavefront
+  `.obj` file. Studio fits it on the ground and adds it to the scene.
+- **Build a scene:** add cubes, spheres and models, then move, turn, resize and
+  color them. Drag in the 3D view to turn the camera.
+- **Write game code:** the code box holds normal RealScript code. This is where
+  you control the game.
+- **Save:** click **Save .rsp**. The project is one file with the scene, the
+  models, the settings and the code.
+- **Run:** `realscript mygame.rsp run`
+- **Make apps:** `realscript compile mygame.rsp`
+
+2D or 3D is set in code. Use `mode = "2d"` for flat 2D games (made with code:
+`rect`, `circle`, `line`, `pic`, `label`) or `mode = "3d"` for 3D games
+(`camera`, `box`, `sphere`, `model`). A Studio project with 3D scene objects is
+a 3D game automatically. The scene is drawn first, then your `every frame`
+code draws moving things on top of it.
+
+Make a game playable with keyboard and mouse input in `every frame`:
+`key("left")`, `keypressed("space")`, `mousex()`, `mousey()`, `mousedown()`,
+`clicked()`. A game that uses these runs its code live while the page is open.
+Try `realscript examples/pong.rs run` for a complete playable Pong game.
+
+Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
+engine.
+
+## Make an app (offline)
+
+```
+realscript compile hello.rs
+realscript compile examples/world3d.rsp
+```
+
+This makes a folder `hello_app` (or `world3d_app`) with:
+
+- `hello.exe` - Windows app. It opens your page in an app window (no tabs, no
+  address bar).
+- `hello_Setup.exe` - Windows installer. Makes Desktop and Start Menu shortcuts.
+- `hello-linux.tar.gz` - Linux app. Unpack it, run `sh install.sh`, then type `hello`.
+- `hello.apk` - Android app. Copy it to your phone and open it.
+- `hello.html` - the page itself.
+
+The compiler needs no internet and no other tools. It uses the `compiler` folder
+that comes with RealScript. Read section 4 of `RealScript-Guide.md` for details.
+
+## Script commands
+
+```
+gui = enabled                  make a page
+text(1) Hello                  add a text line (number 1-100000 sorts it)
+fetchimage(2) https://.../a.png  add an image (number 1-100000 sorts it)
+game = enabled                 make a game canvas
+mode = "2d"  or  mode = "3d"   choose the game drawing mode
+every frame ... end            draw each frame:
+                                2D: rect, circle, line, pic, label, clear
+                                3D: camera, box, sphere, model, label
+input (in a game)              key("left"), keypressed("space"), mousex(), mousey(),
+                                mousedown(), clicked()
+n = fetchfile("http://...", "file")   download a file (http only)
+ok = fetchaudio("http://...", "song") download and check a sound file
+ok = fetchvideo("http://...", "clip") download and check a video file
+say "Hello"                    print a line
+name = ask("Name?")            ask a question
+if ... else ... end            choose
+repeat 10 times ... end        loop
+for i from 1 to 10 ... end     count
+command name(a) ... end        make your own command
+```
+
+Read `RealScript-Guide.md` for the full language, built-in commands, the game
+engine, RealScript Studio, and extensions.
+
+## Android notes
+
+The Android app runs single `.rs` files with the same engine, inside a WebView
+terminal. It supports `say`, variables, lists, loops, `if`, commands, math, and text
+commands. `gui` and `game` pages are skipped on Android, and `ask(...)` returns
+empty text. Use **Save .rs** and **Files** to keep and open your scripts, and
+**Open .rs** to load a file from your phone.

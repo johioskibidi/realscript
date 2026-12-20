@@ -1,0 +1,2630 @@
+/* RealScript - a small, simple programming language with a terminal tool.
+   Written in C. No other language engine is used to run scripts. */
+#ifdef RS_WASM
+typedef __SIZE_TYPE__ size_t;
+void *malloc(size_t);
+void free(void *);
+void *realloc(void *, size_t);
+#define RS_NO_FILES 1
+#else
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#include <time.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <direct.h>
+#include <windows.h>
+#define RS_MKDIR(p) _mkdir(p)
+#else
+#include <dirent.h>
+#include <unistd.h>
+#include <sys/socket.h>
+#include <netdb.h>
+#define RS_MKDIR(p) mkdir((p), 0755)
+#define closesocket close
+#endif
+#endif
+
+/* ============================ tiny string helpers ============================ */
+static size_t slen(const char *s) { size_t n = 0; while (s[n]) n++; return n; }
+static int seq(const char *a, const char *b) { while (*a && *a == *b) { a++; b++; } return (int)(unsigned char)*a - (int)(unsigned char)*b; }
+static int s_startswith(const char *s, const char *p) { while (*p) { if (*s != *p) return 0; s++; p++; } return 1; }
+static int s_endswith(const char *s, const char *p) { size_t a = slen(s), b = slen(p); if (b > a) return 0; return seq(s + a - b, p) == 0; }
+static char *sdup(const char *s) { size_t n = slen(s) + 1; char *r = (char *)malloc(n); size_t i; for (i = 0; i < n; i++) r[i] = s[i]; return r; }
+static char *scat(const char *a, const char *b) { size_t la = slen(a), lb = slen(b), i; char *r = (char *)malloc(la + lb + 1); for (i = 0; i < la; i++) r[i] = a[i]; for (i = 0; i < lb; i++) r[la + i] = b[i]; r[la + lb] = 0; return r; }
+static char *sdup_n(const char *s, size_t n) { char *r = (char *)malloc(n + 1); size_t i; for (i = 0; i < n; i++) r[i] = s[i]; r[n] = 0; return r; }
+
+typedef struct { char *s; size_t n, cap; } SB;
+static void sb_init(SB *b) { b->cap = 64; b->n = 0; b->s = (char *)malloc(b->cap); b->s[0] = 0; }
+static void sb_addn(SB *b, const char *s, size_t n) {
+    size_t i;
+    if (b->n + n + 1 > b->cap) { while (b->cap < b->n + n + 1) b->cap *= 2; b->s = (char *)realloc(b->s, b->cap); }
+    for (i = 0; i < n; i++) b->s[b->n + i] = s[i];
+    b->n += n; b->s[b->n] = 0;
+}
+static void sb_add(SB *b, const char *s) { sb_addn(b, s, slen(s)); }
+static void sb_ch(SB *b, char c) { sb_addn(b, &c, 1); }
+static char *sb_take(SB *b) { return b->s; }
+
+static void num_to_buf(double v, char *out) {
+    /* writes a number as short text, at most ~40 chars */
+    char tmp[32];
+    int t = 0, i;
+    long long ip, fr;
+    double frac;
+    if (v != v) { out[0] = 'n'; out[1] = 'a'; out[2] = 'n'; out[3] = 0; return; }
+    if (v > 9.0e18 || v < -9.0e18) { out[0] = 'b'; out[1] = 'i'; out[2] = 'g'; out[3] = 0; return; }
+    if (v < 0) { *out++ = '-'; v = -v; }
+    ip = (long long)v;
+    frac = v - (double)ip;
+    fr = (long long)(frac * 1000000.0 + 0.5);
+    if (fr >= 1000000) { ip++; fr -= 1000000; }
+    if (ip == 0) tmp[t++] = '0';
+    while (ip > 0) { tmp[t++] = (char)('0' + (int)(ip % 10)); ip /= 10; }
+    for (i = t - 1; i >= 0; i--) *out++ = tmp[i];
+    if (fr > 0) {
+        int d[6], k;
+        for (k = 5; k >= 0; k--) { d[k] = (int)(fr % 10); fr /= 10; }
+        k = 5;
+        while (k >= 0 && d[k] == 0) k--;
+        if (k >= 0) { *out++ = '.'; for (i = 0; i <= k; i++) *out++ = (char)('0' + d[i]); }
+    }
+    *out = 0;
+}
+static void sb_num(SB *b, double v) { char t[48]; num_to_buf(v, t); sb_add(b, t); }
+
+/* ============================ output and input ============================ */
+#ifdef RS_WASM
+static char *out_buf = 0;
+static size_t out_n = 0, out_cap = 0;
+static void emit(const char *s) {
+    size_t l = slen(s), i;
+    if (out_n + l + 1 > out_cap) { out_cap = (out_n + l + 1) * 2 + 64; out_buf = (char *)realloc(out_buf, out_cap); }
+    for (i = 0; i < l; i++) out_buf[out_n + i] = s[i];
+    out_n += l; out_buf[out_n] = 0;
+}
+char *rs_out_ptr(void) { return out_buf ? out_buf : ""; }
+int rs_out_len(void) { return (int)out_n; }
+void rs_out_reset(void) { out_n = 0; if (out_buf) out_buf[0] = 0; }
+static char *input_line(void) { return sdup(""); }
+#else
+static void emit(const char *s) { fputs(s, stdout); }
+static char *input_line(void) {
+    char buf[4096];
+    size_t n;
+    if (!fgets(buf, sizeof(buf), stdin)) return sdup("");
+    n = slen(buf);
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
+    return sdup(buf);
+}
+#endif
+
+/* ============================ errors ============================ */
+static int had_error = 0;
+static void fail_at(int line, const char *msg) {
+    SB b;
+    if (had_error) return;
+    had_error = 1;
+    sb_init(&b);
+    sb_add(&b, "Error on line ");
+    sb_num(&b, (double)line);
+    sb_add(&b, ": ");
+    sb_add(&b, msg);
+    sb_ch(&b, '\n');
+    emit(b.s);
+}
+static void fail_msg(int line, const char *a, const char *b, const char *c) {
+    SB s; sb_init(&s); sb_add(&s, a); sb_add(&s, b); sb_add(&s, c); fail_at(line, s.s);
+}
+
+/* ============================ lexer ============================ */
+enum { T_EOF, T_NL, T_NUM, T_STR, T_ID, T_OP, T_RAW };
+typedef struct { int kind; double num; char *str; int line; size_t start, end; } Tok;
+static Tok *toks = 0;
+static int ntoks = 0;
+static const char *src = "";
+static int tp = 0;
+
+static int is_digit(int c) { return c >= '0' && c <= '9'; }
+static int is_alpha(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+static int is_alnum(int c) { return is_alpha(c) || is_digit(c); }
+
+static void lex_all(const char *text) {
+    int cap = 256, n = 0, line = 1;
+    int line_start = 1, gui_armed = 0, gui_depth = 0;
+    size_t i = 0, len;
+    src = text; len = slen(text);
+    toks = (Tok *)malloc((size_t)cap * sizeof(Tok));
+#define PUSH(t) do { if (n >= cap) { cap *= 2; toks = (Tok *)realloc(toks, (size_t)cap * sizeof(Tok)); } toks[n] = (t); n++; } while (0)
+    while (i < len && !had_error) {
+        char c = text[i];
+        Tok tk;
+        if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
+        if (c == '\n') { tk.kind = T_NL; tk.num = 0; tk.str = 0; tk.line = line; tk.start = i; tk.end = i + 1; PUSH(tk); line++; i++; line_start = 1; gui_armed = 0; gui_depth = 0; continue; }
+        if (c == '#' || (c == '/' && text[i + 1] == '/')) { while (i < len && text[i] != '\n') i++; continue; }
+        if (c == '"') {
+            SB b; size_t st = i;
+            sb_init(&b); i++;
+            while (i < len && text[i] != '"' && text[i] != '\n') {
+                if (text[i] == '\\' && i + 1 < len) {
+                    char e = text[i + 1];
+                    if (e == 'n') { sb_ch(&b, '\n'); i += 2; continue; }
+                    if (e == 't') { sb_ch(&b, '\t'); i += 2; continue; }
+                    sb_ch(&b, e); i += 2; continue;
+                }
+                sb_ch(&b, text[i]); i++;
+            }
+            if (i >= len || text[i] != '"') { fail_at(line, "I opened a quote but never closed it."); break; }
+            i++;
+            tk.kind = T_STR; tk.num = 0; tk.str = sb_take(&b); tk.line = line; tk.start = st; tk.end = i; PUSH(tk); continue;
+        }
+        if (is_digit((unsigned char)c) || (c == '.' && is_digit((unsigned char)text[i + 1]))) {
+            double v = 0; size_t st = i;
+            while (i < len && is_digit((unsigned char)text[i])) { v = v * 10 + (text[i] - '0'); i++; }
+            if (i < len && text[i] == '.') { double p = 0.1; i++; while (i < len && is_digit((unsigned char)text[i])) { v += (text[i] - '0') * p; p *= 0.1; i++; } }
+            tk.kind = T_NUM; tk.num = v; tk.str = 0; tk.line = line; tk.start = st; tk.end = i; PUSH(tk); continue;
+        }
+        if (is_alpha((unsigned char)c)) {
+            size_t st = i;
+            while (i < len && is_alnum((unsigned char)text[i])) i++;
+            tk.kind = T_ID; tk.num = 0; tk.str = sdup_n(text + st, i - st); tk.line = line; tk.start = st; tk.end = i; PUSH(tk);
+            if (line_start && (seq(tk.str, "text") == 0 || seq(tk.str, "fetchimage") == 0)) {
+                size_t j = i;
+                while (j < len && (text[j] == ' ' || text[j] == '\t')) j++;
+                if (j < len && text[j] == '(') gui_armed = 1;
+            }
+            line_start = 0;
+            continue;
+        }
+        {
+            const char *two[] = { "==", "!=", "<=", ">=", "+=", "-=", "*=", "/=", 0 };
+            const char *one = "+-*/%^()[]{},<>;=:!";
+            int k, found = 0;
+            size_t st = i;
+            for (k = 0; two[k]; k++) {
+                if (text[i] == two[k][0] && text[i + 1] == two[k][1]) {
+                    tk.kind = T_OP; tk.num = 0; tk.str = sdup(two[k]); tk.line = line; tk.start = st; tk.end = i + 2; PUSH(tk); i += 2; found = 1; line_start = 0; break;
+                }
+            }
+            if (found) continue;
+            if (c && *one) {
+                const char *p;
+                for (p = one; *p; p++) {
+                    if (*p == c) {
+                        char b[2]; b[0] = c; b[1] = 0;
+                        tk.kind = T_OP; tk.num = 0; tk.str = sdup(b); tk.line = line; tk.start = st; tk.end = i + 1; PUSH(tk); i++; found = 1; break;
+                    }
+                }
+            }
+            if (!found) { fail_at(line, "I do not understand this symbol. RealScript uses + - * / and ( )."); break; }
+            {
+                char oc = text[st];
+                if (oc == ';') line_start = 1;
+                else {
+                    line_start = 0;
+                    if (gui_armed && oc == '(') { gui_armed = 0; gui_depth = 1; }
+                    else if (gui_depth > 0 && oc == '(') gui_depth++;
+                    else if (gui_depth > 0 && oc == ')') {
+                        gui_depth--;
+                        if (gui_depth == 0) {
+                            size_t j = i;
+                            while (j < len && (text[j] == ' ' || text[j] == '\t' || text[j] == '\r')) j++;
+                            if (!(j < len && text[j] == ',')) {
+                                size_t rs = j, re = j, ee;
+                                while (re < len && text[re] != '\n' && text[re] != '#' && text[re] != ';') re++;
+                                ee = re;
+                                while (ee > rs && (text[ee - 1] == ' ' || text[ee - 1] == '\t' || text[ee - 1] == '\r')) ee--;
+                                tk.kind = T_RAW; tk.num = 0; tk.str = sdup_n(text + rs, ee - rs); tk.line = line; tk.start = rs; tk.end = ee; PUSH(tk);
+                                i = re;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    { Tok tk; tk.kind = T_EOF; tk.num = 0; tk.str = 0; tk.line = line; tk.start = len; tk.end = len; PUSH(tk); }
+#undef PUSH
+    ntoks = n; tp = 0;
+}
+
+/* ============================ AST and parser ============================ */
+enum {
+    N_NUM, N_STR, N_BOOL, N_VAR, N_LIST, N_BIN, N_NOT, N_NEG, N_CALL, N_INDEX,
+    N_BLOCK, N_SET, N_SAY, N_IF, N_REPEAT, N_WHILE, N_FOREVER, N_FOR, N_FORIN,
+    N_CMD, N_RETURN, N_BREAK, N_CONTINUE, N_FINISH, N_EXPR, N_GUIITEM,
+    N_START, N_FRAME, N_EXTNAME
+};
+typedef struct Node Node;
+struct Node { int kind; int line; double num; char *str; Node *a, *b, *c, *d; Node **v; int nv; };
+
+static Node *nn(int kind, int line) {
+    Node *n = (Node *)malloc(sizeof(Node));
+    n->kind = kind; n->line = line; n->num = 0; n->str = 0; n->a = n->b = n->c = n->d = 0; n->v = 0; n->nv = 0;
+    return n;
+}
+static void nadd(Node *parent, Node *child) {
+    parent->v = (Node **)realloc(parent->v, (size_t)(parent->nv + 1) * sizeof(Node *));
+    parent->v[parent->nv++] = child;
+}
+static Tok *T(void) { return &toks[tp]; }
+static Tok *Tat(int k) { int i = tp + k; if (i >= ntoks) i = ntoks - 1; return &toks[i]; }
+static int tk(int k) { return Tat(k)->kind; }
+static int at_id(const char *s) { return T()->kind == T_ID && seq(T()->str, s) == 0; }
+static int at_op(const char *s) { return T()->kind == T_OP && seq(T()->str, s) == 0; }
+static int eat_id(const char *s) { if (at_id(s)) { tp++; return 1; } return 0; }
+static int eat_op(const char *s) { if (at_op(s)) { tp++; return 1; } return 0; }
+static void skip_nl(void) { while (tk(0) == T_NL || at_op(";")) tp++; }
+
+static Node *parse_stmt(void);
+static Node *parse_expr(void);
+static Node *parse_or(void);
+
+static void expect_end(int line, const char *what) {
+    skip_nl();
+    if (!eat_id("end")) fail_msg(line, "I need the word 'end' to close this '", what, "'.");
+}
+static char *expect_id(const char *what) {
+    if (T()->kind == T_ID) { char *s = sdup(T()->str); tp++; return s; }
+    fail_msg(T()->line, "I need a name after '", what, "'.");
+    return sdup("?");
+}
+
+static Node *parse_block(void) {
+    Node *blk = nn(N_BLOCK, T()->line);
+    for (;;) {
+        skip_nl();
+        if (had_error) break;
+        if (tk(0) == T_EOF) break;
+        if (at_id("end") || at_id("else")) break;
+        { Node *s = parse_stmt(); if (!s || had_error) break; nadd(blk, s); }
+    }
+    return blk;
+}
+
+static Node *parse_if(void) {
+    int line = T()->line;
+    Node *n = nn(N_IF, line);
+    int inline_form = 0, had_then;
+    tp++; /* if */
+    n->a = parse_or();
+    had_then = eat_id("then");
+    if (had_then && tk(0) != T_NL && tk(0) != T_EOF) inline_form = 1;
+    if (inline_form) {
+        Node *tb = nn(N_BLOCK, line);
+        nadd(tb, parse_stmt());
+        n->b = tb;
+        if (eat_id("else")) { Node *eb = nn(N_BLOCK, line); nadd(eb, parse_stmt()); n->c = eb; }
+        return n;
+    }
+    if (tk(0) == T_NL) tp++;
+    n->b = parse_block();
+    if (had_error) return n;
+    if (at_id("else")) {
+        tp++;
+        if (at_id("if")) {
+            Node *eb = nn(N_BLOCK, line);
+            nadd(eb, parse_if());
+            n->c = eb;
+            return n;
+        }
+        n->c = parse_block();
+        expect_end(line, "if");
+        return n;
+    }
+    expect_end(line, "if");
+    return n;
+}
+
+static Node *parse_guiitem(void) {
+    int line = T()->line;
+    int kind = at_id("text") ? 0 : 1;
+    Node *n = nn(N_GUIITEM, line);
+    size_t from, to, len, s, e;
+    char *raw;
+    n->num = (double)kind;
+    tp++;
+    if (!eat_op("(")) { fail_at(line, "Put a number in ( ) after 'text' or 'fetchimage'."); return n; }
+    n->a = parse_expr();
+    if (at_op(",")) {
+        nadd(n, n->a);
+        while (eat_op(",")) nadd(n, parse_expr());
+        if (!eat_op(")")) fail_at(line, "I need a ')' here.");
+        if (tk(0) == T_RAW) tp++;
+        return n;
+    }
+    if (!eat_op(")")) { fail_at(line, "I need a ')' here."); return n; }
+    (void)from; (void)to; (void)len; (void)s; (void)e; (void)raw;
+    if (tk(0) == T_RAW) { n->str = sdup(T()->str); tp++; }
+    else n->str = sdup("");
+    return n;
+}
+
+static Node *mkbin(const char *op, Node *a, Node *b, int line) {
+    Node *n = nn(N_BIN, line);
+    n->str = sdup(op); n->a = a; n->b = b;
+    return n;
+}
+
+static Node *parse_stmt(void) {
+    int line = T()->line;
+    if (at_id("say")) { Node *n = nn(N_SAY, line); tp++; n->a = parse_or(); return n; }
+    if (at_id("if")) return parse_if();
+    if (at_id("repeat")) {
+        Node *n;
+        tp++;
+        if (eat_id("while")) { n = nn(N_WHILE, line); n->a = parse_or(); }
+        else if (eat_id("forever")) { n = nn(N_FOREVER, line); }
+        else { n = nn(N_REPEAT, line); n->a = parse_or(); eat_id("times"); }
+        skip_nl();
+        n->d = parse_block();
+        expect_end(line, "repeat");
+        return n;
+    }
+    if (at_id("for")) {
+        char *vn; Node *n;
+        tp++;
+        vn = expect_id("for");
+        if (eat_id("in")) {
+            n = nn(N_FORIN, line); n->str = vn; n->a = parse_or();
+            skip_nl(); n->d = parse_block(); expect_end(line, "for"); return n;
+        }
+        n = nn(N_FOR, line); n->str = vn;
+        if (!eat_id("from")) fail_at(T()->line, "Write 'for i from 1 to 10'.");
+        n->a = parse_or();
+        if (!eat_id("to")) fail_at(T()->line, "I need the word 'to' here. Example: for i from 1 to 10");
+        n->b = parse_or();
+        if (eat_id("step")) n->c = parse_or();
+        skip_nl(); n->d = parse_block(); expect_end(line, "for"); return n;
+    }
+    if (at_id("command")) {
+        Node *n = nn(N_CMD, line);
+        tp++;
+        n->str = expect_id("command");
+        if (eat_op("(")) {
+            if (!at_op(")")) {
+                for (;;) {
+                    Node *p = nn(N_VAR, T()->line);
+                    p->str = expect_id("(");
+                    nadd(n, p);
+                    if (!eat_op(",")) break;
+                }
+            }
+            if (!eat_op(")")) fail_at(T()->line, "I need a ')' after the command inputs.");
+        }
+        skip_nl();
+        n->d = parse_block();
+        expect_end(line, "command");
+        return n;
+    }
+    if (at_id("when")) {
+        Node *n = nn(N_START, line);
+        tp++;
+        if (!eat_id("game")) fail_at(line, "Write 'when game starts'.");
+        if (!eat_id("starts")) fail_at(line, "Write 'when game starts'.");
+        skip_nl(); n->d = parse_block(); expect_end(line, "when game starts"); return n;
+    }
+    if (at_id("every")) {
+        Node *n = nn(N_FRAME, line);
+        tp++;
+        if (!eat_id("frame")) fail_at(line, "Write 'every frame'.");
+        skip_nl(); n->d = parse_block(); expect_end(line, "every frame"); return n;
+    }
+    if (at_id("extension")) {
+        Node *n = nn(N_EXTNAME, line);
+        tp++;
+        if (T()->kind == T_STR) { n->str = sdup(T()->str); tp++; } else n->str = expect_id("extension");
+        return n;
+    }
+    if (at_id("return")) {
+        Node *n = nn(N_RETURN, line);
+        tp++;
+        if (!(tk(0) == T_NL || tk(0) == T_EOF || at_op(";") || at_id("end") || at_id("else"))) n->a = parse_or();
+        return n;
+    }
+    if (at_id("stop")) { tp++; return nn(N_BREAK, line); }
+    if (at_id("skip")) { tp++; return nn(N_CONTINUE, line); }
+    if (at_id("finish")) { tp++; return nn(N_FINISH, line); }
+    if (at_id("do")) { Node *n = nn(N_EXPR, line); tp++; n->a = parse_or(); return n; }
+    if (at_id("text") || at_id("fetchimage")) return parse_guiitem();
+    if (T()->kind == T_ID && Tat(1)->kind == T_OP &&
+        (seq(Tat(1)->str, "=") == 0 || seq(Tat(1)->str, "+=") == 0 || seq(Tat(1)->str, "-=") == 0 ||
+         seq(Tat(1)->str, "*=") == 0 || seq(Tat(1)->str, "/=") == 0)) {
+        Node *n = nn(N_SET, line);
+        char *name = sdup(T()->str);
+        char *op = Tat(1)->str;
+        tp += 2;
+        if (seq(op, "=") == 0) { n->str = name; n->a = parse_or(); return n; }
+        {
+            Node *lv = nn(N_VAR, line); lv->str = name;
+            {
+                Node *rhs = parse_or();
+                const char *bop = seq(op, "+=") == 0 ? "+" : seq(op, "-=") == 0 ? "-" : seq(op, "*=") == 0 ? "*" : "/";
+                n->str = name; n->a = mkbin(bop, lv, rhs, line);
+            }
+            return n;
+        }
+    }
+    { Node *n = nn(N_EXPR, line); n->a = parse_or(); return n; }
+}
+
+static Node *parse_primary(void) {
+    int line = T()->line;
+    Node *n;
+    if (T()->kind == T_NUM) { n = nn(N_NUM, line); n->num = T()->num; tp++; }
+    else if (T()->kind == T_STR) { n = nn(N_STR, line); n->str = sdup(T()->str); tp++; }
+    else if (at_op("(")) {
+        tp++;
+        n = parse_or();
+        if (!eat_op(")")) fail_at(line, "I need a ')' here.");
+    } else if (at_op("[")) {
+        tp++;
+        n = nn(N_LIST, line);
+        if (!at_op("]")) {
+            for (;;) {
+                nadd(n, parse_or());
+                if (!eat_op(",")) break;
+            }
+        }
+        if (!eat_op("]")) fail_at(line, "I need a ']' here to close the list.");
+    } else if (T()->kind == T_ID) {
+        char *name = sdup(T()->str);
+        tp++;
+        if (seq(name, "true") == 0) { n = nn(N_BOOL, line); n->num = 1; }
+        else if (seq(name, "false") == 0) { n = nn(N_BOOL, line); n->num = 0; }
+        else if (at_op("(")) {
+            tp++;
+            n = nn(N_CALL, line); n->str = name;
+            if (!at_op(")")) {
+                for (;;) {
+                    nadd(n, parse_or());
+                    if (!eat_op(",")) break;
+                }
+            }
+            if (!eat_op(")")) fail_at(line, "I need a ')' here.");
+        } else {
+            n = nn(N_VAR, line); n->str = name;
+        }
+    } else {
+        fail_at(line, "I expected a value here: a number, some text in quotes, or a name.");
+        n = nn(N_NUM, line);
+        n->num = 0;
+        if (tk(0) != T_EOF && tk(0) != T_NL) tp++;
+        return n;
+    }
+    while (at_op("[")) {
+        Node *ix = nn(N_INDEX, line);
+        tp++;
+        ix->a = n; ix->b = parse_or();
+        if (!eat_op("]")) fail_at(line, "I need a ']' here.");
+        n = ix;
+    }
+    return n;
+}
+
+static Node *parse_un(void) {
+    int line = T()->line;
+    if (at_op("-")) { Node *n = nn(N_NEG, line); tp++; n->a = parse_un(); return n; }
+    if (at_op("+")) { tp++; return parse_un(); }
+    if (at_op("!")) { Node *n = nn(N_NOT, line); tp++; n->a = parse_un(); return n; }
+    { Node *l = parse_primary();
+      if (at_op("^")) { tp++; return mkbin("^", l, parse_un(), line); }
+      return l; }
+}
+static Node *parse_mul(void) {
+    Node *l = parse_un();
+    while (at_op("*") || at_op("/") || at_op("%")) { char *op = sdup(T()->str); int line = T()->line; tp++; l = mkbin(op, l, parse_un(), line); }
+    return l;
+}
+static Node *parse_add(void) {
+    Node *l = parse_mul();
+    while (at_op("+") || at_op("-")) { char *op = sdup(T()->str); int line = T()->line; tp++; l = mkbin(op, l, parse_mul(), line); }
+    return l;
+}
+static Node *parse_cmp(void) {
+    Node *l = parse_add();
+    while (at_op("==") || at_op("!=") || at_op("<") || at_op(">") || at_op("<=") || at_op(">=")) {
+        char *op = sdup(T()->str); int line = T()->line; tp++; l = mkbin(op, l, parse_add(), line);
+    }
+    return l;
+}
+static Node *parse_not(void) {
+    int line = T()->line;
+    if (at_id("not")) { Node *n = nn(N_NOT, line); tp++; n->a = parse_not(); return n; }
+    return parse_cmp();
+}
+static Node *parse_and(void) {
+    Node *l = parse_not(); int line = T()->line;
+    while (eat_id("and")) l = mkbin("and", l, parse_not(), line);
+    return l;
+}
+static Node *parse_or(void) {
+    Node *l = parse_and(); int line = T()->line;
+    while (eat_id("or")) l = mkbin("or", l, parse_and(), line);
+    return l;
+}
+static Node *parse_expr(void) { return parse_or(); }
+static Node *parse_program(void) {
+    Node *blk = parse_block();
+    skip_nl();
+    if (!had_error && tk(0) != T_EOF) {
+        if (at_id("end") || at_id("else")) fail_at(T()->line, "This 'end' or 'else' has no matching 'if', 'repeat', 'for' or 'command'.");
+        else fail_at(T()->line, "I do not understand this part.");
+    }
+    return blk;
+}
+
+/* ============================ values and scopes ============================ */
+enum { V_NUM, V_STR, V_BOOL, V_LIST, V_NULL };
+typedef struct Value Value;
+typedef struct List List;
+struct List { int n, cap; Value *it; };
+struct Value { int type; double num; char *str; List *list; };
+static Value v_null(void) { Value v; v.type = V_NULL; v.num = 0; v.str = 0; v.list = 0; return v; }
+static Value v_num(double x) { Value v = v_null(); v.type = V_NUM; v.num = x; return v; }
+static Value v_bool(int b) { Value v = v_null(); v.type = V_BOOL; v.num = b ? 1 : 0; return v; }
+static Value v_str(const char *s) { Value v = v_null(); v.type = V_STR; v.str = sdup(s); return v; }
+static Value v_list(List *l) { Value v = v_null(); v.type = V_LIST; v.list = l; return v; }
+static void list_push(List *l, Value v) {
+    if (l->n >= l->cap) { l->cap = l->cap ? l->cap * 2 : 4; l->it = (Value *)realloc(l->it, (size_t)l->cap * sizeof(Value)); }
+    l->it[l->n++] = v;
+}
+static int truthy(Value v) {
+    switch (v.type) {
+        case V_BOOL: case V_NUM: return v.num != 0;
+        case V_STR: return slen(v.str) > 0;
+        case V_LIST: return v.list->n > 0;
+        default: return 0;
+    }
+}
+static char *val_str(Value v) {
+    switch (v.type) {
+        case V_NUM: { char buf[48]; num_to_buf(v.num, buf); return sdup(buf); }
+        case V_STR: return v.str;
+        case V_BOOL: return sdup(v.num != 0 ? "true" : "false");
+        case V_LIST: {
+            SB b; int i; sb_init(&b); sb_ch(&b, '[');
+            for (i = 0; i < v.list->n; i++) { char *s; if (i) sb_add(&b, ", "); s = val_str(v.list->it[i]); sb_add(&b, s); }
+            sb_ch(&b, ']'); return sb_take(&b);
+        }
+        default: return sdup("nothing");
+    }
+}
+static int val_equal(Value a, Value b) {
+    if ((a.type == V_NUM || a.type == V_BOOL) && (b.type == V_NUM || b.type == V_BOOL)) return a.num == b.num;
+    if (a.type == V_STR && b.type == V_STR) return seq(a.str, b.str) == 0;
+    if (a.type == V_NULL && b.type == V_NULL) return 1;
+    if (a.type == V_LIST && b.type == V_LIST) {
+        int i; if (a.list->n != b.list->n) return 0;
+        for (i = 0; i < a.list->n; i++) if (!val_equal(a.list->it[i], b.list->it[i])) return 0;
+        return 1;
+    }
+    return 0;
+}
+
+typedef struct Var { char *name; Value v; struct Var *next; } Var;
+typedef struct Env { Var *vars; struct Env *parent; } Env;
+static Env *genv = 0;
+static Env *env_new(Env *parent) { Env *e = (Env *)malloc(sizeof(Env)); e->vars = 0; e->parent = parent; return e; }
+static Var *env_find(Env *e, const char *name) {
+    for (; e; e = e->parent) { Var *v; for (v = e->vars; v; v = v->next) if (seq(v->name, name) == 0) return v; }
+    return 0;
+}
+static Value *env_ref(Env *e, const char *name) {
+    Var *v = env_find(e, name);
+    if (v) return &v->v;
+    v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->v = v_null(); v->next = e->vars; e->vars = v;
+    return &v->v;
+}
+static void env_set(Env *e, const char *name, Value val) {
+    Var *v = env_find(e, name);
+    if (v) { v->v = val; return; }
+    v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->v = val; v->next = e->vars; e->vars = v;
+}
+
+/* ============================ runtime state ============================ */
+typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 1 = image */
+typedef struct { char *kind; double n[6]; char *s; char *s2; } GOp;
+typedef struct { GOp *ops; int n; } GFrame;
+static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_width = 800, g_height = 600;
+static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
+/* 3D scene and models from a RealScript Studio project (.rsp) */
+typedef struct { int kind; char *name; double n[7]; char *color; } SceneObj; /* kind 0 cube, 1 sphere, 2 model */
+typedef struct { char *name; double *verts; int nverts; int *faces; int nfaces; } ModelDef; /* verts: x,y,z flat; faces: 0-based triangle indices */
+static SceneObj *g_scene = 0; static int g_nscene = 0;
+static ModelDef *g_models = 0; static int g_nmodels = 0;
+static int g_mode3d = 0;
+static GItem *g_items = 0; static int g_nitems = 0;
+static GFrame *g_movie = 0; static int g_nmovie = 0;
+static GOp *cur_ops = 0; static int cur_nops = 0;
+static int g_finished = 0;
+static int g_live = 0; /* 1 = game uses live keyboard/mouse input; code runs in the page */
+static Node *g_start = 0, *g_frame = 0, *g_prog = 0;
+
+typedef struct Cmd { char *name; char **params; int nparams; Node *body; struct Cmd *next; } Cmd;
+static Cmd *cmds = 0;
+static Cmd *find_cmd(const char *name) { Cmd *c; for (c = cmds; c; c = c->next) if (seq(c->name, name) == 0) return c; return 0; }
+
+#ifdef RS_WASM
+static unsigned rs_rng = 123456789u;
+static double rand01(void) { rs_rng = rs_rng * 1664525u + 1013904223u; return (double)((rs_rng >> 8) & 0xFFFFFFu) / (double)0x1000000u; }
+#else
+static double rand01(void) { return (double)rand() / ((double)RAND_MAX + 1.0); }
+#endif
+
+static void op_add(const char *kind, double a, double b, double c, double d, const char *s1, const char *s2) {
+    GOp o;
+    if (cur_nops >= 4000) return;
+    o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = 0; o.n[5] = 0;
+    o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
+    cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
+    cur_ops[cur_nops++] = o;
+}
+static void op6(const char *kind, double a, double b, double c, double d, double e, double f, const char *s1, const char *s2) {
+    GOp o;
+    if (cur_nops >= 4000) return;
+    o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = e; o.n[5] = f;
+    o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
+    cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
+    cur_ops[cur_nops++] = o;
+}
+
+static const char *color_names[][2] = {
+    {"red", "#e5484d"}, {"green", "#30a46c"}, {"blue", "#3b82f6"}, {"white", "#ffffff"}, {"black", "#000000"},
+    {"yellow", "#f5d90a"}, {"orange", "#f76b15"}, {"purple", "#8e4ec6"}, {"pink", "#e93d82"}, {"gray", "#8b8d98"},
+    {"grey", "#8b8d98"}, {"cyan", "#00b8d9"}, {"brown", "#8b5e34"}, {"lime", "#84cc16"}, {"navy", "#1e3a8a"},
+    {"gold", "#ffc83d"}, {"skyblue", "#56b6f7"}, {"teal", "#0d9488"}, {"violet", "#a855f7"}, {"silver", "#c0c4cc"},
+    {"maroon", "#7f1d1d"}, {"olive", "#6b7a1e"}, {"aqua", "#22d3ee"}, {"magenta", "#d946ef"}, {"dark", "#0e1116"},
+    {"light", "#f4f6fb"}, {0, 0}
+};
+static const char *color_norm(const char *c) {
+    int i;
+    if (!c || !c[0]) return g_color ? g_color : "#e8edf4";
+    if (c[0] == '#') return c;
+    for (i = 0; color_names[i][0]; i++) if (seq(color_names[i][0], c) == 0) return color_names[i][1];
+    return c;
+}
+static char *color_of(Value v) { return val_str(v); }
+
+static int v_const(const char *name, Value *out) {
+    int i;
+    if (seq(name, "enabled") == 0 || seq(name, "on") == 0) { *out = v_bool(1); return 1; }
+    if (seq(name, "disabled") == 0 || seq(name, "off") == 0) { *out = v_bool(0); return 1; }
+    if (seq(name, "pi") == 0) { *out = v_num(3.141592653589793); return 1; }
+    for (i = 0; color_names[i][0]; i++) {
+        if (seq(color_names[i][0], name) == 0) { *out = v_str(color_names[i][0]); return 1; }
+    }
+    return 0;
+}
+
+static void apply_setting(const char *name, Value v) {
+    if (seq(name, "gui") == 0) g_gui = truthy(v);
+    else if (seq(name, "game") == 0) g_game = truthy(v);
+    else if (seq(name, "title") == 0) g_title = val_str(v);
+    else if (seq(name, "theme") == 0) g_theme = val_str(v);
+    else if (seq(name, "background") == 0) g_bg = val_str(v);
+    else if (seq(name, "color") == 0) g_color = val_str(v);
+    else if (seq(name, "loop") == 0) g_loop = truthy(v);
+    else if (seq(name, "width") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_width = (int)x; }
+    else if (seq(name, "height") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_height = (int)x; }
+    else if (seq(name, "frames") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 3600) x = 3600; g_set_frames = (int)x; }
+    else if (seq(name, "fps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 120) x = 120; g_fps = (int)x; }
+    else if (seq(name, "mode") == 0) {
+        if (v.type == V_STR) g_mode3d = (seq(v.str, "3d") == 0 || seq(v.str, "3D") == 0 || seq(v.str, "3") == 0);
+        else g_mode3d = (v.num >= 2.5);
+    }
+}
+
+static void reset_run(void) {
+    int i;
+    genv = env_new(0);
+    g_gui = 0; g_game = 0; g_loop = 1; g_set_frames = 240; g_fps = 60; g_width = 800; g_height = 600;
+    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0;
+    g_nscene = 0; g_nmodels = 0; g_mode3d = 0;
+    g_nitems = 0; g_nmovie = 0; cur_nops = 0; g_finished = 0; g_live = 0;
+    g_start = 0; g_frame = 0; g_prog = 0; had_error = 0;
+    (void)i;
+}
+
+/* ============================ built-in functions ============================ */
+static int anum(Value v, double *out) { if (v.type == V_NUM || v.type == V_BOOL) { *out = v.num; return 1; } return 0; }
+static int need_args(const char *name, int got, int want, int line) {
+    if (got == want) return 1;
+    { SB b; sb_init(&b); sb_add(&b, "The command '"); sb_add(&b, name); sb_add(&b, "' wants "); sb_num(&b, (double)want); sb_add(&b, " input(s), but got "); sb_num(&b, (double)got); sb_add(&b, "."); fail_at(line, b.s); }
+    return 0;
+}
+static char *image_url_for(double num) {
+    int i;
+    for (i = g_nitems - 1; i >= 0; i--) if (g_items[i].kind == 1 && g_items[i].num == num) return g_items[i].s;
+    return "";
+}
+static int parse_number_text(const char *s, double *out) {
+    double v = 0, sign = 1; int any = 0, frac = 0; double p = 0.1;
+    while (*s == ' ') s++;
+    if (*s == '-') { sign = -1; s++; } else if (*s == '+') s++;
+    while (*s) {
+        if (*s >= '0' && *s <= '9') { if (!frac) v = v * 10 + (*s - '0'); else { v += (*s - '0') * p; p *= 0.1; } any = 1; }
+        else if (*s == '.' && !frac) frac = 1;
+        else break;
+        s++;
+    }
+    if (!any) return 0;
+    *out = sign * v; return 1;
+}
+
+#ifndef RS_WASM
+/* ============================ HTTP download ============================ */
+static unsigned char *http_get(const char *url, size_t *out_len) {
+    const char *u = url, *slash, *colon, *path;
+    char host[200], portstr[12], req[1024];
+    int port = 80, fd, ok = 0, chunked = 0;
+    long long content_len = -1;
+    struct addrinfo hints, *res = 0, *ai;
+    unsigned char *buf = 0, *body;
+    size_t len = 0, cap = 0, hlen = 0, i;
+    char *hend;
+    if (!s_startswith(u, "http://")) return 0;
+    u += 7;
+    slash = u;
+    while (*slash && *slash != '/' && *slash != '?') slash++;
+    colon = 0;
+    { const char *p; for (p = u; p < slash; p++) if (*p == ':') colon = p; }
+    if (!colon) colon = slash;
+    if (colon == u || (size_t)(colon - u) >= sizeof(host)) return 0;
+    memcpy(host, u, (size_t)(colon - u));
+    host[colon - u] = 0;
+    if (colon < slash) {
+        const char *p = colon + 1;
+        port = 0;
+        while (p < slash && *p >= '0' && *p <= '9') port = port * 10 + (*p++ - '0');
+        if (port <= 0 || port > 65535) return 0;
+    }
+    path = *slash ? slash : "/";
+    {
+        char pathbuf[512];
+        size_t pl = slen(path);
+        if (pl >= sizeof(pathbuf)) return 0;
+        memcpy(pathbuf, path, pl + 1);
+        snprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: RealScript/1.2\r\nConnection: close\r\n\r\n", pathbuf, host);
+    }
+    snprintf(portstr, sizeof(portstr), "%d", port);
+#ifdef _WIN32
+    { WSADATA wsa; static int wsa_ok = 0; if (!wsa_ok) { wsa_ok = (WSAStartup(MAKEWORD(2, 2), &wsa) == 0) ? 1 : 2; } if (wsa_ok != 1) return 0; }
+#endif
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    if (getaddrinfo(host, portstr, &hints, &res) != 0) return 0;
+    fd = -1;
+    for (ai = res; ai; ai = ai->ai_next) {
+        fd = (int)socket(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+        if (fd < 0) continue;
+        if (connect(fd, ai->ai_addr, (int)ai->ai_addrlen) == 0) { ok = 1; break; }
+        closesocket(fd);
+        fd = -1;
+    }
+    freeaddrinfo(res);
+    if (!ok) return 0;
+    if (send(fd, req, (int)slen(req), 0) != (int)slen(req)) { closesocket(fd); return 0; }
+    for (;;) {
+        unsigned char tmp[4096];
+        int got = (int)recv(fd, (char *)tmp, sizeof(tmp), 0);
+        if (got <= 0) break;
+        if (len + (size_t)got + 1 > cap) {
+            size_t ncap = (len + (size_t)got + 1) * 2 + 1024;
+            unsigned char *nb = (unsigned char *)realloc(buf, ncap);
+            if (!nb) { free(buf); closesocket(fd); return 0; }
+            buf = nb; cap = ncap;
+        }
+        memcpy(buf + len, tmp, (size_t)got);
+        len += (size_t)got;
+    }
+    closesocket(fd);
+    if (!buf || len < 12) { free(buf); return 0; }
+    buf[len] = 0;
+    if (memcmp(buf, "HTTP/1.", 7) != 0 || buf[9] != '2' || buf[10] != '0' || buf[11] != '0') { free(buf); return 0; }
+    hend = strstr((char *)buf, "\r\n\r\n");
+    if (!hend) { free(buf); return 0; }
+    hlen = (size_t)(hend - (char *)buf) + 4;
+    /* read Content-Length and Transfer-Encoding from the header */
+    for (i = 0; i + 15 <= hlen; i++) {
+        int m = 1; const char *cl = "content-length:"; int k;
+        for (k = 0; k < 15 && m; k++) { char c = (char)buf[i + k]; if (c >= 'A' && c <= 'Z') c = (char)(c + 32); if (c != cl[k]) m = 0; }
+        if (m) { size_t j = i + 15; long long v = 0; while (j < hlen && (buf[j] == ' ' || buf[j] == '\t')) j++; while (j < hlen && buf[j] >= '0' && buf[j] <= '9') { v = v * 10 + (buf[j] - '0'); j++; } content_len = v; break; }
+    }
+    for (i = 0; i + 18 <= hlen; i++) {
+        int m = 1; const char *te = "transfer-encoding:"; int k;
+        for (k = 0; k < 18 && m; k++) { char c = (char)buf[i + k]; if (c >= 'A' && c <= 'Z') c = (char)(c + 32); if (c != te[k]) m = 0; }
+        if (m) { size_t j = i + 18; int k2; while (j + 7 <= hlen) { const char *ch = "chunked"; for (k2 = 0; k2 < 7 && m; k2++) { char c = (char)buf[j + k2]; if (c >= 'A' && c <= 'Z') c = (char)(c + 32); if (c != ch[k2]) m = 0; } if (m) { chunked = 1; break; } j++; m = 1; } break; }
+    }
+    body = buf + hlen;
+    len -= hlen;
+    if (chunked) {
+        size_t rp = 0, wp = 0;
+        for (;;) {
+            size_t sz = 0; int any = 0, digits = 0;
+            while (rp < len) {
+                unsigned char c = body[rp];
+                int d = -1;
+                if (c >= '0' && c <= '9') d = c - '0';
+                else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+                if (d < 0) break;
+                sz = sz * 16 + (size_t)d; digits = 1; rp++; any = 1;
+            }
+            if (!any || !digits) { free(buf); return 0; }
+            while (rp < len && body[rp] != '\n') rp++;
+            if (rp < len) rp++;
+            if (sz == 0) break;
+            if (rp + sz > len) { free(buf); return 0; }
+            memmove(body + wp, body + rp, sz);
+            wp += sz; rp += sz;
+            if (rp < len && body[rp] == '\r') rp++;
+            if (rp < len && body[rp] == '\n') rp++;
+        }
+        len = wp;
+    } else if (content_len >= 0) {
+        if ((size_t)content_len < len) len = (size_t)content_len;
+    }
+    *out_len = len;
+    return buf; /* body starts at buf + hlen */
+}
+static int rs_fetch_kind(const unsigned char *d, size_t n) {
+    if (n >= 12 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WAVE", 4)) return 1;
+    if (n >= 3 && !memcmp(d, "ID3", 3)) return 1;
+    if (n >= 2 && d[0] == 0xFF && (d[1] & 0xE0) == 0xE0) return 1;
+    if (n >= 4 && !memcmp(d, "OggS", 4)) return 1;
+    if (n >= 4 && !memcmp(d, "fLaC", 4)) return 1;
+    if (n >= 12 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "AVI ", 4)) return 2;
+    if (n >= 12 && !memcmp(d + 4, "ftyp", 4)) return 2;
+    if (n >= 4 && d[0] == 0x1A && d[1] == 0x45 && d[2] == 0xDF && d[3] == 0xA3) return 2;
+    if (n >= 3 && d[0] == 'F' && d[1] == 'L' && d[2] == 'V') return 2;
+    if (n >= 4 && d[0] == 0 && d[1] == 0 && d[2] == 1 && (d[3] == 0xBA || d[3] == 0xB3)) return 2;
+    return 0;
+}
+static void rs_fetch_default_name(const char *url, char *out, size_t cap) {
+    const char *p = url, *last = 0, *q;
+    size_t i = 0;
+    if ((q = strstr(url, "://"))) p = q + 3;
+    q = p;
+    while (*q) { if (*q == '/') last = q; q++; }
+    if (last && last[1]) {
+        const char *s = last + 1;
+        while (*s && *s != '?' && *s != '#' && i + 1 < cap) {
+            char c = *s++;
+            if (c == '\\' || c == ':') c = '_';
+            out[i++] = c;
+        }
+    }
+    out[i] = 0;
+    if (!out[0]) { snprintf(out, cap, "download.bin"); }
+}
+#endif
+
+static Value call_builtin(const char *name, Value *a, int n, int line) {
+    Value nul = v_null();
+    double x, y;
+    if (seq(name, "fetchfile") == 0 || seq(name, "fetchaudio") == 0 || seq(name, "fetchvideo") == 0) {
+        int want = seq(name, "fetchaudio") == 0 ? 1 : (seq(name, "fetchvideo") == 0 ? 2 : 0);
+#ifdef RS_WASM
+        (void)a; (void)n;
+        fail_at(line, "fetchfile, fetchaudio and fetchvideo work in the RealScript terminal program, not inside an app.");
+        return nul;
+#else
+        char urlbuf[700], defname[160];
+        const char *url, *path;
+        unsigned char *data, *body;
+        size_t len = 0;
+        FILE *f;
+        if (n < 1) { fail_at(line, "Use: fetchfile(\"http://...\", \"file\")"); return nul; }
+        url = val_str(a[0]);
+        path = n >= 2 ? val_str(a[1]) : "";
+        if (s_startswith(url, "https://")) {
+            emit("Only http:// links work. There is no https.\n");
+            return want ? v_bool(0) : v_num(-1);
+        }
+        if (!s_startswith(url, "http://")) {
+            if (slen(url) + 8 >= sizeof(urlbuf)) { emit("That link is too long.\n"); return want ? v_bool(0) : v_num(-1); }
+            snprintf(urlbuf, sizeof(urlbuf), "http://%s", url);
+            url = urlbuf;
+        }
+        if (!path[0]) { rs_fetch_default_name(url, defname, sizeof(defname)); path = defname; }
+        data = http_get(url, &len);
+        if (!data) { emit("Download failed. Check the link and the internet connection.\n"); return want ? v_bool(0) : v_num(-1); }
+        { char *hend = strstr((char *)data, "\r\n\r\n"); body = hend ? (unsigned char *)hend + 4 : data; }
+        if (want && rs_fetch_kind(body, len) != want) {
+            free(data);
+            emit(want == 1 ? "That file is not an audio file.\n" : "That file is not a video file.\n");
+            return v_bool(0);
+        }
+        f = fopen(path, "wb");
+        if (!f || (len && fwrite(body, 1, len, f) != len)) {
+            if (f) fclose(f);
+            free(data);
+            emit("I could not save the file.\n");
+            return want ? v_bool(0) : v_num(-1);
+        }
+        fclose(f);
+        free(data);
+        if (want) return v_bool(1);
+        return v_num((double)len);
+#endif
+    }
+    if (seq(name, "random") == 0) {
+        if (!need_args(name, n, 2, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y)) { fail_at(line, "random needs two numbers, like random(1, 6)."); return nul; }
+        if (y < x) { double t = x; x = y; y = t; }
+        return v_num((double)(long long)(x + rand01() * (y - x + 1.0)));
+    }
+    if (seq(name, "ask") == 0) {
+        char *ans;
+        if (n >= 1) { char *q = val_str(a[0]); emit(q); emit(" "); }
+        ans = input_line();
+        return v_str(ans);
+    }
+    if (seq(name, "length") == 0) {
+        if (!need_args(name, n, 1, line)) return nul;
+        if (a[0].type == V_STR) return v_num((double)slen(a[0].str));
+        if (a[0].type == V_LIST) return v_num((double)a[0].list->n);
+        fail_at(line, "length works on text and on lists."); return nul;
+    }
+    if (seq(name, "upper") == 0 || seq(name, "lower") == 0) {
+        char *s; int i; int up = seq(name, "upper") == 0;
+        if (!need_args(name, n, 1, line)) return nul;
+        s = sdup(val_str(a[0]));
+        for (i = 0; s[i]; i++) {
+            if (up && s[i] >= 'a' && s[i] <= 'z') s[i] = (char)(s[i] - 32);
+            if (!up && s[i] >= 'A' && s[i] <= 'Z') s[i] = (char)(s[i] + 32);
+        }
+        return v_str(s);
+    }
+    if (seq(name, "join") == 0) {
+        SB b; int i; char *sep = "";
+        if (n < 1 || n > 2) { fail_at(line, "join needs a list, like join(my list, \", \")."); return nul; }
+        if (n == 2) sep = val_str(a[1]);
+        if (a[0].type != V_LIST) { fail_at(line, "join needs a list as its first input."); return nul; }
+        sb_init(&b);
+        for (i = 0; i < a[0].list->n; i++) { if (i) sb_add(&b, sep); sb_add(&b, val_str(a[0].list->it[i])); }
+        return v_str(sb_take(&b));
+    }
+    if (seq(name, "split") == 0) {
+        List *l = (List *)malloc(sizeof(List)); char *s; char *sep; size_t sl;
+        l->n = 0; l->cap = 0; l->it = 0;
+        if (!need_args(name, n, 2, line)) return nul;
+        s = val_str(a[0]); sep = val_str(a[1]); sl = slen(sep);
+        if (sl == 0) { list_push(l, v_str(s)); return v_list(l); }
+        for (;;) {
+            char *p = s; size_t k = 0;
+            while (p[k] && !(p[k] == sep[0] && seq(p + k, sep) == 0 && k + sl <= slen(p))) k++;
+            if (p[k] == 0) { list_push(l, v_str(p)); break; }
+            list_push(l, v_str(sdup_n(p, k)));
+            s = p + k + sl;
+        }
+        return v_list(l);
+    }
+    if (seq(name, "put") == 0) {
+        List *l; int i;
+        if (!need_args(name, n, 2, line)) return nul;
+        if (a[0].type != V_LIST) { fail_at(line, "put needs a list first, like put(my list, 5)."); return nul; }
+        l = (List *)malloc(sizeof(List)); l->n = 0; l->cap = 0; l->it = 0;
+        for (i = 0; i < a[0].list->n; i++) list_push(l, a[0].list->it[i]);
+        list_push(l, a[1]);
+        return v_list(l);
+    }
+    if (seq(name, "contains") == 0) {
+        int i;
+        if (!need_args(name, n, 2, line)) return nul;
+        if (a[0].type == V_LIST) { for (i = 0; i < a[0].list->n; i++) if (val_equal(a[0].list->it[i], a[1])) return v_bool(1); return v_bool(0); }
+        if (a[0].type == V_STR) {
+            char *h = val_str(a[0]), *nd = val_str(a[1]);
+            size_t hl = slen(h), nl = slen(nd), k;
+            if (nl == 0) return v_bool(1);
+            for (k = 0; k + nl <= hl; k++) { size_t j; for (j = 0; j < nl; j++) if (h[k + j] != nd[j]) break; if (j == nl) return v_bool(1); }
+            return v_bool(0);
+        }
+        return v_bool(0);
+    }
+    if (seq(name, "number") == 0) {
+        double v;
+        if (!need_args(name, n, 1, line)) return nul;
+        if (a[0].type == V_NUM) return a[0];
+        if (parse_number_text(val_str(a[0]), &v)) return v_num(v);
+        fail_at(line, "I can not read that as a number."); return nul;
+    }
+    if (seq(name, "str") == 0) { if (!need_args(name, n, 1, line)) return nul; return v_str(val_str(a[0])); }
+    if (seq(name, "now") == 0) {
+#ifdef RS_WASM
+        return v_num(0);
+#else
+        return v_num((double)time(0));
+#endif
+    }
+    if (seq(name, "sin") == 0 || seq(name, "cos") == 0) {
+        double t, sum; int k;
+        if (!need_args(name, n, 1, line)) return nul;
+        if (!anum(a[0], &x)) { fail_at(line, "sin and cos need one number."); return nul; }
+        { double twopi = 6.283185307179586; long long k2 = (long long)(x / twopi); x -= (double)k2 * twopi; }
+        if (seq(name, "sin") == 0) {
+            t = x; sum = x;
+            for (k = 1; k < 20; k++) { t = -t * x * x / (double)((2 * k) * (2 * k + 1)); sum += t; }
+            return v_num(sum);
+        }
+        t = 1; sum = 1;
+        for (k = 1; k < 20; k++) { t = -t * x * x / (double)((2 * k - 1) * (2 * k)); sum += t; }
+        return v_num(sum);
+    }
+    if (seq(name, "abs") == 0 || seq(name, "round") == 0 || seq(name, "floor") == 0 || seq(name, "ceil") == 0 || seq(name, "sqrt") == 0) {
+        int isint = seq(name, "round") == 0 || seq(name, "floor") == 0 || seq(name, "ceil") == 0;
+        if (!need_args(name, n, 1, line)) return nul;
+        if (!anum(a[0], &x)) { fail_at(line, "This needs a number."); return nul; }
+        if (seq(name, "abs") == 0) return v_num(x < 0 ? -x : x);
+        if (seq(name, "round") == 0) return v_num(x >= 0 ? (double)(long long)(x + 0.5) : -(double)(long long)(-x + 0.5));
+        if (seq(name, "sqrt") == 0) { if (x < 0) { fail_at(line, "I can not take the square root of a negative number."); return nul; } { double g = x > 0 ? x / 2 + 0.5 : 0; int k; for (k = 0; k < 60; k++) g = 0.5 * (g + x / g); return v_num(x == 0 ? 0 : g); } }
+        if (isint) { double f = (double)(long long)x; if (seq(name, "floor") == 0) return v_num(x < 0 && f != x ? f - 1 : f); return v_num(x > 0 && f != x ? f + 1 : f); }
+    }
+    if (seq(name, "min") == 0 || seq(name, "max") == 0) {
+        if (!need_args(name, n, 2, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y)) { fail_at(line, "min and max need two numbers."); return nul; }
+        return v_num(seq(name, "min") == 0 ? (x < y ? x : y) : (x > y ? x : y));
+    }
+    /* ---- live keyboard and mouse input (true/false when a page plays) ---- */
+    if (seq(name, "key") == 0 || seq(name, "keypressed") == 0) {
+        if (!need_args(name, n, 1, line)) return nul;
+        return v_bool(0);
+    }
+    if (seq(name, "mousex") == 0 || seq(name, "mousey") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_num(0);
+    }
+    if (seq(name, "mousedown") == 0 || seq(name, "clicked") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_bool(0);
+    }
+    /* ---- game engine drawing ---- */
+    if (seq(name, "rect") == 0) {
+        if (!need_args(name, n, 5, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y)) { fail_at(line, "rect needs numbers: rect(x, y, width, height, color)."); return nul; }
+        { double w = 0, h = 0; char *c;
+          if (!anum(a[2], &w) || !anum(a[3], &h)) { fail_at(line, "rect needs numbers: rect(x, y, width, height, color)."); return nul; }
+          c = color_of(a[4]); op_add("rect", x, y, w, h, color_norm(c), 0); }
+        return nul;
+    }
+    if (seq(name, "circle") == 0) {
+        double r = 0; char *c;
+        if (!need_args(name, n, 4, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y) || !anum(a[2], &r)) { fail_at(line, "circle needs numbers: circle(x, y, radius, color)."); return nul; }
+        c = color_of(a[3]); op_add("circle", x, y, r, 0, color_norm(c), 0);
+        return nul;
+    }
+    if (seq(name, "line") == 0) {
+        double x2 = 0, y2 = 0; char *c;
+        if (n != 5 && n != 6) { fail_at(line, "line needs: line(x1, y1, x2, y2, color)."); return nul; }
+        if (!anum(a[0], &x) || !anum(a[1], &y) || !anum(a[2], &x2) || !anum(a[3], &y2)) { fail_at(line, "line needs numbers: line(x1, y1, x2, y2, color)."); return nul; }
+        c = color_of(a[4]); op_add("line", x, y, x2, y2, color_norm(c), 0);
+        return nul;
+    }
+    if (seq(name, "pic") == 0) {
+        double w = 0, h = 0, img = 0;
+        if (!need_args(name, n, 5, line)) return nul;
+        if (!anum(a[0], &img) || !anum(a[1], &x) || !anum(a[2], &y) || !anum(a[3], &w) || !anum(a[4], &h)) { fail_at(line, "pic needs: pic(image number, x, y, width, height)."); return nul; }
+        op_add("pic", x, y, w, h, 0, image_url_for(img));
+        return nul;
+    }
+    if (seq(name, "label") == 0) {
+        char *txt; char *c;
+        double size = 20;
+        if (n != 4 && n != 5) { fail_at(line, "label needs: label(x, y, \"text\", size, color)."); return nul; }
+        if (!anum(a[0], &x) || !anum(a[1], &y)) { fail_at(line, "label needs a number for x and y."); return nul; }
+        txt = val_str(a[2]);
+        if (!anum(a[3], &size)) { fail_at(line, "label needs a number for the text size."); return nul; }
+        c = n == 5 ? color_of(a[4]) : "#ffffff";
+        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "label"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp)); cur_ops[cur_nops++] = o; }
+        return nul;
+    }
+    if (seq(name, "clear") == 0) {
+        char *c = n >= 1 ? color_of(a[0]) : (g_bg ? g_bg : "#000000");
+        op_add("clear", 0, 0, 0, 0, color_norm(c), 0);
+        return nul;
+    }
+    /* ---- 3D game engine drawing ---- */
+    if (seq(name, "camera") == 0) {
+        double v[6]; int k;
+        if (!need_args(name, n, 6, line)) return nul;
+        for (k = 0; k < 6; k++) if (!anum(a[k], &v[k])) { fail_at(line, "camera needs six numbers: camera(x, y, z, look x, look y, look z)."); return nul; }
+        op6("camera", v[0], v[1], v[2], v[3], v[4], v[5], 0, 0);
+        return nul;
+    }
+    if (seq(name, "box") == 0) {
+        double v[6]; int k; char *c;
+        if (!need_args(name, n, 7, line)) return nul;
+        for (k = 0; k < 6; k++) if (!anum(a[k], &v[k])) { fail_at(line, "box needs numbers: box(x, y, z, width, height, depth, color)."); return nul; }
+        c = color_of(a[6]); op6("box", v[0], v[1], v[2], v[3], v[4], v[5], color_norm(c), 0);
+        return nul;
+    }
+    if (seq(name, "sphere") == 0) {
+        double v[4]; int k; char *c;
+        if (!need_args(name, n, 5, line)) return nul;
+        for (k = 0; k < 4; k++) if (!anum(a[k], &v[k])) { fail_at(line, "sphere needs numbers: sphere(x, y, z, radius, color)."); return nul; }
+        c = color_of(a[4]); op6("sphere", v[0], v[1], v[2], v[3], 0, 0, color_norm(c), 0);
+        return nul;
+    }
+    if (seq(name, "model") == 0) {
+        double v[5]; int k; char *mn; char *c;
+        if (!need_args(name, n, 7, line)) return nul;
+        mn = val_str(a[0]);
+        for (k = 0; k < 5; k++) if (!anum(a[k + 1], &v[k])) { fail_at(line, "model needs: model(\"name\", x, y, z, size, turn, color)."); return nul; }
+        c = color_of(a[6]); op6("model", v[0], v[1], v[2], v[3], v[4], 0, mn, color_norm(c));
+        return nul;
+    }
+    { SB b; sb_init(&b); sb_add(&b, "I do not know the command '"); sb_add(&b, name); sb_add(&b, "'. Check the spelling, or type 'realscript help'."); fail_at(line, b.s); }
+    return nul;
+}
+
+/* ============================ evaluator ============================ */
+enum { FLOW_OK = 0, FLOW_RETURN = 1, FLOW_BREAK = 2, FLOW_CONTINUE = 3, FLOW_FINISH = 4, FLOW_ERR = 5 };
+static Value ret_val;
+static int exec_stmt(Node *s, Env *env);
+static int call_command(Cmd *c, Value *args, int argc, Value *out);
+static int exec_block(Node *blk, Env *env);
+
+static Value eval(Node *e, Env *env) {
+    Value nul = v_null();
+    if (!e) return nul;
+    switch (e->kind) {
+    case N_NUM: return v_num(e->num);
+    case N_STR: return v_str(e->str);
+    case N_BOOL: return v_bool(e->num != 0);
+    case N_VAR: {
+        Var *v = env_find(env, e->str);
+        Value c;
+        if (v) return v->v;
+        if (v_const(e->str, &c)) return c;
+        fail_msg(e->line, "I do not know the name '", e->str, "'. Put text in quotes, like \"hello\".");
+        return nul;
+    }
+    case N_LIST: {
+        List *l = (List *)malloc(sizeof(List)); int i;
+        l->n = 0; l->cap = 0; l->it = 0;
+        for (i = 0; i < e->nv; i++) list_push(l, eval(e->v[i], env));
+        return v_list(l);
+    }
+    case N_BIN: {
+        Value a, b;
+        if (seq(e->str, "and") == 0) { a = eval(e->a, env); if (!truthy(a)) return v_bool(0); return v_bool(truthy(eval(e->b, env))); }
+        if (seq(e->str, "or") == 0) { a = eval(e->a, env); if (truthy(a)) return v_bool(1); return v_bool(truthy(eval(e->b, env))); }
+        a = eval(e->a, env); b = eval(e->b, env);
+        if (had_error) return nul;
+        if (seq(e->str, "+") == 0) {
+            double x, y;
+            if (a.type == V_STR || b.type == V_STR) return v_str(scat(val_str(a), val_str(b)));
+            if (a.type == V_LIST && b.type == V_LIST) {
+                List *l = (List *)malloc(sizeof(List)); int i;
+                l->n = 0; l->cap = 0; l->it = 0;
+                for (i = 0; i < a.list->n; i++) list_push(l, a.list->it[i]);
+                for (i = 0; i < b.list->n; i++) list_push(l, b.list->it[i]);
+                return v_list(l);
+            }
+            if (anum(a, &x) && anum(b, &y)) return v_num(x + y);
+            fail_at(e->line, "I can only add numbers, or join text with +.");
+            return nul;
+        }
+        if (seq(e->str, "==") == 0) return v_bool(val_equal(a, b));
+        if (seq(e->str, "!=") == 0) return v_bool(!val_equal(a, b));
+        if (seq(e->str, "<") == 0 || seq(e->str, ">") == 0 || seq(e->str, "<=") == 0 || seq(e->str, ">=") == 0) {
+            int c;
+            if (a.type == V_STR && b.type == V_STR) c = seq(a.str, b.str) < 0 ? -1 : (seq(a.str, b.str) > 0 ? 1 : 0);
+            else { double x, y; if (!anum(a, &x) || !anum(b, &y)) { fail_at(e->line, "I can only compare two numbers, or two pieces of text."); return nul; } c = x < y ? -1 : (x > y ? 1 : 0); }
+            if (seq(e->str, "<") == 0) return v_bool(c < 0);
+            if (seq(e->str, ">") == 0) return v_bool(c > 0);
+            if (seq(e->str, "<=") == 0) return v_bool(c <= 0);
+            return v_bool(c >= 0);
+        }
+        {
+            double x, y, r = 0;
+            if (!anum(a, &x) || !anum(b, &y)) { fail_at(e->line, "I can only do math with numbers."); return nul; }
+            if (seq(e->str, "-") == 0) r = x - y;
+            else if (seq(e->str, "*") == 0) r = x * y;
+            else if (seq(e->str, "/") == 0) { if (y == 0) { fail_at(e->line, "I can not divide by zero."); return nul; } r = x / y; }
+            else if (seq(e->str, "%") == 0) { long long ix = (long long)x, iy = (long long)y; if (iy == 0) { fail_at(e->line, "I can not divide by zero."); return nul; } r = (double)(ix % iy); }
+            else if (seq(e->str, "^") == 0) {
+                long long k, ex = (long long)y;
+                if ((double)ex != y || ex < 0 || ex > 1000) { fail_at(e->line, "For ^ use a whole number from 0 to 1000."); return nul; }
+                r = 1; for (k = 0; k < ex; k++) r *= x;
+            }
+            return v_num(r);
+        }
+    }
+    case N_NOT: return v_bool(!truthy(eval(e->a, env)));
+    case N_NEG: {
+        Value a = eval(e->a, env); double x;
+        if (anum(a, &x)) return v_num(-x);
+        fail_at(e->line, "I can only put a minus in front of a number.");
+        return nul;
+    }
+    case N_CALL: {
+        Value out = nul;
+        Value *args = e->nv ? (Value *)malloc((size_t)e->nv * sizeof(Value)) : 0;
+        int i; Cmd *c;
+        for (i = 0; i < e->nv; i++) { args[i] = eval(e->v[i], env); if (had_error) return nul; }
+        c = find_cmd(e->str);
+        if (c) {
+            int st = call_command(c, args, e->nv, &out);
+            if (st == FLOW_ERR) return nul;
+            if (st == FLOW_FINISH) g_finished = 1;
+            return out;
+        }
+        return call_builtin(e->str, args, e->nv, e->line);
+    }
+    case N_INDEX: {
+        Value a = eval(e->a, env), b = eval(e->b, env); double ix;
+        int k;
+        if (had_error) return nul;
+        if (!anum(b, &ix)) { fail_at(e->line, "The position inside [ ] must be a number."); return nul; }
+        k = (int)ix;
+        if (a.type == V_LIST) {
+            if (k < 1 || k > a.list->n) { fail_at(e->line, "That position is not in the list. Lists start at 1."); return nul; }
+            return a.list->it[k - 1];
+        }
+        if (a.type == V_STR) {
+            if (k < 1 || k > (int)slen(a.str)) { fail_at(e->line, "That letter is not in the text. Text starts at 1."); return nul; }
+            return v_str(sdup_n(a.str + k - 1, 1));
+        }
+        fail_at(e->line, "Only lists and text have positions with [ ].");
+        return nul;
+    }
+    default: return nul;
+    }
+}
+
+static int is_setting_name(const char *n) {
+    return seq(n, "gui") == 0 || seq(n, "game") == 0 || seq(n, "title") == 0 || seq(n, "theme") == 0 ||
+           seq(n, "background") == 0 || seq(n, "color") == 0 || seq(n, "loop") == 0 || seq(n, "width") == 0 ||
+           seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "mode") == 0;
+}
+
+static int call_command(Cmd *c, Value *args, int argc, Value *out) {
+    Env *fe;
+    int i, st;
+    Value saved = ret_val;
+    *out = v_null();
+    if (argc != c->nparams) {
+        SB b; sb_init(&b); sb_add(&b, "The command '"); sb_add(&b, c->name); sb_add(&b, "' wants "); sb_num(&b, (double)c->nparams); sb_add(&b, " input(s), but got "); sb_num(&b, (double)argc); sb_add(&b, ".");
+        fail_at(0, b.s);
+        return FLOW_ERR;
+    }
+    fe = env_new(genv);
+    for (i = 0; i < argc; i++) env_set(fe, c->params[i], args[i]);
+    ret_val = v_null();
+    st = exec_block(c->body, fe);
+    if (st == FLOW_RETURN) *out = ret_val;
+    ret_val = saved;
+    if (st == FLOW_ERR) return FLOW_ERR;
+    if (st == FLOW_FINISH) return FLOW_FINISH;
+    return FLOW_OK;
+}
+
+static int exec_stmt(Node *s, Env *env) {
+    if (!s) return FLOW_OK;
+    if (had_error) return FLOW_ERR;
+    switch (s->kind) {
+    case N_BLOCK: return exec_block(s, env);
+    case N_SET: {
+        Value v = eval(s->a, env);
+        if (had_error) return FLOW_ERR;
+        if (env == genv && is_setting_name(s->str)) apply_setting(s->str, v);
+        else env_set(env, s->str, v);
+        return FLOW_OK;
+    }
+    case N_SAY: {
+        Value v = eval(s->a, env);
+        if (had_error) return FLOW_ERR;
+        emit(val_str(v)); emit("\n");
+        return FLOW_OK;
+    }
+    case N_IF: {
+        Value c = eval(s->a, env);
+        if (had_error) return FLOW_ERR;
+        if (truthy(c)) return exec_block(s->b, env);
+        if (s->c) return exec_block(s->c, env);
+        return FLOW_OK;
+    }
+    case N_REPEAT: {
+        Value c = eval(s->a, env); double cnt; long long i, total;
+        if (had_error) return FLOW_ERR;
+        if (!anum(c, &cnt)) { fail_at(s->line, "Write a number before 'times'."); return FLOW_ERR; }
+        if (cnt < 0) cnt = 0;
+        if (cnt > 10000000) { fail_at(s->line, "That repeat count is too big. Use 10000000 or less."); return FLOW_ERR; }
+        total = (long long)cnt;
+        for (i = 0; i < total; i++) {
+            int st = exec_block(s->d, env);
+            if (st == FLOW_BREAK) break;
+            if (st == FLOW_CONTINUE) continue;
+            if (st != FLOW_OK) return st;
+        }
+        return FLOW_OK;
+    }
+    case N_WHILE: case N_FOREVER: {
+        long guard = 0;
+        for (;;) {
+            if (s->kind == N_WHILE) {
+                Value c = eval(s->a, env);
+                if (had_error) return FLOW_ERR;
+                if (!truthy(c)) break;
+            }
+            if (++guard > 5000000) { fail_at(s->line, "This loop ran too long, so I stopped it. Check that it can end."); return FLOW_ERR; }
+            { int st = exec_block(s->d, env);
+              if (st == FLOW_BREAK) break;
+              if (st == FLOW_CONTINUE) continue;
+              if (st != FLOW_OK) return st; }
+        }
+        return FLOW_OK;
+    }
+    case N_FOR: {
+        Value a = eval(s->a, env), b = eval(s->b, env); double from, to, step = 1, v; long guard = 0;
+        if (had_error) return FLOW_ERR;
+        if (!anum(a, &from) || !anum(b, &to)) { fail_at(s->line, "for needs numbers after 'from' and 'to'."); return FLOW_ERR; }
+        if (s->c) { Value st = eval(s->c, env); if (!anum(st, &step)) { fail_at(s->line, "The step must be a number."); return FLOW_ERR; } }
+        if (step == 0) { fail_at(s->line, "The step can not be 0."); return FLOW_ERR; }
+        for (v = from; step > 0 ? v <= to + 1e-9 : v >= to - 1e-9; v += step) {
+            int st;
+            if (++guard > 10000000) { fail_at(s->line, "This loop ran too long, so I stopped it."); return FLOW_ERR; }
+            env_set(env, s->str, v_num(v));
+            st = exec_block(s->d, env);
+            if (st == FLOW_BREAK) break;
+            if (st == FLOW_CONTINUE) continue;
+            if (st != FLOW_OK) return st;
+        }
+        return FLOW_OK;
+    }
+    case N_FORIN: {
+        Value a = eval(s->a, env);
+        if (had_error) return FLOW_ERR;
+        if (a.type == V_LIST) {
+            int i;
+            for (i = 0; i < a.list->n; i++) {
+                int st;
+                env_set(env, s->str, a.list->it[i]);
+                st = exec_block(s->d, env);
+                if (st == FLOW_BREAK) break;
+                if (st == FLOW_CONTINUE) continue;
+                if (st != FLOW_OK) return st;
+            }
+            return FLOW_OK;
+        }
+        if (a.type == V_STR) {
+            size_t i, ln = slen(a.str);
+            for (i = 0; i < ln; i++) {
+                int st;
+                env_set(env, s->str, v_str(sdup_n(a.str + i, 1)));
+                st = exec_block(s->d, env);
+                if (st == FLOW_BREAK) break;
+                if (st == FLOW_CONTINUE) continue;
+                if (st != FLOW_OK) return st;
+            }
+            return FLOW_OK;
+        }
+        fail_at(s->line, "for ... in needs a list or some text.");
+        return FLOW_ERR;
+    }
+    case N_CMD: {
+        Cmd *c = (Cmd *)malloc(sizeof(Cmd)); int i;
+        c->name = sdup(s->str); c->nparams = s->nv;
+        c->params = s->nv ? (char **)malloc((size_t)s->nv * sizeof(char *)) : 0;
+        for (i = 0; i < s->nv; i++) c->params[i] = sdup(s->v[i]->str);
+        c->body = s->d; c->next = cmds; cmds = c;
+        return FLOW_OK;
+    }
+    case N_RETURN:
+        ret_val = s->a ? eval(s->a, env) : v_null();
+        return had_error ? FLOW_ERR : FLOW_RETURN;
+    case N_BREAK: return FLOW_BREAK;
+    case N_CONTINUE: return FLOW_CONTINUE;
+    case N_FINISH: return FLOW_FINISH;
+    case N_EXPR: { Value v = eval(s->a, env); (void)v; return had_error ? FLOW_ERR : FLOW_OK; }
+    case N_GUIITEM: {
+        Value nv = eval(s->a, env); double num; int is_img = s->num == 1;
+        char *txt;
+        if (had_error) return FLOW_ERR;
+        if (!anum(nv, &num)) { fail_at(s->line, "The number in ( ) must be a number from 1 to 100000."); return FLOW_ERR; }
+        if (num < 1 || num > 100000) { fail_at(s->line, "Use a number from 1 to 100000 in ( )."); return FLOW_ERR; }
+        if (s->str && s->str[0]) txt = sdup(s->str);
+        else if (s->nv > 0) {
+            SB b; int i; sb_init(&b);
+            for (i = 1; i < s->nv; i++) { Value v = eval(s->v[i], env); if (had_error) return FLOW_ERR; sb_add(&b, val_str(v)); }
+            txt = sb_take(&b);
+        } else txt = sdup("");
+        g_items = (GItem *)realloc(g_items, (size_t)(g_nitems + 1) * sizeof(GItem));
+        g_items[g_nitems].kind = is_img ? 1 : 0; g_items[g_nitems].num = num; g_items[g_nitems].s = txt; g_nitems++;
+        return FLOW_OK;
+    }
+    case N_START: g_start = s->d; return FLOW_OK;
+    case N_FRAME: g_frame = s->d; return FLOW_OK;
+    case N_EXTNAME: return FLOW_OK;
+    default: return FLOW_OK;
+    }
+}
+
+static int exec_block(Node *blk, Env *env) {
+    int i;
+    if (!blk) return FLOW_OK;
+    for (i = 0; i < blk->nv; i++) {
+        int st;
+        if (had_error) return FLOW_ERR;
+        if (g_finished) return FLOW_FINISH;
+        st = exec_stmt(blk->v[i], env);
+        if (st != FLOW_OK) return st;
+    }
+    return FLOW_OK;
+}
+
+static int name_is_input(const char *n) {
+    return seq(n, "key") == 0 || seq(n, "keypressed") == 0 || seq(n, "mousex") == 0 ||
+           seq(n, "mousey") == 0 || seq(n, "mousedown") == 0 || seq(n, "clicked") == 0;
+}
+static int node_uses_input(Node *n) {
+    int i;
+    if (!n) return 0;
+    if (n->kind == N_CALL && name_is_input(n->str)) return 1;
+    if (node_uses_input(n->a) || node_uses_input(n->b) || node_uses_input(n->c) || node_uses_input(n->d)) return 1;
+    for (i = 0; i < n->nv; i++) if (node_uses_input(n->v[i])) return 1;
+    return 0;
+}
+static int program_uses_input(Node *prog) {
+    Cmd *c;
+    if (node_uses_input(prog)) return 1;
+    for (c = cmds; c; c = c->next) if (node_uses_input(c->body)) return 1;
+    return 0;
+}
+
+static void run_program(Node *prog) {
+    int live;
+    g_prog = prog;
+    exec_block(prog, genv);
+    if (had_error || g_finished) return;
+    live = program_uses_input(prog);
+    if (g_game && g_frame) {
+        int f;
+        if (g_start) { exec_block(g_start, genv); if (had_error) return; }
+        if (live) { g_live = 1; return; }
+        for (f = 0; f < g_set_frames && !had_error && !g_finished; f++) {
+            cur_nops = 0;
+            exec_block(g_frame, genv);
+            if (had_error) return;
+            g_movie = (GFrame *)realloc(g_movie, (size_t)(g_nmovie + 1) * sizeof(GFrame));
+            g_movie[g_nmovie].ops = cur_ops; g_movie[g_nmovie].n = cur_nops; g_nmovie++;
+            cur_ops = 0; cur_nops = 0;
+        }
+    }
+}
+
+/* ============================ compile source text ============================ */
+static Node *compile_text(const char *text) {
+    Node *prog;
+    had_error = 0;
+    lex_all(text);
+    if (had_error) return 0;
+    prog = parse_program();
+    if (had_error) return 0;
+    return prog;
+}
+
+#ifndef RS_WASM
+/* ============================ files ============================ */
+static int file_exists(const char *p) { FILE *f = fopen(p, "rb"); if (f) { fclose(f); return 1; } return 0; }
+static char *read_file_text(const char *path) {
+    FILE *f = fopen(path, "rb");
+    char *buf; size_t got, len;
+    if (!f) return 0;
+    fseek(f, 0, SEEK_END); { long l = ftell(f); if (l < 0) { fclose(f); return 0; } len = (size_t)l; }
+    fseek(f, 0, SEEK_SET);
+    buf = (char *)malloc(len + 1);
+    got = fread(buf, 1, len, f);
+    buf[got] = 0;
+    fclose(f);
+    return buf;
+}
+static int write_file_text(const char *path, const char *data) {
+    FILE *f = fopen(path, "wb");
+    size_t len = slen(data);
+    if (!f) return 0;
+    if (len && fwrite(data, 1, len, f) != len) { fclose(f); return 0; }
+    fclose(f);
+    return 1;
+}
+static void path_dir(const char *path, char *out, size_t cap) {
+    size_t n = slen(path), i, cut = 0;
+    int found = 0;
+    for (i = 0; i < n; i++) if (path[i] == '/' || path[i] == '\\') { cut = i; found = 1; }
+    if (!found) { if (cap > 1) { out[0] = '.'; out[1] = 0; } return; }
+    if (cut == 0) cut = 1;
+    if (cut >= cap) cut = cap - 1;
+    for (i = 0; i < cut; i++) out[i] = path[i];
+    out[cut] = 0;
+}
+static char *path_join(const char *a, const char *b) {
+    size_t la = slen(a);
+    if (la == 0) return sdup(b);
+    if (a[la - 1] == '/' || a[la - 1] == '\\') return scat(a, b);
+    return scat(scat(a, "/"), b);
+}
+
+/* ============================ HTML page builder ============================ */
+static void html_esc(SB *b, const char *s) {
+    for (; *s; s++) {
+        if (*s == '&') sb_add(b, "&amp;");
+        else if (*s == '<') sb_add(b, "&lt;");
+        else if (*s == '>') sb_add(b, "&gt;");
+        else if (*s == '"') sb_add(b, "&quot;");
+        else sb_ch(b, *s);
+    }
+}
+static void js_esc(SB *b, const char *s) {
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '"' || c == '\\') { sb_ch(b, '\\'); sb_ch(b, (char)c); }
+        else if (c == '<') sb_add(b, "\\u003c");
+        else if (c == '\n') sb_add(b, "\\n");
+        else if (c == '\r') { }
+        else if (c < 32) sb_ch(b, ' ');
+        else sb_ch(b, (char)c);
+    }
+}
+static void js_num_op(SB *b, double v) { char t[48]; num_to_buf(v, t); sb_add(b, t); }
+
+/* Emit the scene and models from a RealScript Studio project (.rsp). */
+static void emit_scene_js(SB *b) {
+    int i, k;
+    sb_add(b, "const SCENE=[");
+    for (i = 0; i < g_nscene; i++) {
+        SceneObj *o = &g_scene[i];
+        if (i) sb_ch(b, ',');
+        if (o->kind == 0) {
+            sb_add(b, "[\"cube\"");
+            for (k = 0; k < 7; k++) { sb_ch(b, ','); sb_num(b, o->n[k]); }
+            sb_add(b, ",\""); js_esc(b, o->color ? o->color : "#888888"); sb_add(b, "\"]");
+        } else if (o->kind == 1) {
+            sb_add(b, "[\"sphere\"");
+            for (k = 0; k < 4; k++) { sb_ch(b, ','); sb_num(b, o->n[k]); }
+            sb_add(b, ",\""); js_esc(b, o->color ? o->color : "#888888"); sb_add(b, "\"]");
+        } else {
+            sb_add(b, "[\"model\"");
+            for (k = 0; k < 5; k++) { sb_ch(b, ','); sb_num(b, o->n[k]); }
+            sb_add(b, ",\""); js_esc(b, o->color ? o->color : "#888888"); sb_add(b, "\",\""); js_esc(b, o->name ? o->name : ""); sb_add(b, "\"]");
+        }
+    }
+    sb_add(b, "];\nconst MODELS={");
+    for (i = 0; i < g_nmodels; i++) {
+        ModelDef *m = &g_models[i];
+        if (i) sb_ch(b, ',');
+        sb_ch(b, '"'); js_esc(b, m->name); sb_add(b, "\":{v:[");
+        for (k = 0; k < m->nverts; k++) { if (k) sb_ch(b, ','); sb_num(b, m->verts[k]); }
+        sb_add(b, "],f:[");
+        for (k = 0; k < m->nfaces; k++) { if (k) sb_ch(b, ','); sb_num(b, (double)m->faces[k]); }
+        sb_add(b, "]}");
+    }
+    sb_add(b, "};\n");
+}
+
+/* ============================ live game code (keyboard and mouse input) ============================
+   When a game calls key, keypressed, mousex, mousey, mousedown or clicked, the C engine
+   writes the game code into the page as JavaScript. The page then runs the code for
+   each frame, so the game reads the keyboard and mouse while it plays. */
+typedef struct { SB *b; int in_cmd; int tmp; } JSE;
+
+static void js_ind(SB *b, int n) { int i; for (i = 0; i < n; i++) sb_add(b, "  "); }
+static int js_is_color(const char *n) {
+    int i;
+    for (i = 0; color_names[i][0]; i++) if (seq(color_names[i][0], n) == 0) return 1;
+    return 0;
+}
+static void js_add_name(char ***list, int *n, const char *s) {
+    int i;
+    if (!s || !s[0]) return;
+    for (i = 0; i < *n; i++) if (seq((*list)[i], s) == 0) return;
+    *list = (char **)realloc(*list, (size_t)(*n + 1) * sizeof(char *));
+    (*list)[(*n)++] = sdup(s);
+}
+static void js_collect_vars(Node *x, char ***list, int *n, int keep_settings) {
+    int i;
+    if (!x) return;
+    if (x->kind == N_SET || x->kind == N_FOR || x->kind == N_FORIN) {
+        if (keep_settings || !is_setting_name(x->str)) js_add_name(list, n, x->str);
+    }
+    if (x->kind == N_CMD) return; /* commands keep their own local names */
+    js_collect_vars(x->a, list, n, keep_settings);
+    js_collect_vars(x->b, list, n, keep_settings);
+    js_collect_vars(x->c, list, n, keep_settings);
+    js_collect_vars(x->d, list, n, keep_settings);
+    for (i = 0; i < x->nv; i++) js_collect_vars(x->v[i], list, n, keep_settings);
+}
+static int js_has_param(char **params, int nparams, const char *name) {
+    int i;
+    for (i = 0; i < nparams; i++) if (seq(params[i], name) == 0) return 1;
+    return 0;
+}
+static void js_emit_expr(JSE *j, Node *e) {
+    SB *b = j->b;
+    int i;
+    if (!e) { sb_add(b, "0"); return; }
+    switch (e->kind) {
+    case N_NUM: js_num_op(b, e->num); break;
+    case N_STR: sb_ch(b, '"'); js_esc(b, e->str); sb_ch(b, '"'); break;
+    case N_BOOL: sb_add(b, e->num ? "true" : "false"); break;
+    case N_VAR:
+        if (seq(e->str, "enabled") == 0 || seq(e->str, "on") == 0) sb_add(b, "true");
+        else if (seq(e->str, "disabled") == 0 || seq(e->str, "off") == 0) sb_add(b, "false");
+        else if (seq(e->str, "pi") == 0) sb_add(b, "Math.PI");
+        else if (js_is_color(e->str)) { sb_ch(b, '"'); sb_add(b, e->str); sb_ch(b, '"'); }
+        else { sb_add(b, "v_"); sb_add(b, e->str); }
+        break;
+    case N_LIST:
+        sb_ch(b, '[');
+        for (i = 0; i < e->nv; i++) { if (i) sb_ch(b, ','); js_emit_expr(j, e->v[i]); }
+        sb_ch(b, ']');
+        break;
+    case N_BIN:
+        if (seq(e->str, "and") == 0) { sb_add(b, "(T("); js_emit_expr(j, e->a); sb_add(b, ")&&T("); js_emit_expr(j, e->b); sb_add(b, "))"); break; }
+        if (seq(e->str, "or") == 0) { sb_add(b, "(T("); js_emit_expr(j, e->a); sb_add(b, ")||T("); js_emit_expr(j, e->b); sb_add(b, "))"); break; }
+        if (seq(e->str, "+") == 0) { sb_add(b, "add("); js_emit_expr(j, e->a); sb_ch(b, ','); js_emit_expr(j, e->b); sb_ch(b, ')'); break; }
+        if (seq(e->str, "==") == 0) { sb_add(b, "eq("); js_emit_expr(j, e->a); sb_ch(b, ','); js_emit_expr(j, e->b); sb_ch(b, ')'); break; }
+        if (seq(e->str, "!=") == 0) { sb_add(b, "!eq("); js_emit_expr(j, e->a); sb_ch(b, ','); js_emit_expr(j, e->b); sb_ch(b, ')'); break; }
+        if (seq(e->str, "%") == 0) { sb_add(b, "rmod("); js_emit_expr(j, e->a); sb_ch(b, ','); js_emit_expr(j, e->b); sb_ch(b, ')'); break; }
+        if (seq(e->str, "^") == 0) { sb_add(b, "Math.pow("); js_emit_expr(j, e->a); sb_ch(b, ','); js_emit_expr(j, e->b); sb_ch(b, ')'); break; }
+        sb_ch(b, '('); js_emit_expr(j, e->a); sb_ch(b, ' '); sb_add(b, e->str); sb_ch(b, ' '); js_emit_expr(j, e->b); sb_ch(b, ')');
+        break;
+    case N_NOT: sb_add(b, "!T("); js_emit_expr(j, e->a); sb_ch(b, ')'); break;
+    case N_NEG: sb_add(b, "(-"); js_emit_expr(j, e->a); sb_ch(b, ')'); break;
+    case N_CALL: {
+        Cmd *c = find_cmd(e->str);
+        sb_add(b, c ? "C_" : "B_"); sb_add(b, e->str); sb_ch(b, '(');
+        for (i = 0; i < e->nv; i++) { if (i) sb_ch(b, ','); js_emit_expr(j, e->v[i]); }
+        sb_ch(b, ')');
+        break;
+    }
+    case N_INDEX: sb_add(b, "idx("); js_emit_expr(j, e->a); sb_ch(b, ','); js_emit_expr(j, e->b); sb_ch(b, ')'); break;
+    default: sb_add(b, "0"); break;
+    }
+}
+static void js_emit_stmt(JSE *j, Node *s, int ind) {
+    SB *b = j->b;
+    int i;
+    char id[24];
+    if (!s) return;
+    switch (s->kind) {
+    case N_BLOCK:
+        for (i = 0; i < s->nv; i++) js_emit_stmt(j, s->v[i], ind);
+        break;
+    case N_SET:
+        if (!j->in_cmd && is_setting_name(s->str)) break;
+        js_ind(b, ind); sb_add(b, "v_"); sb_add(b, s->str); sb_add(b, " = "); js_emit_expr(j, s->a); sb_add(b, ";\n");
+        break;
+    case N_SAY:
+        js_ind(b, ind); sb_add(b, "console.log(S("); js_emit_expr(j, s->a); sb_add(b, "));\n");
+        break;
+    case N_IF:
+        js_ind(b, ind); sb_add(b, "if(T("); js_emit_expr(j, s->a); sb_add(b, ")){\n");
+        js_emit_stmt(j, s->b, ind + 1);
+        js_ind(b, ind);
+        if (s->c) { sb_add(b, "} else {\n"); js_emit_stmt(j, s->c, ind + 1); js_ind(b, ind); }
+        sb_add(b, "}\n");
+        break;
+    case N_REPEAT:
+        j->tmp++;
+        js_ind(b, ind); sb_add(b, "for(var _i"); snprintf(id, sizeof(id), "%d", j->tmp); sb_add(b, id);
+        sb_add(b, "=0,_r"); sb_add(b, id); sb_add(b, "=Math.max(0,Math.trunc("); js_emit_expr(j, s->a); sb_add(b, "));_i"); sb_add(b, id);
+        sb_add(b, "<_r"); sb_add(b, id); sb_add(b, ";_i"); sb_add(b, id); sb_add(b, "++){\n");
+        js_emit_stmt(j, s->d, ind + 1);
+        js_ind(b, ind); sb_add(b, "}\n");
+        break;
+    case N_WHILE:
+        js_ind(b, ind); sb_add(b, "while(T("); js_emit_expr(j, s->a); sb_add(b, ")){\n");
+        js_emit_stmt(j, s->d, ind + 1);
+        js_ind(b, ind); sb_add(b, "}\n");
+        break;
+    case N_FOREVER:
+        js_ind(b, ind); sb_add(b, "for(;;){\n");
+        js_emit_stmt(j, s->d, ind + 1);
+        js_ind(b, ind); sb_add(b, "}\n");
+        break;
+    case N_FOR:
+        j->tmp++;
+        snprintf(id, sizeof(id), "%d", j->tmp);
+        js_ind(b, ind); sb_add(b, "{ var _e"); sb_add(b, id); sb_add(b, "="); js_emit_expr(j, s->b);
+        sb_add(b, ",_s"); sb_add(b, id); sb_add(b, "=");
+        if (s->c) js_emit_expr(j, s->c); else sb_add(b, "1");
+        sb_add(b, ";\n");
+        js_ind(b, ind + 1); sb_add(b, "for(v_"); sb_add(b, s->str); sb_add(b, "="); js_emit_expr(j, s->a);
+        sb_add(b, "; _s"); sb_add(b, id); sb_add(b, ">0 ? v_"); sb_add(b, s->str); sb_add(b, "<=_e"); sb_add(b, id); sb_add(b, "+1e-9 : v_"); sb_add(b, s->str);
+        sb_add(b, ">=_e"); sb_add(b, id); sb_add(b, "-1e-9; v_"); sb_add(b, s->str); sb_add(b, "+=_s"); sb_add(b, id); sb_add(b, "){\n");
+        js_emit_stmt(j, s->d, ind + 2);
+        js_ind(b, ind + 1); sb_add(b, "}\n");
+        js_ind(b, ind); sb_add(b, "}\n");
+        break;
+    case N_FORIN:
+        j->tmp++;
+        snprintf(id, sizeof(id), "%d", j->tmp);
+        js_ind(b, ind); sb_add(b, "{ var _a"); sb_add(b, id); sb_add(b, "="); js_emit_expr(j, s->a); sb_add(b, ";\n");
+        js_ind(b, ind + 1); sb_add(b, "for(var _k"); sb_add(b, id); sb_add(b, "=0;_k"); sb_add(b, id); sb_add(b, "<(_a"); sb_add(b, id); sb_add(b, "&&_a"); sb_add(b, id);
+        sb_add(b, ".length||0);_k"); sb_add(b, id); sb_add(b, "++){ v_"); sb_add(b, s->str); sb_add(b, "=typeof _a"); sb_add(b, id); sb_add(b, "==='string'?_a"); sb_add(b, id);
+        sb_add(b, ".charAt(_k"); sb_add(b, id); sb_add(b, "):_a"); sb_add(b, id); sb_add(b, "[_k"); sb_add(b, id); sb_add(b, "];\n");
+        js_emit_stmt(j, s->d, ind + 2);
+        js_ind(b, ind + 1); sb_add(b, "}\n");
+        js_ind(b, ind); sb_add(b, "}\n");
+        break;
+    case N_RETURN:
+        js_ind(b, ind); sb_add(b, "return");
+        if (s->a) { sb_ch(b, ' '); js_emit_expr(j, s->a); }
+        sb_add(b, ";\n");
+        break;
+    case N_BREAK: js_ind(b, ind); sb_add(b, "break;\n"); break;
+    case N_CONTINUE: js_ind(b, ind); sb_add(b, "continue;\n"); break;
+    case N_FINISH: js_ind(b, ind); sb_add(b, "throw 'RS_FINISH';\n"); break;
+    case N_EXPR:
+        js_ind(b, ind); js_emit_expr(j, s->a); sb_add(b, ";\n");
+        break;
+    default: break; /* commands, frame blocks and page items are emitted in their own places */
+    }
+}
+static void js_emit_commands(JSE *j) {
+    SB *b = j->b;
+    Cmd *c;
+    for (c = cmds; c; c = c->next) {
+        char **locals = 0; int nl = 0, i, first = 1;
+        js_collect_vars(c->body, &locals, &nl, 1);
+        sb_add(b, "function C_"); sb_add(b, c->name); sb_ch(b, '(');
+        for (i = 0; i < c->nparams; i++) { if (i) sb_ch(b, ','); sb_add(b, "v_"); sb_add(b, c->params[i]); }
+        sb_add(b, "){\n");
+        for (i = 0; i < nl; i++) {
+            if (js_has_param(c->params, c->nparams, locals[i])) continue;
+            if (first) { sb_add(b, "  var "); first = 0; } else sb_ch(b, ',');
+            sb_add(b, "v_"); sb_add(b, locals[i]); sb_add(b, "=0");
+        }
+        if (!first) sb_add(b, ";\n");
+        j->in_cmd = 1;
+        js_emit_stmt(j, c->body, 1);
+        j->in_cmd = 0;
+        sb_add(b, "}\n");
+        free(locals);
+    }
+}
+
+static void add_live_js(SB *b, int is3d, const char *bg) {
+    char **gvars = 0; int ng = 0, i;
+    const char *defc = color_norm(g_color ? g_color : "#e8edf4");
+    JSE j;
+    j.b = b; j.in_cmd = 0; j.tmp = 0;
+    js_collect_vars(g_prog, &gvars, &ng, 0);
+    sb_add(b, "(function(){\n'use strict';\n");
+    sb_add(b, "var cv=document.getElementById('game'),ctx=cv.getContext('2d'),imgs={},OPS=[];\n");
+    sb_add(b, "var BG=\""); js_esc(b, bg); sb_add(b, "\",DEFC=\""); js_esc(b, defc); sb_add(b, "\",FPS="); sb_num(b, (double)g_fps); sb_add(b, ";\n");
+    sb_add(b, "var COL={red:'#e5484d',green:'#30a46c',blue:'#3b82f6',white:'#ffffff',black:'#000000',yellow:'#f5d90a',orange:'#f76b15',purple:'#8e4ec6',pink:'#e93d82',gray:'#8b8d98',grey:'#8b8d98',cyan:'#00b8d9',brown:'#8b5e34',lime:'#84cc16',navy:'#1e3a8a',gold:'#ffc83d',skyblue:'#56b6f7',teal:'#0d9488',violet:'#a855f7',silver:'#c0c4cc',maroon:'#7f1d1d',olive:'#6b7a1e',aqua:'#22d3ee',magenta:'#d946ef',dark:'#0e1116',light:'#f4f6fb'};\n");
+    sb_add(b, "function C(c){if(c===undefined||c===null||c==='')return DEFC;c=String(c);if(c.charAt(0)==='#')return c;return COL[c.toLowerCase()]||c;}\n");
+    sb_add(b, "function S(x){if(typeof x==='number'){if(!isFinite(x))return 'nan';return String(Math.round(x*1e6)/1e6);}if(typeof x==='boolean')return x?'true':'false';if(Array.isArray(x))return '['+x.map(S).join(', ')+']';if(x===null||x===undefined)return 'nothing';return String(x);}\n");
+    sb_add(b, "function T(x){return Array.isArray(x)?x.length>0:!!x;}\n");
+    sb_add(b, "function add(a,b){if(typeof a==='string'||typeof b==='string')return S(a)+S(b);if(Array.isArray(a)&&Array.isArray(b))return a.concat(b);return a+b;}\n");
+    sb_add(b, "function eq(a,b){if(Array.isArray(a)||Array.isArray(b)){if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;for(var i=0;i<a.length;i++)if(!eq(a[i],b[i]))return false;return true;}if(typeof a==='string'||typeof b==='string')return typeof a==='string'&&typeof b==='string'&&a===b;if(a===null||a===undefined||b===null||b===undefined)return (a===null||a===undefined)&&(b===null||b===undefined);return Number(a)===Number(b);}\n");
+    sb_add(b, "function rmod(a,b){return Math.trunc(a)%Math.trunc(b);}\n");
+    sb_add(b, "function idx(a,i){i=Math.trunc(i);if(typeof a==='string')return a.charAt(i-1);return a?a[i-1]:undefined;}\n");
+    sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,last=0,acc=0,stopped=false;\n");
+    sb_add(b, "function KN(k){k=String(k).toLowerCase();if(k===' '||k==='space'||k==='spacebar')return 'space';if(k==='arrowleft'||k==='leftarrow')return 'left';if(k==='arrowright'||k==='rightarrow')return 'right';if(k==='arrowup'||k==='uparrow')return 'up';if(k==='arrowdown'||k==='downarrow')return 'down';if(k==='esc')return 'escape';if(k==='return')return 'enter';if(k==='ctrl')return 'control';return k;}\n");
+    sb_add(b, "function EK(e){var k=e.key;if(!k||k==='Unidentified'){k=e.code||'';if(k.indexOf('Key')===0)k=k.slice(3);else if(k.indexOf('Digit')===0)k=k.slice(5);}return KN(k);}\n");
+    sb_add(b, "window.addEventListener('keydown',function(e){var k=EK(e);if(!KEY[k])PRESS[k]=true;KEY[k]=true;if(k==='space'||k==='left'||k==='right'||k==='up'||k==='down')e.preventDefault();});\n");
+    sb_add(b, "window.addEventListener('keyup',function(e){KEY[EK(e)]=false;});\n");
+    sb_add(b, "window.addEventListener('blur',function(){KEY={};MD=false;});\n");
+    sb_add(b, "function setm(e){var r=cv.getBoundingClientRect();MX=(e.clientX-r.left)*cv.width/(r.width||1);MY=(e.clientY-r.top)*cv.height/(r.height||1);}\n");
+    sb_add(b, "cv.style.touchAction='none';\n");
+    sb_add(b, "cv.addEventListener('pointerdown',function(e){setm(e);MD=true;CLICK=true;if(e.preventDefault)e.preventDefault();});\n");
+    sb_add(b, "window.addEventListener('pointermove',function(e){setm(e);});\n");
+    sb_add(b, "window.addEventListener('pointerup',function(){MD=false;});\n");
+    sb_add(b, "window.addEventListener('pointercancel',function(){MD=false;});\n");
+    sb_add(b, "var IMGS={};\n");
+    for (i = 0; i < g_nitems; i++) if (g_items[i].kind == 1) {
+        sb_add(b, "IMGS["); sb_num(b, g_items[i].num); sb_add(b, "]=\""); js_esc(b, g_items[i].s); sb_add(b, "\";\n");
+    }
+    sb_add(b, "Object.keys(IMGS).forEach(function(k){var im=new Image();im.src=IMGS[k];imgs[IMGS[k]]=im;});\n");
+    sb_add(b, "function B_key(k){return !!KEY[KN(k)];}\n");
+    sb_add(b, "function B_keypressed(k){return !!PRESS[KN(k)];}\n");
+    sb_add(b, "function B_mousex(){return MX;}\n");
+    sb_add(b, "function B_mousey(){return MY;}\n");
+    sb_add(b, "function B_mousedown(){return MD;}\n");
+    sb_add(b, "function B_clicked(){return CLICK;}\n");
+    sb_add(b, "function B_random(a,b){a=+a;b=+b;if(b<a){var t=a;a=b;b=t;}return Math.floor(a+Math.random()*(b-a+1));}\n");
+    sb_add(b, "function B_ask(){return '';}\n");
+    sb_add(b, "function B_length(x){if(typeof x==='string'||Array.isArray(x))return x.length;return 0;}\n");
+    sb_add(b, "function B_upper(x){return S(x).toUpperCase();}\n");
+    sb_add(b, "function B_lower(x){return S(x).toLowerCase();}\n");
+    sb_add(b, "function B_join(l,sep){if(sep===undefined)sep='';return (Array.isArray(l)?l:[]).map(S).join(S(sep));}\n");
+    sb_add(b, "function B_split(s,sep){s=S(s);sep=S(sep);return sep===''?s.split(''):s.split(sep);}\n");
+    sb_add(b, "function B_put(l,x){return (Array.isArray(l)?l.slice():[]).concat([x]);}\n");
+    sb_add(b, "function B_contains(a,b){if(Array.isArray(a))return a.some(function(v){return eq(v,b);});if(typeof a==='string')return a.indexOf(S(b))>=0;return false;}\n");
+    sb_add(b, "function B_number(s){var v=parseFloat(S(s));return isNaN(v)?0:v;}\n");
+    sb_add(b, "function B_str(x){return S(x);}\n");
+    sb_add(b, "function B_now(){return Math.floor(Date.now()/1000);}\n");
+    sb_add(b, "function B_sin(x){return Math.sin(+x);}\n");
+    sb_add(b, "function B_cos(x){return Math.cos(+x);}\n");
+    sb_add(b, "function B_abs(x){return Math.abs(+x);}\n");
+    sb_add(b, "function B_round(x){return x>=0?Math.floor(x+0.5):-Math.floor(-x+0.5);}\n");
+    sb_add(b, "function B_floor(x){return Math.floor(+x);}\n");
+    sb_add(b, "function B_ceil(x){return Math.ceil(+x);}\n");
+    sb_add(b, "function B_sqrt(x){return Math.sqrt(+x);}\n");
+    sb_add(b, "function B_min(a,b){return a<b?a:b;}\n");
+    sb_add(b, "function B_max(a,b){return a>b?a:b;}\n");
+    sb_add(b, "function B_rect(x,y,w,h,c){OPS.push(['rect',+x,+y,+w,+h,C(c)]);return null;}\n");
+    sb_add(b, "function B_circle(x,y,r,c){OPS.push(['circle',+x,+y,+r,C(c)]);return null;}\n");
+    sb_add(b, "function B_line(x,y,x2,y2,c){OPS.push(['line',+x,+y,+x2,+y2,C(c)]);return null;}\n");
+    sb_add(b, "function B_pic(img,x,y,w,h){OPS.push(['pic',+x,+y,+w,+h,IMGS[img]||'']);return null;}\n");
+    sb_add(b, "function B_label(x,y,t,s,c){if(s===undefined)s=20;if(c===undefined)c='#ffffff';OPS.push(['label',+x,+y,S(t),+s,C(c)]);return null;}\n");
+    sb_add(b, "function B_clear(c){if(c===undefined)c=BG;OPS.push(['clear',C(c)]);return null;}\n");
+    sb_add(b, "function B_camera(a,b2,c,d,e,f){OPS.push(['camera',+a,+b2,+c,+d,+e,+f]);return null;}\n");
+    sb_add(b, "function B_box(x,y,z,w,h,d,c){OPS.push(['box',+x,+y,+z,+w,+h,+d,C(c)]);return null;}\n");
+    sb_add(b, "function B_sphere(x,y,z,r,c){OPS.push(['sphere',+x,+y,+z,+r,C(c)]);return null;}\n");
+    sb_add(b, "function B_model(n,x,y,z,s,r,c){OPS.push(['model',+x,+y,+z,+s,+r,C(c),S(n)]);return null;}\n");
+    if (is3d) {
+        emit_scene_js(b);
+        sb_add(b, "function hexRGB(h){h=h||'#888888';if(h.charAt(0)!=='#')return[136,136,136];if(h.length===4)h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];var v=parseInt(h.slice(1),16);if(isNaN(v))v=0x888888;return[(v>>16)&255,(v>>8)&255,v&255];}\n");
+        sb_add(b, "function shade(c,f){return 'rgb('+Math.min(255,c[0]*f|0)+','+Math.min(255,c[1]*f|0)+','+Math.min(255,c[2]*f|0)+')';}\n");
+        sb_add(b, "function nrm(v){var l=Math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);if(l<1e-9)return null;return[v[0]/l,v[1]/l,v[2]/l];}\n");
+        sb_add(b, "var LIGHT=nrm([-0.4,0.85,0.35]),SPH=null,CUBE=(function(){var v=[-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1],q=[4,5,6,7,1,0,3,2,5,1,2,6,0,4,7,3,3,7,6,2,0,1,5,4],t=[];for(var i=0;i<24;i+=4){t.push(q[i],q[i+1],q[i+2],q[i],q[i+2],q[i+3]);}return{v:v,t:t};})();\n");
+        sb_add(b, "function sphereGeo(){if(SPH)return SPH;var v=[],t=[],lat=6,lon=8,i,j;for(i=0;i<=lat;i++){var th=Math.PI*i/lat,y=Math.cos(th),r=Math.sin(th);for(j=0;j<lon;j++){var ph=2*Math.PI*j/lon;v.push(r*Math.cos(ph),y,r*Math.sin(ph));}}for(i=0;i<lat;i++)for(j=0;j<lon;j++){var a=i*lon+j,b=i*lon+(j+1)%lon,c=(i+1)*lon+(j+1)%lon,d=(i+1)*lon+j;t.push(a,b,c,a,c,d);}SPH={v:v,t:t};return SPH;}\n");
+        sb_add(b, "function addMesh(polys,geo,x,y,z,sx,sy,sz,rot,col){var ca=Math.cos(rot*Math.PI/180),sa=Math.sin(rot*Math.PI/180),gv=geo.v,gt=geo.t,w=[],i;for(i=0;i<gv.length;i+=3){var px=gv[i]*sx,py=gv[i+1]*sy,pz=gv[i+2]*sz;w.push(px*ca+pz*sa+x,py+y,-px*sa+pz*ca+z);}var c=hexRGB(col);for(i=0;i<gt.length;i+=3){var ia=gt[i]*3,ib=gt[i+1]*3,id=gt[i+2]*3;var ax=w[ia],ay=w[ia+1],az=w[ia+2],bx=w[ib],by=w[ib+1],bz=w[ib+2],dx=w[id],dy=w[id+1],dz=w[id+2];var ux=bx-ax,uy=by-ay,uz=bz-az,vx=dx-ax,vy=dy-ay,vz=dz-az;var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;var nl=Math.sqrt(nx*nx+ny*ny+nz*nz);if(nl<1e-9)continue;var lam=Math.abs((nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2])/nl);polys.push({p:[ax,ay,az,bx,by,bz,dx,dy,dz],f:shade(c,0.42+0.58*lam)});}}\n");
+        sb_add(b, "function addBox(polys,x,y,z,sx,sy,sz,rot,col){addMesh(polys,CUBE,x,y,z,sx/2,sy/2,sz/2,rot,col);}\n");
+        sb_add(b, "function addSphere(polys,x,y,z,r,col){addMesh(polys,sphereGeo(),x,y,z,r,r,r,0,col);}\n");
+        sb_add(b, "function addModel(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;addMesh(polys,{v:m.v,t:m.f},x,y,z,size,size,size,rot,col);}\n");
+        sb_add(b, "function render3d(ops){var cam=[0,4,12,0,1,0],bgc=BG,polys=[],labels=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(o[0]==='label')labels.push(o);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866,out=[];for(i=0;i<polys.length;i++){var p=polys[i].p,pts=[],depth=0,ok=true;for(var j=0;j<9;j+=3){var dx=p[j]-cam[0],dy=p[j+1]-cam[1],dz=p[j+2]-cam[2];var cx=dx*rt[0]+dy*rt[1]+dz*rt[2],cy=dx*up[0]+dy*up[1]+dz*up[2],cz=dx*fw[0]+dy*fw[1]+dz*fw[2];if(cz<0.2){ok=false;break;}pts.push(W/2+cx/cz*F,H/2-cy/cz*F);depth+=cz;}if(ok)out.push({pts:pts,f:polys[i].f,d:depth/3});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var q=out[i],pp=q.pts;ctx.fillStyle=q.f;ctx.beginPath();ctx.moveTo(pp[0],pp[1]);for(var j=2;j<pp.length;j+=2)ctx.lineTo(pp[j],pp[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=q.f;ctx.lineWidth=1;ctx.stroke();}for(i=0;i<labels.length;i++){var o=labels[i];ctx.fillStyle=o[5]||'#ffffff';ctx.font=(o[4]||20)+'px system-ui,Arial';ctx.fillText(o[3],o[1],o[2]);}}\n");
+        sb_add(b, "var W=cv.width,H=cv.height;\n");
+        sb_add(b, "function draw(){render3d(OPS);}\n");
+    } else {
+        sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}}\n");
+        sb_add(b, "function draw(){ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);for(var i=0;i<OPS.length;i++)drawOp(OPS[i]);}\n");
+    }
+    js_emit_commands(&j);
+    if (ng > 0) {
+        sb_add(b, "var ");
+        for (i = 0; i < ng; i++) { if (i) sb_ch(b, ','); sb_add(b, "v_"); sb_add(b, gvars[i]); sb_add(b, "=0"); }
+        sb_add(b, ";\n");
+    }
+    sb_add(b, "try{\n");
+    for (i = 0; g_prog && i < g_prog->nv; i++) {
+        Node *s = g_prog->v[i];
+        if (s->kind == N_CMD || s->kind == N_FRAME || s->kind == N_START) continue;
+        js_emit_stmt(&j, s, 1);
+    }
+    if (g_start) js_emit_stmt(&j, g_start, 1);
+    sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}\n");
+    sb_add(b, "function tick(){OPS.length=0;try{\n");
+    if (g_frame) js_emit_stmt(&j, g_frame, 1);
+    sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}draw();PRESS={};CLICK=false;}\n");
+    sb_add(b, "function frame(t){if(stopped)return;if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS,n=0;while(acc>=step&&n<5){acc-=step;n++;tick();if(stopped)break;}if(!stopped)requestAnimationFrame(frame);}\n");
+    sb_add(b, "if(!stopped)requestAnimationFrame(frame);\n})();\n</script>\n");
+    free(gvars);
+}
+
+static void add_game_script(SB *b) {
+    int f, k;
+    const char *bg = color_norm(g_bg ? g_bg : "#000000");
+    int is3d = g_mode3d || g_nscene > 0 || g_nmodels > 0;
+    sb_add(b, "<div class=\"item\"><canvas id=\"game\" width=\""); sb_num(b, (double)g_width); sb_add(b, "\" height=\""); sb_num(b, (double)g_height); sb_add(b, "\"></canvas></div>\n");
+    sb_add(b, "<script>\n");
+    if (g_live) { add_live_js(b, is3d, bg); return; }
+    if (is3d) emit_scene_js(b);
+    sb_add(b, "const FRAMES=[");
+    for (f = 0; f < g_nmovie; f++) {
+        sb_ch(b, '[');
+        for (k = 0; k < g_movie[f].n; k++) {
+            GOp *o = &g_movie[f].ops[k];
+            if (k) sb_ch(b, ',');
+            sb_ch(b, '[');
+            sb_ch(b, '"'); sb_add(b, o->kind); sb_add(b, "\",");
+            if (seq(o->kind, "rect") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ','); js_num_op(b, o->n[3]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s); sb_ch(b, '"');
+            } else if (seq(o->kind, "circle") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s); sb_ch(b, '"');
+            } else if (seq(o->kind, "line") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ','); js_num_op(b, o->n[3]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s); sb_ch(b, '"');
+            } else if (seq(o->kind, "pic") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ','); js_num_op(b, o->n[3]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s2 ? o->s2 : ""); sb_ch(b, '"');
+            } else if (seq(o->kind, "label") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s ? o->s : ""); sb_add(b, "\",");
+                js_num_op(b, o->n[4]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s2 ? o->s2 : "#ffffff"); sb_ch(b, '"');
+            } else if (seq(o->kind, "box") == 0) {
+                int q; for (q = 0; q < 6; q++) { js_num_op(b, o->n[q]); sb_ch(b, ','); }
+                sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#888888"); sb_ch(b, '"');
+            } else if (seq(o->kind, "sphere") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ','); js_num_op(b, o->n[3]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#888888"); sb_ch(b, '"');
+            } else if (seq(o->kind, "model") == 0) {
+                js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ','); js_num_op(b, o->n[3]); sb_ch(b, ','); js_num_op(b, o->n[4]); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s2 ? o->s2 : "#888888"); sb_ch(b, '"'); sb_ch(b, ',');
+                sb_ch(b, '"'); js_esc(b, o->s ? o->s : ""); sb_ch(b, '"');
+            } else if (seq(o->kind, "camera") == 0) {
+                int q; for (q = 0; q < 6; q++) { if (q) sb_ch(b, ','); js_num_op(b, o->n[q]); }
+            } else {
+                sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#000000"); sb_ch(b, '"');
+            }
+            sb_ch(b, ']');
+        }
+        sb_ch(b, ']');
+        if (f + 1 < g_nmovie) sb_ch(b, ',');
+        sb_add(b, "\n");
+    }
+    sb_add(b, "];\n");
+    sb_add(b, "const BG=\""); js_esc(b, bg); sb_add(b, "\",FPS="); sb_num(b, (double)g_fps); sb_add(b, ",LOOP="); sb_add(b, g_loop ? "true" : "false"); sb_add(b, ";\n");
+    sb_add(b, "const cv=document.getElementById('game'),ctx=cv.getContext('2d'),imgs={};\n");
+    sb_add(b, "FRAMES.forEach(function(fr){fr.forEach(function(o){if(o[0]==='pic'&&!imgs[o[5]]){var im=new Image();im.src=o[5];imgs[o[5]]=im;}});});\n");
+    if (is3d) {
+        sb_add(b, "function hexRGB(h){h=h||'#888888';if(h.charAt(0)!=='#')return[136,136,136];if(h.length===4)h='#'+h[1]+h[1]+h[2]+h[2]+h[3]+h[3];var v=parseInt(h.slice(1),16);if(isNaN(v))v=0x888888;return[(v>>16)&255,(v>>8)&255,v&255];}\n");
+        sb_add(b, "function shade(c,f){return 'rgb('+Math.min(255,c[0]*f|0)+','+Math.min(255,c[1]*f|0)+','+Math.min(255,c[2]*f|0)+')';}\n");
+        sb_add(b, "function nrm(v){var l=Math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);if(l<1e-9)return null;return[v[0]/l,v[1]/l,v[2]/l];}\n");
+        sb_add(b, "var LIGHT=nrm([-0.4,0.85,0.35]),SPH=null,CUBE=(function(){var v=[-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1],q=[4,5,6,7,1,0,3,2,5,1,2,6,0,4,7,3,3,7,6,2,0,1,5,4],t=[];for(var i=0;i<24;i+=4){t.push(q[i],q[i+1],q[i+2],q[i],q[i+2],q[i+3]);}return{v:v,t:t};})();\n");
+        sb_add(b, "function sphereGeo(){if(SPH)return SPH;var v=[],t=[],lat=6,lon=8,i,j;for(i=0;i<=lat;i++){var th=Math.PI*i/lat,y=Math.cos(th),r=Math.sin(th);for(j=0;j<lon;j++){var ph=2*Math.PI*j/lon;v.push(r*Math.cos(ph),y,r*Math.sin(ph));}}for(i=0;i<lat;i++)for(j=0;j<lon;j++){var a=i*lon+j,b=i*lon+(j+1)%lon,c=(i+1)*lon+(j+1)%lon,d=(i+1)*lon+j;t.push(a,b,c,a,c,d);}SPH={v:v,t:t};return SPH;}\n");
+        sb_add(b, "function addMesh(polys,geo,x,y,z,sx,sy,sz,rot,col){var ca=Math.cos(rot*Math.PI/180),sa=Math.sin(rot*Math.PI/180),gv=geo.v,gt=geo.t,w=[],i;for(i=0;i<gv.length;i+=3){var px=gv[i]*sx,py=gv[i+1]*sy,pz=gv[i+2]*sz;w.push(px*ca+pz*sa+x,py+y,-px*sa+pz*ca+z);}var c=hexRGB(col);for(i=0;i<gt.length;i+=3){var ia=gt[i]*3,ib=gt[i+1]*3,id=gt[i+2]*3;var ax=w[ia],ay=w[ia+1],az=w[ia+2],bx=w[ib],by=w[ib+1],bz=w[ib+2],dx=w[id],dy=w[id+1],dz=w[id+2];var ux=bx-ax,uy=by-ay,uz=bz-az,vx=dx-ax,vy=dy-ay,vz=dz-az;var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;var nl=Math.sqrt(nx*nx+ny*ny+nz*nz);if(nl<1e-9)continue;var lam=Math.abs((nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2])/nl);polys.push({p:[ax,ay,az,bx,by,bz,dx,dy,dz],f:shade(c,0.42+0.58*lam)});}}\n");
+        sb_add(b, "function addBox(polys,x,y,z,sx,sy,sz,rot,col){addMesh(polys,CUBE,x,y,z,sx/2,sy/2,sz/2,rot,col);}\n");
+        sb_add(b, "function addSphere(polys,x,y,z,r,col){addMesh(polys,sphereGeo(),x,y,z,r,r,r,0,col);}\n");
+        sb_add(b, "function addModel(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;addMesh(polys,{v:m.v,t:m.f},x,y,z,size,size,size,rot,col);}\n");
+        sb_add(b, "function render3d(ops){var cam=[0,4,12,0,1,0],bgc=BG,polys=[],labels=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(o[0]==='label')labels.push(o);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866,out=[];for(i=0;i<polys.length;i++){var p=polys[i].p,pts=[],depth=0,ok=true;for(var j=0;j<9;j+=3){var dx=p[j]-cam[0],dy=p[j+1]-cam[1],dz=p[j+2]-cam[2];var cx=dx*rt[0]+dy*rt[1]+dz*rt[2],cy=dx*up[0]+dy*up[1]+dz*up[2],cz=dx*fw[0]+dy*fw[1]+dz*fw[2];if(cz<0.2){ok=false;break;}pts.push(W/2+cx/cz*F,H/2-cy/cz*F);depth+=cz;}if(ok)out.push({pts:pts,f:polys[i].f,d:depth/3});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var q=out[i],pp=q.pts;ctx.fillStyle=q.f;ctx.beginPath();ctx.moveTo(pp[0],pp[1]);for(var j=2;j<pp.length;j+=2)ctx.lineTo(pp[j],pp[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=q.f;ctx.lineWidth=1;ctx.stroke();}for(i=0;i<labels.length;i++){var o=labels[i];ctx.fillStyle=o[5]||'#ffffff';ctx.font=(o[4]||20)+'px system-ui,Arial';ctx.fillText(o[3],o[1],o[2]);}}\n");
+        sb_add(b, "var W=cv.width,H=cv.height;\n");
+        sb_add(b, "var f=0,last=0,acc=0;function frame(t){if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS;while(acc>=step&&FRAMES.length>1){acc-=step;f++;if(f>=FRAMES.length)f=LOOP?0:FRAMES.length-1;}render3d(FRAMES[f]);requestAnimationFrame(frame);}requestAnimationFrame(frame);\n</script>\n");
+    } else {
+        sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}}\n");
+        sb_add(b, "var f=0,last=0,acc=0;function frame(t){if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS;while(acc>=step&&FRAMES.length>1){acc-=step;f++;if(f>=FRAMES.length)f=LOOP?0:FRAMES.length-1;}ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);var fr=FRAMES[f];for(var i=0;i<fr.length;i++)drawOp(fr[i]);requestAnimationFrame(frame);}requestAnimationFrame(frame);\n</script>\n");
+    }
+}
+
+static char *build_page(void) {
+    SB b; int i, j, light = g_theme && seq(g_theme, "light") == 0;
+    const char *title = g_title ? g_title : "RealScript";
+    sb_init(&b);
+    for (i = 1; i < g_nitems; i++) {
+        GItem it = g_items[i]; j = i - 1;
+        while (j >= 0 && g_items[j].num > it.num) { g_items[j + 1] = g_items[j]; j--; }
+        g_items[j + 1] = it;
+    }
+    sb_add(&b, "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>");
+    html_esc(&b, title);
+    sb_add(&b, "</title>\n<style>\n");
+    if (light) sb_add(&b, "body{margin:0;font-family:system-ui,'Segoe UI',Arial,sans-serif;background:#f4f6fb;color:#12151c}\n");
+    else sb_add(&b, "body{margin:0;font-family:system-ui,'Segoe UI',Arial,sans-serif;background:#0e1116;color:#e8edf4}\n");
+    sb_add(&b, ".page{max-width:920px;margin:0 auto;padding:28px 20px 60px}\nh1{font-size:34px;margin:8px 0 22px}\n.item{margin:16px 0;line-height:1.55;font-size:20px;white-space:pre-wrap}\n.item img{max-width:100%;border-radius:16px;display:block}\ncanvas{display:block;width:100%;height:auto;background:#000;border-radius:16px}\n.badge{margin-top:34px;font-size:13px;opacity:.55;text-align:center}\n</style></head><body>\n<div class=\"page\">\n");
+    sb_add(&b, "<h1>"); html_esc(&b, title); sb_add(&b, "</h1>\n");
+    for (i = 0; i < g_nitems; i++) {
+        if (g_items[i].kind == 0) { sb_add(&b, "<div class=\"item\">"); html_esc(&b, g_items[i].s); sb_add(&b, "</div>\n"); }
+        else { sb_add(&b, "<div class=\"item\"><img src=\""); html_esc(&b, g_items[i].s); sb_add(&b, "\" alt=\"RealScript image\"></div>\n"); }
+    }
+    if (g_game && (g_nmovie > 0 || g_live)) add_game_script(&b);
+    sb_add(&b, "<div class=\"badge\">Made with RealScript</div>\n</div>\n</body></html>\n");
+    return sb_take(&b);
+}
+
+static void open_in_browser(const char *path) {
+    /* Open the page in an app window (no tabs, no address bar) when Edge or
+       Chrome is there. If not, open the page in the normal browser. */
+    if (getenv("REALSCRIPT_NO_OPEN")) return;
+#ifdef _WIN32
+    {
+        char full[MAX_PATH];
+        DWORD n = GetFullPathNameA(path, MAX_PATH, full, 0);
+        SB url, args;
+        size_t i;
+        HINSTANCE r;
+        if (n == 0 || n >= MAX_PATH) { strncpy(full, path, MAX_PATH - 1); full[MAX_PATH - 1] = 0; }
+        sb_init(&url); sb_add(&url, "file:///");
+        for (i = 0; full[i]; i++) {
+            unsigned char c = (unsigned char)full[i];
+            if (c == '\\') sb_ch(&url, '/');
+            else if (c == ' ') sb_add(&url, "%20");
+            else sb_ch(&url, (char)c);
+        }
+        sb_init(&args); sb_add(&args, "--app=\""); sb_add(&args, url.s); sb_add(&args, "\"");
+        r = ShellExecuteA(0, "open", "msedge.exe", args.s, 0, SW_SHOWNORMAL);
+        if ((INT_PTR)r <= 32) r = ShellExecuteA(0, "open", "chrome.exe", args.s, 0, SW_SHOWNORMAL);
+        if ((INT_PTR)r <= 32) { SB b; sb_init(&b); sb_add(&b, "cmd /c start \"\" \""); sb_add(&b, path); sb_add(&b, "\""); if (system(b.s) != 0) { } }
+    }
+#else
+    { SB b; sb_init(&b); sb_add(&b, "{ (chromium --app=\"file://"); sb_add(&b, path); sb_add(&b, "\" || chromium-browser --app=\"file://"); sb_add(&b, path); sb_add(&b, "\" || google-chrome --app=\"file://"); sb_add(&b, path); sb_add(&b, "\" || xdg-open \""); sb_add(&b, path); sb_add(&b, "\") >/dev/null 2>&1 &"); if (system(b.s) != 0) { } }
+#endif
+}
+
+static void write_outputs(const char *rs_path) {
+    char dir[1024];
+    char *base = sdup(rs_path);
+    char *out, *html;
+    size_t n = slen(base);
+    if (n > 4 && s_endswith(base, ".rsp")) base[n - 4] = 0;
+    else if (n > 3 && s_endswith(base, ".rs")) base[n - 3] = 0;
+    path_dir(rs_path, dir, sizeof(dir));
+    { char *name = base, *slash = 0, *p; for (p = base; *p; p++) if (*p == '/' || *p == '\\') slash = p; if (slash) name = slash + 1; out = path_join(dir, scat(name, ".html")); }
+    html = build_page();
+    if (write_file_text(out, html)) {
+        emit("RealScript page saved to: "); emit(out); emit("\n");
+        open_in_browser(out);
+    } else {
+        emit("I could not save the page: "); emit(out); emit("\n");
+    }
+}
+
+/* ============================ extensions ============================ */
+static void load_ext_file(const char *path) {
+    char *text = read_file_text(path);
+    Node *prog;
+    if (!text) return;
+    had_error = 0;
+    prog = compile_text(text);
+    if (!had_error && prog) exec_block(prog, genv);
+    if (had_error) { emit("  ^ this problem is in extension: "); emit(path); emit("\n"); had_error = 0; }
+}
+static void sort_names(char **names, int n) {
+    int i, j;
+    for (i = 1; i < n; i++) {
+        char *it = names[i]; j = i - 1;
+        while (j >= 0 && seq(names[j], it) > 0) { names[j + 1] = names[j]; j--; }
+        names[j + 1] = it;
+    }
+}
+#ifdef _WIN32
+static void load_ext_dir(const char *dir) {
+    char *names[128]; int n = 0, i; WIN32_FIND_DATAA fd; HANDLE h; char *pat;
+    pat = path_join(dir, "*.rsx");
+    h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && n < 128) names[n++] = sdup(fd.cFileName);
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    sort_names(names, n);
+    for (i = 0; i < n; i++) load_ext_file(path_join(dir, names[i]));
+}
+#else
+typedef struct { char *name; } ExtEnt;
+static void load_ext_dir(const char *dir) {
+    DIR *d = opendir(dir);
+    struct dirent *de;
+    char *names[128]; int n = 0, i;
+    if (!d) return;
+    while ((de = readdir(d)) != 0 && n < 128) if (s_endswith(de->d_name, ".rsx")) names[n++] = sdup(de->d_name);
+    closedir(d);
+    sort_names(names, n);
+    for (i = 0; i < n; i++) load_ext_file(path_join(dir, names[i]));
+}
+#endif
+static void load_all_extensions(const char *argv0) {
+    char exedir[1024];
+    path_dir(argv0, exedir, sizeof(exedir));
+    if (seq(exedir, ".") != 0) load_ext_dir(path_join(exedir, "extensions"));
+    load_ext_dir("extensions");
+#ifdef _WIN32
+    { const char *ad = getenv("APPDATA"); if (ad) { SB b; sb_init(&b); sb_add(&b, ad); sb_add(&b, "\\RealScript\\extensions"); load_ext_dir(b.s); } }
+#else
+    { const char *hm = getenv("HOME"); if (hm) { SB b; sb_init(&b); sb_add(&b, hm); sb_add(&b, "/.realscript/extensions"); load_ext_dir(b.s); } }
+#endif
+}
+static char *user_ext_dir(void) {
+#ifdef _WIN32
+    const char *ad = getenv("APPDATA");
+    SB b; sb_init(&b);
+    if (ad) sb_add(&b, ad); else sb_add(&b, ".");
+    sb_add(&b, "\\RealScript\\extensions");
+    return sb_take(&b);
+#else
+    const char *hm = getenv("HOME");
+    SB b; sb_init(&b);
+    if (hm) sb_add(&b, hm); else sb_add(&b, ".");
+    sb_add(&b, "/.realscript/extensions");
+    return sb_take(&b);
+#endif
+}
+static void make_dirs_for(const char *dir) {
+    char tmp[1200]; size_t i, n = slen(dir);
+    if (n >= sizeof(tmp)) return;
+    for (i = 0; i <= n; i++) tmp[i] = dir[i];
+    for (i = 1; i < n; i++) {
+        if (tmp[i] == '/' || tmp[i] == '\\') {
+            char saved = tmp[i]; tmp[i] = 0;
+            if (tmp[i - 1] != ':') { if (RS_MKDIR(tmp) != 0) { } }
+            tmp[i] = saved;
+        }
+    }
+    if (RS_MKDIR(tmp) != 0) { }
+}
+
+/* ============================ examples listing ============================ */
+static int list_rs_dir(const char *dir) {
+    int count = 0;
+#ifdef _WIN32
+    const char *pats[2] = { "*.rs", "*.rsp" };
+    int pi;
+    for (pi = 0; pi < 2; pi++) {
+        char *pat = path_join(dir, pats[pi]); WIN32_FIND_DATAA fd; HANDLE h = FindFirstFileA(pat, &fd);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        do {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) { printf("  %s\n", path_join(dir, fd.cFileName)); count++; }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+#else
+    DIR *d = opendir(dir); struct dirent *de;
+    char *names[128]; int n = 0, i;
+    if (!d) return 0;
+    while ((de = readdir(d)) != 0 && n < 128) if (s_endswith(de->d_name, ".rs") || s_endswith(de->d_name, ".rsp")) names[n++] = sdup(de->d_name);
+    closedir(d);
+    sort_names(names, n);
+    for (i = 0; i < n; i++) { printf("  %s\n", path_join(dir, names[i])); count++; }
+#endif
+    return count;
+}
+static void cmd_examples(const char *argv0) {
+    char exedir[1024]; int found = 0;
+    path_dir(argv0, exedir, sizeof(exedir));
+    printf("RealScript examples:\n");
+    if (seq(exedir, ".") != 0) {
+        found += list_rs_dir(path_join(exedir, "examples"));
+        found += list_rs_dir(path_join(path_join(exedir, ".."), "examples"));
+    }
+    found += list_rs_dir("examples");
+    if (!found) printf("  No examples folder was found. Look in the RealScript folder for an 'examples' folder.\n");
+    else printf("Run one with:  realscript <file.rs> run   (or <file.rsp> run for a Studio project)\n");
+}
+
+/* ============================ RealScript Studio projects (.rsp) ============================
+   A .rsp file is a small text file made by 'realscript studio'. It holds the
+   scene, the 3D models (vertices and triangles) and the RealScript game code. */
+static void rsp_add_scene(int kind, const char *name, double *n, int nn, const char *color) {
+    SceneObj o; int i;
+    o.kind = kind; o.name = name ? sdup(name) : 0; o.color = sdup(color ? color : "#888888");
+    for (i = 0; i < 7; i++) o.n[i] = i < nn ? n[i] : 0;
+    g_scene = (SceneObj *)realloc(g_scene, (size_t)(g_nscene + 1) * sizeof(SceneObj));
+    g_scene[g_nscene++] = o;
+}
+static int rsp_words(char *line, char **w, int max) {
+    int n = 0; char *p = line;
+    while (*p && n < max) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!*p) break;
+        w[n++] = p;
+        while (*p && *p != ' ' && *p != '\t') p++;
+        if (*p) *p++ = 0;
+    }
+    return n;
+}
+static char *rsp_rest(char *line, char **key) {
+    char *p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    *key = p;
+    while (*p && *p != ' ' && *p != '\t') p++;
+    if (*p) { *p++ = 0; while (*p == ' ' || *p == '\t') p++; }
+    return p;
+}
+static void rsp_copy(char *dst, size_t cap, const char *src) {
+    size_t i = 0;
+    while (src[i] && i + 1 < cap) { dst[i] = src[i]; i++; }
+    dst[i] = 0;
+}
+static double rsp_double(const char *s) { double v = 0; parse_number_text(s, &v); return v; }
+static char *rsp_to_code(const char *raw) {
+    char *buf = sdup(raw), *line = buf;
+    int section = 0, curm = -1, k;
+    SB rawcode, code;
+    char name[128] = "RealScriptGame", mode[16] = "3d", bg[32] = "#101830";
+    int w = 800, h = 600, fps = 60, frames = 480, loop = 1;
+    sb_init(&rawcode);
+    while (line && *line) {
+        char *nl = line, *next;
+        size_t ln;
+        while (*nl && *nl != '\n') nl++;
+        if (*nl) { *nl = 0; next = nl + 1; } else next = 0;
+        ln = slen(line);
+        while (ln > 0 && line[ln - 1] == '\r') line[--ln] = 0;
+        if (section == 3) {
+            const char *t = line;
+            while (*t == ' ' || *t == '\t') t++;
+            if (seq(t, "endcode") == 0) section = 0;
+            else { sb_add(&rawcode, line); sb_ch(&rawcode, '\n'); }
+            line = next;
+            continue;
+        }
+        {
+            const char *t = line;
+            char work[2048];
+            while (*t == ' ' || *t == '\t') t++;
+            rsp_copy(work, sizeof(work), t);
+            if (work[0]) {
+                char *wd[16];
+                int nw;
+                if (section == 0) {
+                    char *key;
+                    char *val = rsp_rest(work, &key);
+                    if (seq(key, "name") == 0 && val[0]) rsp_copy(name, sizeof(name), val);
+                    else if (seq(key, "mode") == 0 && val[0]) rsp_copy(mode, sizeof(mode), val);
+                    else if (seq(key, "background") == 0 && val[0]) rsp_copy(bg, sizeof(bg), val);
+                    else if (seq(key, "width") == 0) w = (int)rsp_double(val);
+                    else if (seq(key, "height") == 0) h = (int)rsp_double(val);
+                    else if (seq(key, "fps") == 0) fps = (int)rsp_double(val);
+                    else if (seq(key, "frames") == 0) frames = (int)rsp_double(val);
+                    else if (seq(key, "loop") == 0) loop = (int)rsp_double(val) != 0;
+                    else if (seq(key, "scene") == 0) section = 1;
+                    else if (seq(key, "models") == 0) section = 2;
+                    else if (seq(key, "code") == 0) section = 3;
+                } else if (section == 1) {
+                    nw = rsp_words(work, wd, 16);
+                    if (seq(wd[0], "endscene") == 0) section = 0;
+                    else if (seq(wd[0], "cube") == 0 && nw >= 9) {
+                        double v[7]; for (k = 0; k < 7; k++) v[k] = rsp_double(wd[k + 1]);
+                        rsp_add_scene(0, 0, v, 7, wd[8]);
+                    } else if (seq(wd[0], "sphere") == 0 && nw >= 6) {
+                        double v[4]; for (k = 0; k < 4; k++) v[k] = rsp_double(wd[k + 1]);
+                        rsp_add_scene(1, 0, v, 4, wd[5]);
+                    } else if (seq(wd[0], "model") == 0 && nw >= 8) {
+                        double v[5]; for (k = 0; k < 5; k++) v[k] = rsp_double(wd[k + 2]);
+                        rsp_add_scene(2, wd[1], v, 5, wd[7]);
+                    }
+                } else if (section == 2) {
+                    nw = rsp_words(work, wd, 16);
+                    if (seq(wd[0], "endmodels") == 0) section = 0;
+                    else if (seq(wd[0], "model") == 0 && nw >= 2) {
+                        ModelDef m;
+                        m.name = sdup(wd[1]); m.verts = 0; m.nverts = 0; m.faces = 0; m.nfaces = 0;
+                        g_models = (ModelDef *)realloc(g_models, (size_t)(g_nmodels + 1) * sizeof(ModelDef));
+                        g_models[g_nmodels] = m; curm = g_nmodels++;
+                        section = 4;
+                    }
+                } else if (section == 4) {
+                    nw = rsp_words(work, wd, 16);
+                    if (seq(wd[0], "endmodel") == 0) { curm = -1; section = 2; }
+                    else if (seq(wd[0], "v") == 0 && nw >= 4 && curm >= 0) {
+                        ModelDef *m = &g_models[curm];
+                        double vx = rsp_double(wd[1]), vy = rsp_double(wd[2]), vz = rsp_double(wd[3]);
+                        m->verts = (double *)realloc(m->verts, (size_t)(m->nverts + 3) * sizeof(double));
+                        m->verts[m->nverts++] = vx; m->verts[m->nverts++] = vy; m->verts[m->nverts++] = vz;
+                    } else if (seq(wd[0], "f") == 0 && nw >= 4 && curm >= 0) {
+                        ModelDef *m = &g_models[curm];
+                        int ids[16], ni = 0, q;
+                        for (q = 1; q < nw && ni < 16; q++) {
+                            int ix = (int)rsp_double(wd[q]) - 1;
+                            if (ix >= 0 && ix * 3 < m->nverts) ids[ni++] = ix;
+                        }
+                        for (q = 2; q < ni; q++) {
+                            m->faces = (int *)realloc(m->faces, (size_t)(m->nfaces + 3) * sizeof(int));
+                            m->faces[m->nfaces++] = ids[0]; m->faces[m->nfaces++] = ids[q - 1]; m->faces[m->nfaces++] = ids[q];
+                        }
+                    }
+                }
+            }
+        }
+        line = next;
+    }
+    free(buf);
+    sb_init(&code);
+    sb_add(&code, "game = enabled\n");
+    sb_add(&code, "title = \"");
+    { size_t i; for (i = 0; name[i]; i++) { if (name[i] == '"' || name[i] == '\\') sb_ch(&code, ' '); else sb_ch(&code, name[i]); } }
+    sb_add(&code, "\"\n");
+    sb_add(&code, "mode = \""); sb_add(&code, mode); sb_add(&code, "\"\n");
+    sb_add(&code, "width = "); sb_num(&code, (double)w); sb_ch(&code, '\n');
+    sb_add(&code, "height = "); sb_num(&code, (double)h); sb_ch(&code, '\n');
+    sb_add(&code, "fps = "); sb_num(&code, (double)fps); sb_ch(&code, '\n');
+    sb_add(&code, "frames = "); sb_num(&code, (double)frames); sb_ch(&code, '\n');
+    sb_add(&code, "loop = "); sb_add(&code, loop ? "enabled\n" : "disabled\n");
+    sb_add(&code, "background = \""); sb_add(&code, bg); sb_add(&code, "\"\n");
+    sb_addn(&code, rawcode.s, rawcode.n);
+    free(rawcode.s);
+    return sb_take(&code);
+}
+static char *source_for_file(const char *path) {
+    char *raw = read_file_text(path);
+    if (!raw) return 0;
+    if (s_endswith(path, ".rsp") || s_endswith(path, ".RSP")) {
+        char *code = rsp_to_code(raw);
+        free(raw);
+        return code;
+    }
+    return raw;
+}
+
+static char *find_engine_file(const char *argv0, const char *rel) {
+    char dir[1024];
+    char *cand;
+    path_dir(argv0, dir, sizeof(dir));
+    if (seq(dir, ".") != 0) {
+        cand = path_join(path_join(dir, "engine"), rel);
+        if (file_exists(cand)) return cand;
+        cand = path_join(path_join(path_join(dir, ".."), "engine"), rel);
+        if (file_exists(cand)) return cand;
+    }
+    cand = path_join("engine", rel);
+    if (file_exists(cand)) return cand;
+#ifdef _WIN32
+    { const char *lad = getenv("LOCALAPPDATA"); if (lad) { SB b; sb_init(&b); sb_add(&b, lad); sb_add(&b, "\\RealScript\\engine\\"); sb_add(&b, rel); if (file_exists(b.s)) return b.s; } }
+#else
+    { const char *hm = getenv("HOME"); if (hm) { SB b; sb_init(&b); sb_add(&b, hm); sb_add(&b, "/.realscript/engine/"); sb_add(&b, rel); if (file_exists(b.s)) return b.s; } }
+#endif
+    return 0;
+}
+static int cmd_studio(const char *rsp_path, const char *argv0) {
+    char *page = find_engine_file(argv0, "studio.html");
+    char *html;
+    if (!page) { printf("I can not find engine/studio.html. Keep the 'engine' folder next to realscript, or install RealScript again.\n"); return 1; }
+    if (!rsp_path) { open_in_browser(page); return 0; }
+    {
+        char *rsp = read_file_text(rsp_path);
+        char *body = 0, *target;
+        char dir[1024];
+        SB out, js;
+        size_t i;
+        if (!rsp) { printf("I can not find the project: %s\n", rsp_path); return 1; }
+        html = read_file_text(page);
+        if (!html) { printf("I can not read: %s\n", page); return 1; }
+        for (i = 0; html[i]; i++) if (s_startswith(html + i, "<body>")) { body = html + i; break; }
+        sb_init(&js); js_esc(&js, rsp);
+        sb_init(&out);
+        if (body) {
+            sb_addn(&out, html, (size_t)(body - html));
+            sb_add(&out, "<body><script>window.__RSP=\"");
+            sb_addn(&out, js.s, js.n);
+            sb_add(&out, "\";</script>");
+            sb_add(&out, body + 6);
+        } else {
+            sb_add(&out, html);
+            sb_add(&out, "<script>window.__RSP=\"");
+            sb_addn(&out, js.s, js.n);
+            sb_add(&out, "\";</script>");
+        }
+#ifdef _WIN32
+        { const char *t = getenv("TEMP"); if (!t || !t[0]) t = getenv("USERPROFILE"); if (!t || !t[0]) t = ".";
+          snprintf(dir, sizeof(dir), "%s\\RealScriptStudio", t); make_dirs_for(dir); target = path_join(dir, "studio.html"); }
+#else
+        { const char *t = getenv("HOME"); if (!t || !t[0]) t = "/tmp";
+          snprintf(dir, sizeof(dir), "%s/.cache/realscript/studio", t); make_dirs_for(dir); target = path_join(dir, "studio.html"); }
+#endif
+        if (!write_file_text(target, out.s)) { printf("I could not save the editor page.\n"); return 1; }
+        open_in_browser(target);
+        return 0;
+    }
+}
+
+/* ============================ terminal commands ============================ */
+static int cmd_run_file(const char *path, const char *argv0) {
+    char *text;
+    Node *prog;
+    int ok = 1;
+    if (!file_exists(path)) { printf("I can not find the file: %s\n", path); return 1; }
+    reset_run();
+    load_all_extensions(argv0);
+    reset_run();
+    text = source_for_file(path);
+    if (!text) { printf("I can not find the file: %s\n", path); return 1; }
+    prog = compile_text(text);
+    if (had_error) return 1;
+    run_program(prog);
+    if (had_error) ok = 0;
+    else if (g_gui || (g_game && (g_nmovie > 0 || g_live))) write_outputs(path);
+    return ok ? 0 : 1;
+}
+static int cmd_check(const char *path) {
+    char *text;
+    Node *prog;
+    if (!file_exists(path)) { printf("I can not find the file: %s\n", path); return 1; }
+    reset_run();
+    text = source_for_file(path);
+    if (!text) { printf("I can not find the file: %s\n", path); return 1; }
+    prog = compile_text(text);
+    if (had_error) return 1;
+    (void)prog;
+    printf("OK: %s has no mistakes in its spelling or layout.\n", path);
+    return 0;
+}
+static int cmd_new(const char *name) {
+    char *file;
+    size_t n = slen(name);
+    if (n > 3 && s_endswith(name, ".rs")) file = sdup(name);
+    else file = scat(name, ".rs");
+    if (file_exists(file)) { printf("The file %s already exists. I did not change it.\n", file); return 1; }
+    if (!write_file_text(file, "# My RealScript program\n\nsay \"Hello from RealScript!\"\n\ngui = enabled\ntitle = \"My Page\"\ntext(1) Hello from my first RealScript page!\n")) { printf("I could not make the file: %s\n", file); return 1; }
+    printf("Made %s\nRun it with:  realscript %s run\n", file, file);
+    return 0;
+}
+static void cmd_repl(const char *argv0) {
+    char line[8192];
+    reset_run();
+    load_all_extensions(argv0);
+    reset_run();
+    printf("RealScript 1.3.0 chat. Type code, press Enter. Type exit to leave.\n");
+    for (;;) {
+        Node *prog;
+        size_t n;
+        printf("rs> ");
+        fflush(stdout);
+        if (!fgets(line, sizeof(line), stdin)) break;
+        n = slen(line);
+        while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        if (seq(line, "exit") == 0 || seq(line, "quit") == 0 || seq(line, "bye") == 0) break;
+        if (line[0] == 0) continue;
+        had_error = 0;
+        prog = compile_text(line);
+        if (!had_error && prog) run_program(prog);
+        had_error = 0;
+    }
+    printf("Bye!\n");
+}
+static void cmd_ext_list(const char *argv0) {
+    Cmd *c;
+    int n = 0;
+    reset_run();
+    load_all_extensions(argv0);
+    printf("Your own commands (from extensions and loaded .rsx files):\n");
+    for (c = cmds; c; c = c->next) {
+        int i;
+        printf("  %s(", c->name);
+        for (i = 0; i < c->nparams; i++) printf("%s%s", c->params[i], i + 1 < c->nparams ? ", " : "");
+        printf(")\n");
+        n++;
+    }
+    if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, clear\n  camera, box, sphere, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked (live game input)\n");
+    printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, loop, mode\n");
+}
+static int cmd_ext_new(const char *name) {
+    char *base = sdup(name);
+    size_t n = slen(base);
+    SB b;
+    char *file;
+    if (n > 4 && s_endswith(base, ".rsx")) base[n - 4] = 0;
+    if (RS_MKDIR("extensions") != 0) { }
+    file = path_join("extensions", scat(base, ".rsx"));
+    if (file_exists(file)) { printf("The file %s already exists. I did not change it.\n", file); return 1; }
+    sb_init(&b);
+    sb_add(&b, "# RealScript extension: "); sb_add(&b, base); sb_add(&b, "\n# Every 'command' you write here can be used in any .rs file.\n\nextension \""); sb_add(&b, base); sb_add(&b, "\"\n\ncommand hello(who)\n  say \"Hello \" + who + \"!\"\n  return who\nend\n");
+    if (!write_file_text(file, sb_take(&b))) { printf("I could not make the file: %s\n", file); return 1; }
+    printf("Made extension %s\nUse hello(\"Sam\") in a script placed in this folder or a folder below it.\n", file);
+    return 0;
+}
+static int cmd_ext_install(const char *path) {
+    char *text = read_file_text(path);
+    char *dir, *name, *p, *slash = 0, *target;
+    if (!text) { printf("I can not find the extension file: %s\n", path); return 1; }
+    dir = user_ext_dir();
+    make_dirs_for(dir);
+    name = sdup(path);
+    for (p = name; *p; p++) if (*p == '/' || *p == '\\') slash = p;
+    if (slash) name = slash + 1;
+    target = path_join(dir, name);
+    if (!write_file_text(target, text)) { printf("I could not save the extension to: %s\n", target); return 1; }
+    printf("Installed extension: %s\nIt now works in every folder. Check it with: realscript ext list\n", target);
+    return 0;
+}
+
+#include "compiler.c"
+
+static void print_help(void) {
+    fputs(
+"RealScript 1.3.0 - the easy language that makes pages and games.\n"
+"\n"
+"TERMINAL COMMANDS\n"
+"  realscript filename.rs run     Run a .rs script\n"
+"  realscript file.rsp run        Run a RealScript Studio project (2D or 3D game)\n"
+"  realscript run filename.rs     Run a .rs script or .rsp project (same thing)\n"
+"  realscript studio [file.rsp]   Open the game editor: import 3D models, make projects\n"
+"  realscript compile file        Make an app from a .rs file or .rsp project:\n"
+"                                 Windows .exe + Setup, Linux tar.gz, Android .apk\n"
+"  realscript check filename.rs   Only look for mistakes\n"
+"  realscript repl                Chat mode: type code, see it work at once\n"
+"  realscript new mygame          Make a new starter file mygame.rs\n"
+"  realscript help                Show this help\n"
+"  realscript version             Show the version\n"
+"  realscript examples            List the example scripts\n"
+"  realscript ext list            List all commands, built-in and your own\n"
+"  realscript ext new boom        Make a new extension: extensions/boom.rsx\n"
+"  realscript ext install f.rsx   Install an extension for every folder\n"
+"\n"
+"SCRIPT COMMANDS (write these in a .rs file)\n"
+"  say \"Hello\"                    Print a line in the terminal\n"
+"  name = ask(\"Your name?\")       Ask a question and save the answer\n"
+"  gui = enabled                  Make a page and open it in your browser\n"
+"  text(1) Hello                  Add a text line. The number 1-100000 sets the order\n"
+"  fetchimage(2) https://...      Add an image. The number 1-100000 sets the order\n"
+"  fetchfile(\"http://...\", \"file\")  Download a file from the internet and save it\n"
+"  fetchaudio(\"http://...\", \"file\") Download a sound file and check that it is audio\n"
+"  fetchvideo(\"http://...\", \"file\") Download a video file and check that it is video\n"
+"  title = \"My Page\"              Page title\n"
+"  width = 800   height = 600     Page or game size\n"
+"  theme = dark   (or light)      Page colors\n"
+"  background = \"#101830\"         Game background color\n"
+"  color = \"#e8edf4\"              Default text color\n"
+"  game = enabled                 Make a game canvas\n"
+"  mode = \"3d\"                    Draw a 3D game (or mode = \"2d\" for flat 2D)\n"
+"  when game starts ... end       Run once before the game frames\n"
+"  every frame ... end            Draw one frame with the drawing commands\n"
+"  frames = 300   fps = 60        How many frames to record, and how fast to play\n"
+"  loop = enabled                 Play the frames again and again\n"
+"  if ... else ... end            Pick a path. Also: if ... then ... (one line)\n"
+"  repeat 10 times ... end        Loop. Also: repeat while ... end, repeat forever ... end\n"
+"  for i from 1 to 10 ... end     Count. Add: step 2. Also: for x in mylist ... end\n"
+"  command name(a, b) ... end     Make your own command. 'return x' gives a value back\n"
+"  stop / skip / finish           Leave a loop / go to the next round / finish the game\n"
+"  x = 5   name = \"Sam\"   list = [1, 2, 3]   flag = true\n"
+"  Math: + - * / % ^    Compare: == != < > <= >=    Logic: and or not\n"
+"  Draw 2D: rect(x,y,w,h,color)  circle(x,y,r,color)  line(x1,y1,x2,y2,color)\n"
+"        pic(image number,x,y,w,h)  label(x,y,\"text\",size,color)  clear(color)\n"
+"  Draw 3D: camera(x,y,z,look x,look y,look z)  box(x,y,z,w,h,d,color)\n"
+"        sphere(x,y,z,r,color)  model(\"name\",x,y,z,size,turn,color)\n"
+"  Input (in a game): key(\"left\") is true while a key is held. Names: left right up\n"
+"        down space enter or a letter like \"w\". keypressed(\"space\") is true only on the\n"
+"        frame the key goes down. mousex() mousey() give the mouse point on the game.\n"
+"        mousedown() is true while the mouse button is held. clicked() is true on the\n"
+"        frame of a click. Games that use input run live while the page is open.\n"
+"  Built-in commands: random(a,b) length(x) upper(s) lower(s) join(list,sep)\n"
+"        split(s,sep) put(list,x) contains(x,y) number(s) str(x) abs(x) round(x)\n"
+"        floor(x) ceil(x) sqrt(x) sin(x) cos(x) min(a,b) max(a,b) now() ask(prompt)\n"
+"  Colors: red green blue white black yellow orange purple pink gray cyan brown\n"
+"        lime navy gold skyblue teal violet silver maroon olive aqua magenta\n"
+"        or any hex color like \"#ff8800\"\n"
+"\n"
+"EXTENSIONS\n"
+"  An extension is a file with the ending .rsx. Put it in an 'extensions' folder\n"
+"  next to your script, or install it with: realscript ext install myext.rsx\n"
+"  Every 'command' in the .rsx file becomes a new command for every script.\n"
+"\n"
+"Full guide: RealScript-Guide.md\n", stdout);
+}
+
+int main(int argc, char **argv) {
+#ifndef _WIN32
+    srand((unsigned)time(0));
+#endif
+    if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
+    if (argc < 2) {
+        printf("RealScript 1.3.0\nType: realscript help\n");
+        return 0;
+    }
+    if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.3.0\n"); return 0; }
+    if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
+    if (seq(argv[1], "run") == 0) {
+        if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }
+        return cmd_run_file(argv[2], argv[0]);
+    }
+    if (seq(argv[1], "check") == 0) {
+        if (argc < 3) { printf("Which file? Type: realscript check filename.rs\n"); return 1; }
+        return cmd_check(argv[2]);
+    }
+    if (seq(argv[1], "compile") == 0 || seq(argv[1], "build") == 0) {
+        if (argc < 3) { printf("Which file? Type: realscript compile filename.rs\n"); return 1; }
+        return cmd_compile(argv[2], argv[0]);
+    }
+    if (seq(argv[1], "new") == 0) {
+        if (argc < 3) { printf("What name? Type: realscript new mygame\n"); return 1; }
+        return cmd_new(argv[2]);
+    }
+    if (seq(argv[1], "repl") == 0) { cmd_repl(argv[0]); return 0; }
+    if (seq(argv[1], "examples") == 0) { cmd_examples(argv[0]); return 0; }
+    if (seq(argv[1], "ext") == 0 || seq(argv[1], "extensions") == 0) {
+        if (argc >= 3 && seq(argv[2], "list") == 0) { cmd_ext_list(argv[0]); return 0; }
+        if (argc >= 3 && seq(argv[2], "new") == 0) { if (argc < 4) { printf("What name? Type: realscript ext new boom\n"); return 1; } return cmd_ext_new(argv[3]); }
+        if (argc >= 3 && seq(argv[2], "install") == 0) { if (argc < 4) { printf("Which file? Type: realscript ext install myext.rsx\n"); return 1; } return cmd_ext_install(argv[3]); }
+        printf("Extensions: realscript ext list | ext new <name> | ext install <file.rsx>\n");
+        return 1;
+    }
+    if (argc >= 3 && seq(argv[2], "run") == 0) return cmd_run_file(argv[1], argv[0]);
+    if (s_endswith(argv[1], ".rs") || s_endswith(argv[1], ".rsp")) { printf("To run this file, type: realscript %s run\n", argv[1]); return 1; }
+    printf("I do not know '%s'. Type: realscript help\n", argv[1]);
+    return 1;
+}
+#else /* RS_WASM */
+int rs_run(const char *code) {
+    Node *p;
+    reset_run();
+    p = compile_text(code);
+    if (!had_error && p) run_program(p);
+    return had_error ? 1 : 0;
+}
+void *rs_alloc(int n) { return malloc((size_t)n); }
+#endif

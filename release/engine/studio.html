@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RealScript Studio</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:#0e1116;color:#e8edf4;font-family:system-ui,'Segoe UI',Arial,sans-serif;font-size:14px;overflow:hidden}
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:#161b23;border-bottom:1px solid #252c38;flex-wrap:wrap}
+.logo{font-weight:700;font-size:17px;margin-right:6px;color:#fff}
+.logo b{color:#56b6f7}
+button,select,input,textarea{font:inherit;color:#e8edf4;background:#222a35;border:1px solid #323c4b;border-radius:7px;padding:5px 9px}
+button{cursor:pointer}
+button:hover{background:#2c3746}
+button.primary{background:#2563eb;border-color:#3b82f6;color:#fff}
+button.primary:hover{background:#1d4fd7}
+button.mode.on{background:#2563eb;border-color:#3b82f6;color:#fff}
+#pname{width:150px;font-weight:600}
+#status{margin-left:auto;color:#8fd3ff;font-size:12.5px}
+main{flex:1;display:flex;min-height:0}
+aside{width:235px;background:#12161d;border-right:1px solid #252c38;padding:10px;overflow:auto}
+aside#right{width:390px;border-right:none;border-left:1px solid #252c38;display:flex;flex-direction:column;gap:6px}
+h3{margin:12px 0 6px;font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:#8b96a8}
+h3:first-child{margin-top:2px}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:5px 0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.grid2 label,.grid3 label{display:flex;flex-direction:column;gap:2px;font-size:11px;color:#8b96a8}
+.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
+.grid2 input,.grid3 input,.grid2 select{width:100%;min-width:0}
+input[type=checkbox]{width:auto}
+#center{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;position:relative;background:#0b0e13}
+#view{width:100%;height:100%;max-width:1100px;object-fit:contain;cursor:grab}
+#view:active{cursor:grabbing}
+#two2d{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:40px;color:#aeb9ca;font-size:16px;line-height:1.6}
+.hint{font-size:12px;color:#7f8a9c;line-height:1.45;margin:4px 0 0}
+#objlist{list-style:none;padding:0;margin:6px 0;display:flex;flex-direction:column;gap:4px}
+#objlist li{display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:7px;background:#1a2029;border:1px solid transparent;cursor:pointer;font-size:12.5px}
+#objlist li.on{border-color:#3b82f6;background:#1b2a44}
+#objlist li span.k{width:16px;text-align:center}
+#objlist li b{flex:1;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#objlist li i{font-style:normal;color:#7f8a9c;font-size:11px}
+#objlist li em{font-style:normal;color:#e5484d;padding:0 3px;cursor:pointer}
+.imp{display:block;margin:6px 0;padding:8px;border:1px dashed #3b4759;border-radius:8px;text-align:center;color:#9fc7ef;cursor:pointer;font-size:12.5px}
+.imp:hover{background:#17202c}
+#code{flex:1;min-height:220px;resize:none;font-family:ui-monospace,'Cascadia Code',Consolas,monospace;font-size:13px;line-height:1.45;white-space:pre;tab-size:2;background:#0b0e13}
+#props .row{margin:4px 0}
+.chip{display:inline-block;width:14px;height:14px;border-radius:3px;border:1px solid #3b4759;vertical-align:middle;margin-right:4px}
+#runhint{font-size:12px;color:#8fd3ff}
+code{background:#1a2029;padding:1px 5px;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:12px}
+</style></head>
+<body>
+<header>
+  <span class="logo">RealScript <b>Studio</b></span>
+  <input id="pname" value="mygame" title="Project name (also the file name)">
+  <button id="bnew">New</button>
+  <button id="bopen">Open .rsp</button>
+  <button id="bsave" class="primary">Save .rsp</button>
+  <span id="status">Ready</span>
+</header>
+<main>
+  <aside id="left">
+    <h3>Game type</h3>
+    <div class="row">
+      <button class="mode on" data-mode="3d">3D game</button>
+      <button class="mode" data-mode="2d">2D game</button>
+    </div>
+    <p class="hint">3D: place objects and 3D models here. 2D: make the game with code.</p>
+    <h3>Settings</h3>
+    <div class="grid2">
+      <label>Width<input id="s_width" type="number" min="100" max="2000"></label>
+      <label>Height<input id="s_height" type="number" min="100" max="2000"></label>
+      <label>Frames (1-3600)<input id="s_frames" type="number" min="1" max="3600"></label>
+      <label>FPS (1-120)<input id="s_fps" type="number" min="1" max="120"></label>
+      <label>Background<input id="s_bg" type="text" maxlength="24"></label>
+      <label>Loop<input id="s_loop" type="checkbox"></label>
+    </div>
+    <div id="scenebox">
+      <h3>Scene</h3>
+      <div class="row">
+        <button id="addcube">+ Cube</button>
+        <button id="addsphere">+ Sphere</button>
+      </div>
+      <ul id="objlist"></ul>
+      <div class="row">
+        <select id="modelsel" style="flex:1"></select>
+        <button id="addmodel" title="Place the selected model in the scene">+ Model</button>
+      </div>
+      <label class="imp" id="implabel">Import 3D model (.obj)<input type="file" id="impobj" accept=".obj" hidden></label>
+      <p class="hint">Import a Wavefront .obj file. The editor fits it on the ground at size 2. Change Size, Turn and Color on the right.</p>
+    </div>
+  </aside>
+  <section id="center">
+    <canvas id="view" width="900" height="620"></canvas>
+    <div id="two2d"><div>2D games are made with code.<br>Write your game in the code box on the right.<br>Save the .rsp file, then run it with<br><code>realscript mygame.rsp run</code></div></div>
+    <p class="hint" id="viewhint" style="position:absolute;left:12px;bottom:8px;margin:0">Drag to turn the camera. Scroll to zoom. Click an object on the left to change it.</p>
+  </section>
+  <aside id="right">
+    <h3>Selected object</h3>
+    <div id="props"></div>
+    <h3>Game code (.rs)</h3>
+    <textarea id="code" spellcheck="false"></textarea>
+    <p class="hint">The code controls the game. In a 3D game the scene is drawn first, then your <code>every frame</code> code draws moving things. Use <code>camera</code>, <code>box</code>, <code>sphere</code>, <code>model</code>. In a 2D game use <code>rect</code>, <code>circle</code>, <code>line</code>, <code>pic</code>, <code>label</code>. For a playable game use input: <code>key("left")</code>, <code>keypressed("space")</code>, <code>mousex()</code>, <code>mousey()</code>, <code>mousedown()</code>, <code>clicked()</code>.</p>
+    <p id="runhint">Save, then run: <code>realscript mygame.rsp run</code></p>
+  </aside>
+</main>
+<input type="file" id="filein" accept=".rsp" hidden>
+<script>
+'use strict';
+var STARTER3D = '# This code runs when the game plays.\n# The Studio scene is drawn first. Use box, sphere, model and camera to add moving things.\ngame = enabled\n\nt = 0\nevery frame\n  t = t + 1\n  a = t / 40\n  camera(0, 5, 13, 0, 1, 0)\n  sphere(cos(a) * 5, 1.5, sin(a) * 5, 0.8, gold)\n  box(0, 0.5, sin(a) * 4, 1, 1, 1, purple)\nend\n';
+var STARTER2D = '# 2D games are made with code.\ngame = enabled\nmode = "2d"\nwidth = 800\nheight = 600\nbackground = "#101830"\nframes = 300\nfps = 60\nloop = enabled\n\nx = 400\ndx = 5\n\nevery frame\n  x = x + dx\n  if x > 750\n    dx = 0 - dx\n  end\n  if x < 50\n    dx = 0 - dx\n  end\n  rect(0, 520, 800, 80, navy)\n  circle(x, 470, 40, gold)\n  label(20, 40, "My 2D game", 28, white)\nend\n';
+
+var P = null, sel = -1, yaw = 0.65, pitch = 0.42, dist = 17, dirty = false;
+
+function newProject(mode) {
+  var p = { name: 'mygame', mode: mode || '3d', width: 800, height: 600, fps: 60, frames: 480, loop: 1,
+    background: '#101830', scene: [], models: {}, code: mode === '2d' ? STARTER2D : STARTER3D };
+  if (p.mode !== '2d') {
+    p.scene = [
+      { kind: 'cube', x: 0, y: -0.25, z: 0, sx: 12, sy: 0.5, sz: 12, rot: 0, color: '#2f6d4f' },
+      { kind: 'cube', x: -1.5, y: 1, z: 0, sx: 2, sy: 2, sz: 2, rot: 20, color: '#f76b15' },
+      { kind: 'sphere', x: 2.5, y: 1, z: 1, r: 1, color: '#56b6f7' }
+    ];
+  }
+  return p;
+}
+
+/* ---------- .rsp file read and write ---------- */
+function fmt(n) { n = +n; if (!isFinite(n)) n = 0; return String(Math.round(n * 1000) / 1000); }
+function serialize() {
+  var s = 'RealScriptProject 1\n';
+  s += 'name ' + (P.name || 'mygame') + '\n';
+  s += 'mode ' + P.mode + '\n';
+  s += 'width ' + fmt(P.width) + '\nheight ' + fmt(P.height) + '\nfps ' + fmt(P.fps) + '\nframes ' + fmt(P.frames) + '\n';
+  s += 'loop ' + (P.loop ? 1 : 0) + '\n';
+  s += 'background ' + (P.background || '#101830') + '\n';
+  s += 'scene\n';
+  P.scene.forEach(function (o) {
+    if (o.kind === 'cube') s += 'cube ' + fmt(o.x) + ' ' + fmt(o.y) + ' ' + fmt(o.z) + ' ' + fmt(o.sx) + ' ' + fmt(o.sy) + ' ' + fmt(o.sz) + ' ' + fmt(o.rot) + ' ' + o.color + '\n';
+    else if (o.kind === 'sphere') s += 'sphere ' + fmt(o.x) + ' ' + fmt(o.y) + ' ' + fmt(o.z) + ' ' + fmt(o.r) + ' ' + o.color + '\n';
+    else s += 'model ' + o.name + ' ' + fmt(o.x) + ' ' + fmt(o.y) + ' ' + fmt(o.z) + ' ' + fmt(o.size) + ' ' + fmt(o.rot) + ' ' + o.color + '\n';
+  });
+  s += 'endscene\nmodels\n';
+  Object.keys(P.models).forEach(function (name) {
+    var m = P.models[name];
+    s += 'model ' + name + '\n';
+    for (var i = 0; i < m.v.length; i += 3) s += 'v ' + fmt(m.v[i]) + ' ' + fmt(m.v[i + 1]) + ' ' + fmt(m.v[i + 2]) + '\n';
+    for (var j = 0; j < m.f.length; j += 3) s += 'f ' + (m.f[j] + 1) + ' ' + (m.f[j + 1] + 1) + ' ' + (m.f[j + 2] + 1) + '\n';
+    s += 'endmodel\n';
+  });
+  s += 'endmodels\ncode\n' + P.code.replace(/\r/g, '') + (/\n$/.test(P.code) ? '' : '\n') + 'endcode\n';
+  return s;
+}
+function parseRSP(text) {
+  var p = newProject('3d');
+  p.scene = []; p.models = {}; p.code = '';
+  var lines = text.replace(/\r/g, '').split('\n');
+  var sec = 0, cur = null;
+  for (var i = 0; i < lines.length; i++) {
+    var raw = lines[i], t = raw.trim();
+    if (sec === 3) {
+      if (t === 'endcode') sec = 0; else p.code += raw + '\n';
+      continue;
+    }
+    if (!t) continue;
+    var w = t.split(/\s+/);
+    if (sec === 0) {
+      var k = w[0], rest = t.slice(k.length).trim();
+      if (k === 'RealScriptProject') continue;
+      if (k === 'name') p.name = rest || 'mygame';
+      else if (k === 'mode') p.mode = (rest === '2d') ? '2d' : '3d';
+      else if (k === 'width') p.width = +rest || 800;
+      else if (k === 'height') p.height = +rest || 600;
+      else if (k === 'fps') p.fps = +rest || 60;
+      else if (k === 'frames') p.frames = +rest || 480;
+      else if (k === 'loop') p.loop = (rest === '1' || rest === 'enabled') ? 1 : 0;
+      else if (k === 'background') p.background = rest || '#101830';
+      else if (k === 'scene') sec = 1;
+      else if (k === 'models') sec = 2;
+      else if (k === 'code') sec = 3;
+    } else if (sec === 1) {
+      if (w[0] === 'endscene') sec = 0;
+      else if (w[0] === 'cube' && w.length >= 9) p.scene.push({ kind: 'cube', x: +w[1], y: +w[2], z: +w[3], sx: +w[4], sy: +w[5], sz: +w[6], rot: +w[7], color: w[8] });
+      else if (w[0] === 'sphere' && w.length >= 6) p.scene.push({ kind: 'sphere', x: +w[1], y: +w[2], z: +w[3], r: +w[4], color: w[5] });
+      else if (w[0] === 'model' && w.length >= 8) p.scene.push({ kind: 'model', name: w[1], x: +w[2], y: +w[3], z: +w[4], size: +w[5], rot: +w[6], color: w[7] });
+    } else if (sec === 2) {
+      if (w[0] === 'endmodels') sec = 0;
+      else if (w[0] === 'model' && w.length >= 2) { cur = { v: [], f: [] }; p.models[w[1]] = cur; sec = 4; }
+    } else if (sec === 4) {
+      if (w[0] === 'endmodel') { cur = null; sec = 2; }
+      else if (w[0] === 'v' && w.length >= 4 && cur) cur.v.push(+w[1], +w[2], +w[3]);
+      else if (w[0] === 'f' && w.length >= 4 && cur) cur.f.push(+w[1] - 1, +w[2] - 1, +w[3] - 1);
+    }
+  }
+  if (!p.code.trim()) p.code = (p.mode === '2d') ? STARTER2D : STARTER3D;
+  return p;
+}
+
+/* ---------- small 3D drawing code (same idea as the game page) ---------- */
+function hexRGB(h) {
+  h = h || '#888888';
+  if (h.charAt(0) !== '#') {
+    var names = { red:'#e5484d', green:'#30a46c', blue:'#3b82f6', white:'#ffffff', black:'#000000', yellow:'#f5d90a', orange:'#f76b15', purple:'#8e4ec6', pink:'#e93d82', gray:'#8b8d98', grey:'#8b8d98', cyan:'#00b8d9', brown:'#8b5e34', lime:'#84cc16', navy:'#1e3a8a', gold:'#ffc83d', skyblue:'#56b6f7', teal:'#0d9488', violet:'#a855f7', silver:'#c0c4cc' };
+    h = names[h.toLowerCase()] || '#888888';
+  }
+  if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+  var v = parseInt(h.slice(1), 16);
+  if (isNaN(v)) v = 0x888888;
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function shade(c, f) { return 'rgb(' + Math.min(255, c[0] * f | 0) + ',' + Math.min(255, c[1] * f | 0) + ',' + Math.min(255, c[2] * f | 0) + ')'; }
+function nrm(v) { var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); if (l < 1e-9) return null; return [v[0] / l, v[1] / l, v[2] / l]; }
+var LIGHT = nrm([-0.4, 0.85, 0.35]);
+var CUBE = (function () {
+  var v = [-1,-1,-1, 1,-1,-1, 1,1,-1, -1,1,-1, -1,-1,1, 1,-1,1, 1,1,1, -1,1,1];
+  var q = [4,5,6,7, 1,0,3,2, 5,1,2,6, 0,4,7,3, 3,7,6,2, 0,1,5,4];
+  var t = [];
+  for (var i = 0; i < 24; i += 4) t.push(q[i], q[i+1], q[i+2], q[i], q[i+2], q[i+3]);
+  return { v: v, t: t };
+})();
+var SPHERE = (function () {
+  var v = [], t = [], lat = 6, lon = 8, i, j;
+  for (i = 0; i <= lat; i++) {
+    var th = Math.PI * i / lat, y = Math.cos(th), r = Math.sin(th);
+    for (j = 0; j < lon; j++) { var ph = 2 * Math.PI * j / lon; v.push(r * Math.cos(ph), y, r * Math.sin(ph)); }
+  }
+  for (i = 0; i < lat; i++) for (j = 0; j < lon; j++) {
+    var a = i * lon + j, b = i * lon + (j + 1) % lon, c = (i + 1) * lon + (j + 1) % lon, d = (i + 1) * lon + j;
+    t.push(a, b, c, a, c, d);
+  }
+  return { v: v, t: t };
+})();
+function addMesh(polys, geo, x, y, z, sx, sy, sz, rot, col) {
+  var ca = Math.cos(rot * Math.PI / 180), sa = Math.sin(rot * Math.PI / 180), gv = geo.v, gt = geo.t, w = [], i;
+  for (i = 0; i < gv.length; i += 3) {
+    var px = gv[i] * sx, py = gv[i + 1] * sy, pz = gv[i + 2] * sz;
+    w.push(px * ca + pz * sa + x, py + y, -px * sa + pz * ca + z);
+  }
+  var c = hexRGB(col);
+  for (i = 0; i < gt.length; i += 3) {
+    var ia = gt[i] * 3, ib = gt[i + 1] * 3, id = gt[i + 2] * 3;
+    var ax = w[ia], ay = w[ia + 1], az = w[ia + 2], bx = w[ib], by = w[ib + 1], bz = w[ib + 2], dx = w[id], dy = w[id + 1], dz = w[id + 2];
+    var ux = bx - ax, uy = by - ay, uz = bz - az, vx = dx - ax, vy = dy - ay, vz = dz - az;
+    var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    var nl = Math.sqrt(nx * nx + ny * ny + nz * nz);
+    if (nl < 1e-9) continue;
+    var lam = Math.abs((nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]) / nl);
+    polys.push({ p: [ax, ay, az, bx, by, bz, dx, dy, dz], f: shade(c, 0.42 + 0.58 * lam) });
+  }
+}
+function buildScenePolys() {
+  var polys = [];
+  if (!P || P.mode !== '3d') return polys;
+  P.scene.forEach(function (o) {
+    if (o.kind === 'cube') addMesh(polys, CUBE, o.x, o.y, o.z, o.sx / 2, o.sy / 2, o.sz / 2, o.rot, o.color);
+    else if (o.kind === 'sphere') addMesh(polys, SPHERE, o.x, o.y, o.z, o.r, o.r, o.r, 0, o.color);
+    else if (o.kind === 'model' && P.models[o.name]) {
+      var m = P.models[o.name];
+      addMesh(polys, { v: m.v, t: m.f }, o.x, o.y, o.z, o.size, o.size, o.size, o.rot, o.color);
+    }
+  });
+  return polys;
+}
+
+/* ---------- 3D viewport ---------- */
+var view = document.getElementById('view'), vctx = view.getContext('2d'), VW = view.width, VH = view.height;
+function renderView() {
+  if (!P) return;
+  if (P.mode !== '3d') return;
+  vctx.fillStyle = '#0b0e13';
+  vctx.fillRect(0, 0, VW, VH);
+  var tx = 0, ty = 1, tz = 0;
+  var ex = tx + dist * Math.cos(pitch) * Math.sin(yaw);
+  var ey = ty + dist * Math.sin(pitch);
+  var ez = tz + dist * Math.cos(pitch) * Math.cos(yaw);
+  var fw = nrm([tx - ex, ty - ey, tz - ez]) || [0, 0, -1];
+  var rt = nrm([-fw[2], 0, fw[0]]) || [1, 0, 0];
+  var up = [rt[1] * fw[2] - rt[2] * fw[1], rt[2] * fw[0] - rt[0] * fw[2], rt[0] * fw[1] - rt[1] * fw[0]];
+  var F = VH * 0.9;
+  function proj(x, y, z) {
+    var dx = x - ex, dy = y - ey, dz = z - ez;
+    var cx = dx * rt[0] + dy * rt[1] + dz * rt[2];
+    var cy = dx * up[0] + dy * up[1] + dz * up[2];
+    var cz = dx * fw[0] + dy * fw[1] + dz * fw[2];
+    if (cz < 0.2) return null;
+    return [VW / 2 + cx / cz * F, VH / 2 - cy / cz * F, cz];
+  }
+  // floor grid
+  vctx.strokeStyle = 'rgba(140,170,210,0.16)';
+  vctx.lineWidth = 1;
+  vctx.beginPath();
+  for (var g = -10; g <= 10; g++) {
+    var a = proj(g, 0, -10), b = proj(g, 0, 10);
+    if (a && b) { vctx.moveTo(a[0], a[1]); vctx.lineTo(b[0], b[1]); }
+    a = proj(-10, 0, g); b = proj(10, 0, g);
+    if (a && b) { vctx.moveTo(a[0], a[1]); vctx.lineTo(b[0], b[1]); }
+  }
+  vctx.stroke();
+  // objects
+  var polys = buildScenePolys(), out = [], i, j;
+  for (i = 0; i < polys.length; i++) {
+    var p = polys[i].p, pts = [], depth = 0, ok = true;
+    for (j = 0; j < 9; j += 3) {
+      var q = proj(p[j], p[j + 1], p[j + 2]);
+      if (!q) { ok = false; break; }
+      pts.push(q[0], q[1]); depth += q[2];
+    }
+    if (ok) out.push({ pts: pts, f: polys[i].f, d: depth / 3 });
+  }
+  out.sort(function (a, b) { return b.d - a.d; });
+  for (i = 0; i < out.length; i++) {
+    var o = out[i], pp = o.pts;
+    vctx.fillStyle = o.f;
+    vctx.beginPath();
+    vctx.moveTo(pp[0], pp[1]);
+    for (j = 2; j < pp.length; j += 2) vctx.lineTo(pp[j], pp[j + 1]);
+    vctx.closePath();
+    vctx.fill();
+    vctx.strokeStyle = o.f;
+    vctx.lineWidth = 1;
+    vctx.stroke();
+  }
+  // selected object marker
+  if (sel >= 0 && P.scene[sel]) {
+    var so = P.scene[sel];
+    var m = proj(so.x, so.y + (so.kind === 'cube' ? so.sy / 2 : (so.kind === 'sphere' ? so.r : so.size)) + 0.5, so.z);
+    if (m) {
+      vctx.strokeStyle = '#ffd60a';
+      vctx.lineWidth = 2.5;
+      vctx.beginPath();
+      vctx.arc(m[0], m[1], 9, 0, Math.PI * 2);
+      vctx.stroke();
+    }
+  }
+  // corner text
+  vctx.fillStyle = 'rgba(180,200,225,0.55)';
+  vctx.font = '13px system-ui,Arial';
+  vctx.fillText('3D scene: ' + P.scene.length + ' object(s), ' + Object.keys(P.models).length + ' model(s)', 14, 22);
+}
+
+/* mouse: orbit and zoom */
+var drag = null;
+view.addEventListener('mousedown', function (e) { drag = { x: e.clientX, y: e.clientY }; e.preventDefault(); });
+window.addEventListener('mousemove', function (e) {
+  if (!drag) return;
+  yaw -= (e.clientX - drag.x) * 0.008;
+  pitch += (e.clientY - drag.y) * 0.008;
+  pitch = Math.max(0.05, Math.min(1.45, pitch));
+  drag = { x: e.clientX, y: e.clientY };
+});
+window.addEventListener('mouseup', function () { drag = null; });
+view.addEventListener('wheel', function (e) {
+  dist = Math.max(3, Math.min(60, dist * (1 + e.deltaY * 0.001)));
+  e.preventDefault();
+}, { passive: false });
+function loop() { renderView(); requestAnimationFrame(loop); }
+
+/* ---------- UI ---------- */
+var $ = function (id) { return document.getElementById(id); };
+function setStatus(msg) { $('status').textContent = msg; }
+function markDirty() {
+  dirty = true;
+  var fname = (P.name || 'mygame').replace(/[^A-Za-z0-9_.-]/g, '_') + '.rsp';
+  $('runhint').innerHTML = 'Save, then run: <code>realscript ' + escapeHtml(fname) + ' run</code> &nbsp; Make apps: <code>realscript compile ' + escapeHtml(fname) + '</code>';
+}
+function escapeHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+function syncSettingsUI() {
+  $('pname').value = P.name;
+  $('s_width').value = P.width;
+  $('s_height').value = P.height;
+  $('s_frames').value = P.frames;
+  $('s_fps').value = P.fps;
+  $('s_bg').value = P.background;
+  $('s_loop').checked = !!P.loop;
+  document.querySelectorAll('.mode').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-mode') === P.mode); });
+  var is2d = P.mode === '2d';
+  $('scenebox').style.display = is2d ? 'none' : '';
+  $('view').style.display = is2d ? 'none' : '';
+  $('two2d').style.display = is2d ? 'flex' : 'none';
+  $('viewhint').style.display = is2d ? 'none' : '';
+}
+function refreshModels() {
+  var s = $('modelsel');
+  var names = Object.keys(P.models);
+  if (!names.length) { s.innerHTML = '<option value="">(no models yet)</option>'; $('addmodel').disabled = true; return; }
+  $('addmodel').disabled = false;
+  s.innerHTML = names.map(function (n) { return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + '</option>'; }).join('');
+}
+function refreshList() {
+  var ul = $('objlist');
+  ul.innerHTML = '';
+  if (P.mode === '2d') return;
+  P.scene.forEach(function (o, i) {
+    var li = document.createElement('li');
+    if (i === sel) li.className = 'on';
+    var label = o.kind === 'cube' ? 'Cube' : o.kind === 'sphere' ? 'Sphere' : ('Model: ' + o.name);
+    var ico = o.kind === 'cube' ? '■' : o.kind === 'sphere' ? '●' : '▲';
+    li.innerHTML = '<span class="k" style="color:' + escapeHtml(o.color) + '">' + ico + '</span><b>' + escapeHtml(label) + '</b><i>' + fmt(o.x) + ', ' + fmt(o.y) + ', ' + fmt(o.z) + '</i><em title="Remove">×</em>';
+    li.addEventListener('click', function (ev) {
+      if (ev.target && ev.target.tagName === 'EM') {
+        P.scene.splice(i, 1);
+        if (sel === i) sel = -1; else if (sel > i) sel--;
+        refreshList(); showProps(); markDirty();
+        return;
+      }
+      sel = i; refreshList(); showProps();
+    });
+    ul.appendChild(li);
+  });
+}
+function numField(label, obj, key, step) {
+  var wrap = document.createElement('label');
+  wrap.innerHTML = label + '<input type="number" step="' + (step || 0.1) + '">';
+  var inp = wrap.querySelector('input');
+  inp.value = fmt(obj[key]);
+  inp.addEventListener('input', function () { obj[key] = +inp.value || 0; markDirty(); if (sel >= 0) refreshList(); });
+  return wrap;
+}
+function colorField(obj) {
+  var wrap = document.createElement('label');
+  wrap.style.gridColumn = 'span 3';
+  wrap.innerHTML = 'Color (name like gold, or #rrggbb)<input type="text" maxlength="24">';
+  var inp = wrap.querySelector('input');
+  inp.value = obj.color;
+  inp.addEventListener('input', function () { obj.color = inp.value.trim() || '#888888'; markDirty(); refreshList(); });
+  return wrap;
+}
+function showProps() {
+  var box = $('props');
+  box.innerHTML = '';
+  if (sel < 0 || !P.scene[sel]) {
+    box.innerHTML = '<p class="hint">No object selected. Click an object in the Scene list, or add a Cube or Sphere.</p>';
+    return;
+  }
+  var o = P.scene[sel];
+  var g = document.createElement('div');
+  g.className = 'grid3';
+  g.appendChild(numField('X', o, 'x'));
+  g.appendChild(numField('Y', o, 'y'));
+  g.appendChild(numField('Z', o, 'z'));
+  if (o.kind === 'cube') {
+    g.appendChild(numField('Width', o, 'sx'));
+    g.appendChild(numField('Height', o, 'sy'));
+    g.appendChild(numField('Depth', o, 'sz'));
+    g.appendChild(numField('Turn (deg)', o, 'rot', 5));
+  } else if (o.kind === 'sphere') {
+    g.appendChild(numField('Radius', o, 'r'));
+  } else {
+    g.appendChild(numField('Size', o, 'size'));
+    g.appendChild(numField('Turn (deg)', o, 'rot', 5));
+  }
+  g.appendChild(colorField(o));
+  box.appendChild(g);
+}
+
+function loadProject(text, name) {
+  try {
+    var p = parseRSP(text);
+    if (name) p.name = name.replace(/\.rsp$/i, '');
+    P = p; sel = -1; dirty = false;
+    syncSettingsUI(); refreshModels(); refreshList(); showProps();
+    $('code').value = P.code;
+    markDirty(); dirty = false;
+    setStatus('Project loaded: ' + P.name);
+  } catch (e) {
+    setStatus('I could not read that project file.');
+  }
+}
+function newProjectUI(mode) {
+  P = newProject(mode); sel = -1; dirty = false;
+  syncSettingsUI(); refreshModels(); refreshList(); showProps();
+  $('code').value = P.code;
+  markDirty(); dirty = false;
+  setStatus('New ' + (mode === '2d' ? '2D' : '3D') + ' project');
+}
+
+/* header buttons */
+$('bnew').addEventListener('click', function () {
+  if (dirty && !confirm('You have unsaved changes. Make a new project anyway?')) return;
+  newProjectUI(P ? P.mode : '3d');
+});
+$('bopen').addEventListener('click', function () { $('filein').click(); });
+$('filein').addEventListener('change', function () {
+  var f = $('filein').files[0];
+  if (!f) return;
+  var r = new FileReader();
+  r.onload = function () { loadProject(String(r.result), f.name); };
+  r.readAsText(f);
+  $('filein').value = '';
+});
+$('bsave').addEventListener('click', async function () {
+  var text = serialize();
+  var fname = (P.name || 'mygame').replace(/[^A-Za-z0-9_.-]/g, '_') + '.rsp';
+  try {
+    if (window.showSaveFilePicker) {
+      var h = await window.showSaveFilePicker({ suggestedName: fname, types: [{ description: 'RealScript project', accept: { 'text/plain': ['.rsp'] } }] });
+      var w = await h.createWritable();
+      await w.write(text); await w.close();
+      dirty = false;
+      setStatus('Saved ' + h.name + ' — now run: realscript ' + h.name + ' run');
+      return;
+    }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+  a.download = fname;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1500);
+  dirty = false;
+  setStatus('Saved ' + fname + ' to your Downloads folder — now run: realscript ' + fname + ' run');
+});
+
+/* settings inputs */
+$('pname').addEventListener('input', function () { P.name = $('pname').value.trim() || 'mygame'; markDirty(); });
+$('s_width').addEventListener('input', function () { P.width = Math.max(100, Math.min(2000, +$('s_width').value || 800)); markDirty(); });
+$('s_height').addEventListener('input', function () { P.height = Math.max(100, Math.min(2000, +$('s_height').value || 600)); markDirty(); });
+$('s_frames').addEventListener('input', function () { P.frames = Math.max(1, Math.min(3600, +$('s_frames').value || 480)); markDirty(); });
+$('s_fps').addEventListener('input', function () { P.fps = Math.max(1, Math.min(120, +$('s_fps').value || 60)); markDirty(); });
+$('s_bg').addEventListener('input', function () { P.background = $('s_bg').value.trim() || '#101830'; markDirty(); });
+$('s_loop').addEventListener('change', function () { P.loop = $('s_loop').checked ? 1 : 0; markDirty(); });
+
+/* modes */
+document.querySelectorAll('.mode').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var m = b.getAttribute('data-mode');
+    if (!P || P.mode === m) return;
+    if (P.code === STARTER3D) P.code = STARTER2D;
+    else if (P.code === STARTER2D) P.code = STARTER3D;
+    P.mode = m;
+    if (m === '2d') P.scene = [];
+    sel = -1;
+    syncSettingsUI(); refreshList(); showProps();
+    $('code').value = P.code;
+    markDirty();
+  });
+});
+
+/* code box */
+$('code').addEventListener('input', function () { P.code = $('code').value; markDirty(); });
+$('code').addEventListener('keydown', function (e) {
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    var t = $('code'), s = t.selectionStart, en = t.selectionEnd;
+    t.value = t.value.slice(0, s) + '  ' + t.value.slice(en);
+    t.selectionStart = t.selectionEnd = s + 2;
+    P.code = t.value; markDirty();
+  }
+});
+
+/* scene buttons */
+$('addcube').addEventListener('click', function () {
+  P.scene.push({ kind: 'cube', x: 0, y: 1, z: 0, sx: 2, sy: 2, sz: 2, rot: 0, color: '#f76b15' });
+  sel = P.scene.length - 1; refreshList(); showProps(); markDirty();
+});
+$('addsphere').addEventListener('click', function () {
+  P.scene.push({ kind: 'sphere', x: 0, y: 1, z: 0, r: 1, color: '#56b6f7' });
+  sel = P.scene.length - 1; refreshList(); showProps(); markDirty();
+});
+$('addmodel').addEventListener('click', function () {
+  var name = $('modelsel').value;
+  if (!name) return;
+  P.scene.push({ kind: 'model', name: name, x: 0, y: 0, z: 0, size: 1, rot: 0, color: '#c0c4cc' });
+  sel = P.scene.length - 1; refreshList(); showProps(); markDirty();
+});
+
+/* import OBJ */
+function parseOBJ(text) {
+  var v = [], f = [];
+  text.split(/\r?\n/).forEach(function (raw) {
+    var line = raw.trim();
+    if (!line || line.charAt(0) === '#') return;
+    var w = line.split(/\s+/);
+    if (w[0] === 'v' && w.length >= 4) {
+      v.push(+w[1] || 0, +w[2] || 0, +w[3] || 0);
+    } else if (w[0] === 'f' && w.length >= 4) {
+      var ids = [];
+      for (var i = 1; i < w.length; i++) {
+        var n = parseInt(w[i].split('/')[0], 10);
+        if (isNaN(n) || n === 0) continue;
+        if (n < 0) n = v.length / 3 + n + 1;
+        n -= 1;
+        if (n >= 0 && n * 3 < v.length) ids.push(n);
+      }
+      for (var k = 1; k + 1 < ids.length; k++) f.push(ids[0], ids[k], ids[k + 1]);
+    }
+  });
+  // fit the model: center on X/Z, stand on Y=0, largest side = 2
+  if (v.length >= 3 && f.length >= 3) {
+    var minx = Infinity, miny = Infinity, minz = Infinity, maxx = -Infinity, maxy = -Infinity, maxz = -Infinity;
+    for (var j = 0; j < v.length; j += 3) {
+      minx = Math.min(minx, v[j]); maxx = Math.max(maxx, v[j]);
+      miny = Math.min(miny, v[j + 1]); maxy = Math.max(maxy, v[j + 1]);
+      minz = Math.min(minz, v[j + 2]); maxz = Math.max(maxz, v[j + 2]);
+    }
+    var size = Math.max(maxx - minx, maxy - miny, maxz - minz) || 1;
+    var sc = 2 / size, cx = (minx + maxx) / 2, cz = (minz + maxz) / 2;
+    for (var j2 = 0; j2 < v.length; j2 += 3) {
+      v[j2] = (v[j2] - cx) * sc;
+      v[j2 + 1] = (v[j2 + 1] - miny) * sc;
+      v[j2 + 2] = (v[j2 + 2] - cz) * sc;
+    }
+  }
+  return { v: v, f: f };
+}
+$('impobj').addEventListener('change', function () {
+  var file = $('impobj').files[0];
+  if (!file) return;
+  var r = new FileReader();
+  r.onload = function () {
+    var geo = parseOBJ(String(r.result));
+    if (geo.v.length < 9 || geo.f.length < 3) { setStatus('That .obj file has no faces I can use.'); return; }
+    var name = file.name.replace(/\.obj$/i, '').replace(/[^A-Za-z0-9_-]/g, '_') || 'model';
+    var base = name, n = 2;
+    while (P.models[name]) name = base + '_' + (n++);
+    P.models[name] = geo;
+    if (P.mode !== '3d') P.mode = '3d';
+    P.scene.push({ kind: 'model', name: name, x: 0, y: 0, z: 0, size: 1, rot: 0, color: '#c0c4cc' });
+    sel = P.scene.length - 1;
+    syncSettingsUI(); refreshModels(); refreshList(); showProps(); markDirty();
+    setStatus('Imported ' + file.name + ' as model "' + name + '" (' + (geo.v.length / 3) + ' points, ' + (geo.f.length / 3) + ' triangles)');
+  };
+  r.readAsText(file);
+  $('impobj').value = '';
+});
+
+/* start */
+(function start() {
+  if (window.__RSP) {
+    var p = parseRSP(String(window.__RSP));
+    P = p; sel = -1; dirty = false;
+    syncSettingsUI(); refreshModels(); refreshList(); showProps();
+    $('code').value = P.code;
+    markDirty(); dirty = false;
+    setStatus('Project loaded: ' + P.name);
+  } else {
+    newProjectUI('3d');
+  }
+  loop();
+})();
+</script>
+</body></html>

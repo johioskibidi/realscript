@@ -1,0 +1,605 @@
+/* RealOS network: Intel e1000 NIC, ARP, IPv4, UDP/DNS and a small TCP/HTTP client.
+   Works with QEMU user-mode networking (static address 10.0.2.15, gateway 10.0.2.2). */
+#include "os.h"
+
+#define NET_MAX_DL (8u * 1024u * 1024u)
+
+static inline void outl_(u16 port, u32 v) { __asm__ volatile("outl %0, %1" : : "a"(v), "Nd"(port)); }
+static inline u32 inl_(u16 port) { u32 v; __asm__ volatile("inl %1, %0" : "=a"(v) : "Nd"(port)); return v; }
+
+static int nic_ok;
+static volatile u8 *mmio;
+static u8 mac[6], hw_mac[6];
+static int hw_mac_ok;
+static u32 my_ip = 0x0A00020Fu;   /* 10.0.2.15 */
+static u32 gw_ip = 0x0A000202u;   /* 10.0.2.2  */
+static u32 dns_ip = 0x0A000203u;  /* 10.0.2.3  */
+
+static void put16(u8 *p, u16 v) { p[0] = (u8)(v >> 8); p[1] = (u8)v; }
+static void put32(u8 *p, u32 v) { p[0] = (u8)(v >> 24); p[1] = (u8)(v >> 16); p[2] = (u8)(v >> 8); p[3] = (u8)v; }
+static u16 get16(const u8 *p) { return (u16)(((u16)p[0] << 8) | p[1]); }
+static u32 get32(const u8 *p) { return ((u32)p[0] << 24) | ((u32)p[1] << 16) | ((u32)p[2] << 8) | p[3]; }
+
+/* ---------------- PCI ---------------- */
+static u32 pci_read32(u8 dev, u8 off) {
+    outl_(0xCF8, 0x80000000u | ((u32)dev << 11) | (off & 0xFC));
+    return inl_(0xCFC);
+}
+static void pci_write32(u8 dev, u8 off, u32 v) {
+    outl_(0xCF8, 0x80000000u | ((u32)dev << 11) | (off & 0xFC));
+    outl_(0xCFC, v);
+}
+
+/* ---------------- e1000 ---------------- */
+struct RxDesc { u64 addr; u16 len; u16 csum; u8 status; u8 errors; u16 special; } __attribute__((packed));
+struct TxDesc { u64 addr; u16 len; u8 cso; u8 cmd; u8 status; u8 css; u16 special; } __attribute__((packed));
+#define NRX 32
+#define NTX 16
+static struct RxDesc rx_ring[NRX] __attribute__((aligned(16)));
+static struct TxDesc tx_ring[NTX] __attribute__((aligned(16)));
+static u8 rx_buf[NRX][2048];
+static u8 tx_buf[NTX][2048];
+static int rx_cur, tx_cur;
+static u8 net_frame[2048];
+
+static u32 mmio_r(u32 reg) { return *(volatile u32 *)(mmio + reg); }
+static void mmio_w(u32 reg, u32 v) { *(volatile u32 *)(mmio + reg) = v; }
+
+static int hexv_(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+static int parse_mac(const char *s, u8 out[6]) {
+    int i;
+    for (i = 0; i < 6; i++) {
+        int hi = hexv_(*s++), lo;
+        if (hi < 0) return 0;
+        lo = hexv_(*s++);
+        if (lo < 0) return 0;
+        out[i] = (u8)((hi << 4) | lo);
+        if (i < 5) { if (*s != ':' && *s != '-') return 0; s++; }
+    }
+    return *s == 0;
+}
+static void mac_to_text(const u8 *m, char *out, int cap) {
+    static const char hx[] = "0123456789abcdef";
+    int i, p = 0;
+    for (i = 0; i < 6 && p + 3 < cap; i++) {
+        if (i) out[p++] = ':';
+        out[p++] = hx[m[i] >> 4];
+        out[p++] = hx[m[i] & 15];
+    }
+    out[p] = 0;
+}
+
+static int e1000_init(void) {
+    int dev, i;
+    u32 bar0 = 0, cmd;
+    for (dev = 0; dev < 32; dev++) {
+        u32 id = pci_read32((u8)dev, 0);
+        u16 ven, did;
+        if (id == 0xFFFFFFFFu) continue;
+        ven = (u16)(id & 0xFFFF); did = (u16)(id >> 16);
+        if (ven == 0x8086 && (did == 0x100E || did == 0x100F || did == 0x1004 || did == 0x10D3 || did == 0x1000)) {
+            cmd = pci_read32((u8)dev, 4);
+            pci_write32((u8)dev, 4, cmd | 0x6u);   /* memory space + bus master */
+            bar0 = pci_read32((u8)dev, 0x10);
+            break;
+        }
+    }
+    if (!bar0) return 0;
+    mmio = (volatile u8 *)(bar0 & ~0xFu);
+    mmio_w(0x00D8, 0xFFFFFFFFu);                /* mask all interrupts */
+    mmio_w(0x0000, mmio_r(0x0000) | (1u << 26)); /* CTRL.RST */
+    for (i = 0; i < 1000000; i++) if (!(mmio_r(0x0000) & (1u << 26))) break;
+    mmio_w(0x00D8, 0xFFFFFFFFu);
+    mmio_w(0x0000, (mmio_r(0x0000) | (1u << 6)) & ~(1u << 3)); /* SLU, no LRST */
+    for (i = 0; i < 2000000; i++) if (mmio_r(0x0008) & (1u << 1)) break; /* STATUS.LU */
+    {
+        const char *mc = cfg_get("netmac", "default");
+        if (!hw_mac_ok) {
+            u32 ral = mmio_r(0x5400), rah = mmio_r(0x5404);
+            hw_mac[0] = (u8)ral; hw_mac[1] = (u8)(ral >> 8); hw_mac[2] = (u8)(ral >> 16); hw_mac[3] = (u8)(ral >> 24);
+            hw_mac[4] = (u8)rah; hw_mac[5] = (u8)(rah >> 8);
+            if (hw_mac[0] == 0 && hw_mac[1] == 0 && hw_mac[2] == 0 && hw_mac[3] == 0 && hw_mac[4] == 0 && hw_mac[5] == 0) {
+                hw_mac[0] = 0x52; hw_mac[1] = 0x54; hw_mac[2] = 0x00; hw_mac[3] = 0x12; hw_mac[4] = 0x34; hw_mac[5] = 0x56;
+            }
+            hw_mac_ok = 1;
+        }
+        memcpy(mac, hw_mac, 6);
+        if (streq(mc, "random")) {
+            u32 r1 = random_u32() ^ (g_ticks_100 * 2654435761u) ^ rtc_read();
+            u32 r2 = random_u32() ^ (r1 << 7);
+            mac[0] = (u8)(((r1 >> 8) & 0xFC) | 0x02);   /* locally administered, unicast */
+            mac[1] = (u8)(r1 >> 16); mac[2] = (u8)(r1 >> 24);
+            mac[3] = (u8)r2; mac[4] = (u8)(r2 >> 8); mac[5] = (u8)(r2 >> 16);
+        } else if (strchr(mc, ':')) {
+            u8 tmp[6];
+            if (parse_mac(mc, tmp)) memcpy(mac, tmp, 6);
+        }
+        mmio_w(0x5400, (u32)mac[0] | ((u32)mac[1] << 8) | ((u32)mac[2] << 16) | ((u32)mac[3] << 24));
+        mmio_w(0x5404, 0x80000000u | (u32)mac[4] | ((u32)mac[5] << 8));
+    }
+    for (i = 0; i < 128; i++) mmio_w(0x5200 + (u32)i * 4, 0); /* MTA */
+    for (i = 0; i < NRX; i++) { rx_ring[i].addr = (u32)&rx_buf[i][0]; rx_ring[i].status = 0; }
+    rx_cur = 0;
+    mmio_w(0x2800, (u32)rx_ring);
+    mmio_w(0x2804, 0);
+    mmio_w(0x2808, NRX * 16);
+    mmio_w(0x2810, 0);
+    mmio_w(0x2818, NRX - 1);
+    for (i = 0; i < NTX; i++) { tx_ring[i].addr = (u32)&tx_buf[i][0]; tx_ring[i].status = 1; tx_ring[i].cmd = 0; }
+    tx_cur = 0;
+    mmio_w(0x3800, (u32)tx_ring);
+    mmio_w(0x3804, 0);
+    mmio_w(0x3808, NTX * 16);
+    mmio_w(0x3810, 0);
+    mmio_w(0x3818, 0);
+    mmio_w(0x0410, 0x0060200Au);   /* TIPG */
+    mmio_w(0x0400, 0x000400FAu);   /* TCTL: EN | PSP | CT=0F | COLD=40 */
+    mmio_w(0x0100, 0x0400801Au);   /* RCTL: EN | UPE | MPE | BAM | SECRC | 2048 */
+    nic_ok = 1;
+    kprintf("[net] e1000 mac=%x:%x:%x:%x:%x:%x ip=10.0.2.15\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+    return 1;
+}
+
+static int nic_send(const u8 *data, int len) {
+    int i, spin;
+    if (!nic_ok || len < 14 || len > 2048) return 0;
+    i = tx_cur;
+    memcpy(tx_buf[i], data, (u32)len);
+    tx_ring[i].len = (u16)len;
+    tx_ring[i].cmd = 0x0B;     /* EOP | IFCS | RS */
+    tx_ring[i].status = 0;
+    mmio_w(0x3818, (u32)((i + 1) % NTX));
+    for (spin = 0; spin < 2000000; spin++) if (tx_ring[i].status & 1) break;
+    tx_cur = (i + 1) % NTX;
+    return 1;
+}
+
+/* returns 1 if a frame was copied to out, 0 if none */
+static int nic_poll(u8 *out, int *outlen) {
+    struct RxDesc *d;
+    int len;
+    if (!nic_ok) return 0;
+    d = &rx_ring[rx_cur];
+    if (!(d->status & 1)) return 0;
+    len = d->len;
+    if (d->errors) len = 0;
+    if (len > 0 && len <= 2048) {
+        memcpy(out, rx_buf[rx_cur], (u32)len);
+        *outlen = len;
+    }
+    d->status = 0;
+    mmio_w(0x2818, (u32)rx_cur);
+    rx_cur = (rx_cur + 1) % NRX;
+    return len > 0 ? 1 : 0;
+}
+
+/* ---------------- ARP ---------------- */
+struct ArpEnt { u32 ip; u8 mac[6]; int used; };
+static struct ArpEnt arp_tab[8];
+
+static int arp_lookup(u32 ip, u8 *out) {
+    int i;
+    for (i = 0; i < 8; i++) if (arp_tab[i].used && arp_tab[i].ip == ip) { memcpy(out, arp_tab[i].mac, 6); return 1; }
+    return 0;
+}
+static void arp_put(u32 ip, const u8 *m) {
+    int i, slot = 0;
+    for (i = 0; i < 8; i++) {
+        if (arp_tab[i].used && arp_tab[i].ip == ip) { memcpy(arp_tab[i].mac, m, 6); return; }
+        if (!arp_tab[i].used) slot = i;
+    }
+    arp_tab[slot].used = 1; arp_tab[slot].ip = ip; memcpy(arp_tab[slot].mac, m, 6);
+}
+static void arp_learn(const u8 *fr, int fl) {
+    if (fl >= 42 && get16(fr + 12) == 0x0806 && get16(fr + 20) == 2) {
+        u32 sip = get32(fr + 28);
+        if (sip) arp_put(sip, fr + 22);
+    }
+}
+static int arp_resolve(u32 ip, u8 *out) {
+    int tries;
+    if (arp_lookup(ip, out)) return 1;
+    for (tries = 0; tries < 3; tries++) {
+        u8 fr[64];
+        u8 *a = fr + 14;
+        u32 end;
+        memset(fr, 0xFF, 6); memcpy(fr + 6, mac, 6); put16(fr + 12, 0x0806);
+        put16(a, 1); put16(a + 2, 0x0800); a[4] = 6; a[5] = 4; put16(a + 6, 1);
+        memcpy(a + 8, mac, 6); put32(a + 14, my_ip); memset(a + 18, 0, 6); put32(a + 24, ip);
+        nic_send(fr, 42);
+        end = g_ticks_100 + 50;
+        while ((i32)(g_ticks_100 - end) < 0) {
+            u8 p[2048]; int pl;
+            if (nic_poll(p, &pl)) { arp_learn(p, pl); if (arp_lookup(ip, out)) return 1; }
+            else hlt();
+        }
+    }
+    return 0;
+}
+
+/* ---------------- IPv4 / UDP ---------------- */
+static u16 csum16(const u8 *p, int len) {
+    u32 sum = 0; int i;
+    for (i = 0; i + 1 < len; i += 2) sum += (u32)(((u16)p[i] << 8) | p[i + 1]);
+    if (len & 1) sum += (u32)p[len - 1] << 8;
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
+    return (u16)~sum;
+}
+static u16 ip_id;
+static int send_ip(u32 dst_ip, u8 proto, const u8 *payload, int plen) {
+    u8 fr[2048];
+    u8 dmac[6];
+    u32 hop;
+    u8 *ip;
+    if (!nic_ok || plen < 0 || 14 + 20 + plen > 2048) return 0;
+    hop = ((dst_ip & 0xFFFFFF00u) == (my_ip & 0xFFFFFF00u)) ? dst_ip : gw_ip;
+    if (!arp_resolve(hop, dmac)) return 0;
+    memcpy(fr, dmac, 6); memcpy(fr + 6, mac, 6); put16(fr + 12, 0x0800);
+    ip = fr + 14;
+    ip[0] = 0x45; ip[1] = 0;
+    put16(ip + 2, (u16)(20 + plen));
+    put16(ip + 4, ++ip_id);
+    put16(ip + 6, 0);
+    ip[8] = 64; ip[9] = proto;
+    put16(ip + 10, 0);
+    put32(ip + 12, my_ip); put32(ip + 16, dst_ip);
+    put16(ip + 10, csum16(ip, 20));
+    memcpy(ip + 20, payload, (u32)plen);
+    return nic_send(fr, 14 + 20 + plen);
+}
+static int send_udp(u32 dst_ip, u16 sport, u16 dport, const u8 *data, int len) {
+    u8 u[1600];
+    if (len < 0 || 8 + len > 1600) return 0;
+    put16(u, sport); put16(u + 2, dport); put16(u + 4, (u16)(8 + len)); put16(u + 6, 0);
+    memcpy(u + 8, data, (u32)len);
+    return send_ip(dst_ip, 17, u, 8 + len);
+}
+
+/* ---------------- DNS ---------------- */
+static int parse_ipv4_literal(const char *s, u32 *out) {
+    int part = 0, val = 0, dots = 0;
+    const char *p = s;
+    if (!*p) return 0;
+    while (*p) {
+        if (*p >= '0' && *p <= '9') { val = val * 10 + (*p - '0'); if (val > 255) return 0; }
+        else if (*p == '.') { if (part == 0 && val == 0 && dots == 0) return 0; *out = (*out << 8) | (u32)val; val = 0; part++; dots++; }
+        else return 0;
+        p++;
+    }
+    if (dots != 3) return 0;
+    *out = (*out << 8) | (u32)val;
+    return 1;
+}
+static u32 dns_skip_name(const u8 *d, int len, int off) {
+    while (off < len) {
+        u8 l = d[off];
+        if (l == 0) return (u32)(off + 1);
+        if ((l & 0xC0) == 0xC0) return (u32)(off + 2);
+        off += 1 + l;
+    }
+    return (u32)len;
+}
+static u32 dns_parse(const u8 *d, int len) {
+    int qd, an, i;
+    u32 off;
+    if (len < 12) return 0;
+    qd = get16(d + 4); an = get16(d + 6);
+    off = 12;
+    for (i = 0; i < qd && (int)off < len; i++) {
+        off = dns_skip_name(d, len, (int)off);
+        off += 4;
+    }
+    for (i = 0; i < an && (int)off + 10 <= len; i++) {
+        u16 type, rdlen;
+        off = dns_skip_name(d, len, (int)off);
+        if ((int)off + 10 > len) return 0;
+        type = get16(d + off); rdlen = get16(d + off + 8);
+        off += 10;
+        if ((int)off + rdlen > len) return 0;
+        if (type == 1 && rdlen == 4) return get32(d + off);
+        off += rdlen;
+    }
+    return 0;
+}
+static u32 dns_resolve(const char *name) {
+    u8 q[512];
+    int n = 12;
+    const char *p = name;
+    u32 literal = 0;
+    if (parse_ipv4_literal(name, &literal)) return literal;
+    put16(q, 0x4E4Fu); put16(q + 2, 0x0100); put16(q + 4, 1); put16(q + 6, 0); put16(q + 8, 0); put16(q + 10, 0);
+    while (*p) {
+        const char *d = p;
+        int l;
+        while (*d && *d != '.') d++;
+        l = (int)(d - p);
+        if (l <= 0 || l > 63 || n + l + 2 > 480) return 0;
+        q[n++] = (u8)l;
+        memcpy(q + n, p, (u32)l); n += l;
+        p = (*d == '.') ? d + 1 : d;
+    }
+    q[n++] = 0;
+    put16(q + n, 1); put16(q + n + 2, 1); n += 4;
+    if (!send_udp(dns_ip, 53000, 53, q, n)) return 0;
+    {
+        u32 end = g_ticks_100 + 300;
+        while ((i32)(g_ticks_100 - end) < 0) {
+            u8 fr[2048]; int fl;
+            while (nic_poll(fr, &fl)) {
+                u8 *ip, *udp;
+                int ihl, dlen;
+                arp_learn(fr, fl);
+                if (fl < 14 + 20 + 8 + 12 || get16(fr + 12) != 0x0800) continue;
+                ip = fr + 14;
+                if (ip[9] != 17 || get32(ip + 16) != my_ip) continue;
+                ihl = (ip[0] & 15) * 4;
+                if (ihl < 20 || 14 + ihl + 8 > fl) continue;
+                udp = ip + ihl;
+                if (get16(udp + 2) != 53000) continue;
+                dlen = get16(udp + 4) - 8;
+                if (dlen < 12 || 14 + ihl + 8 + dlen > fl) continue;
+                {
+                    u32 res = dns_parse(udp + 8, dlen);
+                    if (res) return res;
+                }
+            }
+            hlt();
+        }
+    }
+    return 0;
+}
+
+/* ---------------- TCP ---------------- */
+static u32 tcp_my_seq, tcp_peer_seq, tcp_peer_ip;
+static u16 tcp_our_port, tcp_peer_port;
+static u16 csum_tcp(u32 sip, u32 dip, const u8 *seg, int len) {
+    u32 sum = 0; int i;
+    sum += (sip >> 16) & 0xFFFF; sum += sip & 0xFFFF;
+    sum += (dip >> 16) & 0xFFFF; sum += dip & 0xFFFF;
+    sum += 6; sum += (u32)len;
+    for (i = 0; i + 1 < len; i += 2) sum += (u32)(((u16)seg[i] << 8) | seg[i + 1]);
+    if (len & 1) sum += (u32)seg[len - 1] << 8;
+    while (sum >> 16) sum = (sum & 0xFFFF) + (sum >> 16);
+    return (u16)~sum;
+}
+static int tcp_send(u16 dport, u32 seq, u32 ack, u8 flags, const u8 *data, int len) {
+    u8 t[2048];
+    if (len < 0) len = 0;
+    if (len > 1400) len = 1400;
+    put16(t, tcp_our_port); put16(t + 2, dport);
+    put32(t + 4, seq); put32(t + 8, ack);
+    t[12] = 0x50; t[13] = flags;
+    put16(t + 14, 16384);
+    put16(t + 16, 0); put16(t + 18, 0);
+    if (len) memcpy(t + 20, data, (u32)len);
+    put16(t + 16, csum_tcp(my_ip, tcp_peer_ip, t, 20 + len));
+    return send_ip(tcp_peer_ip, 6, t, 20 + len);
+}
+
+/* ---------------- HTTP GET ---------------- */
+static int starts_ci(const char *s, const char *p) {
+    while (*p) {
+        char a = *s++, b = *p++;
+        if (a >= 'A' && a <= 'Z') a = (char)(a + 32);
+        if (b >= 'A' && b <= 'Z') b = (char)(b + 32);
+        if (a != b) return 0;
+    }
+    return 1;
+}
+
+/* Download an http:// URL. On success returns 1 and gives a kmalloc'ed body (kfree it).
+   On failure returns 0. */
+int net_fetch(const char *url, u8 **out, u32 *outlen) {
+    char host[120], path[300];
+    int port = 80, i;
+    const char *p;
+    u32 ip;
+    u8 *dl = NULL, *body = NULL, *res = NULL;
+    u32 dl_len = 0, body_len = 0;
+    int closed = 0;
+    char req[600];
+    int rlen;
+    if (out) *out = NULL;
+    if (outlen) *outlen = 0;
+    if (!url) return 0;
+    if (!nic_ok) {
+        if (!e1000_init()) { kprintf("[net] no e1000 network card found\n"); return 0; }
+    }
+    if (!starts_ci(url, "http://")) return 0;
+    p = url + 7;
+    i = 0;
+    while (*p && *p != '/' && *p != ':' && *p != '?' && i < 110) host[i++] = *p++;
+    host[i] = 0;
+    if (!host[0]) return 0;
+    if (*p == ':') {
+        p++;
+        port = 0;
+        while (*p >= '0' && *p <= '9') { port = port * 10 + (*p - '0'); p++; if (port > 65535) return 0; }
+        if (port <= 0) return 0;
+    }
+    if (*p == '/') {
+        i = 0;
+        while (*p && *p != '#' && i < 290) path[i++] = *p++;
+        path[i] = 0;
+    } else {
+        strcpy(path, "/");
+    }
+    ip = dns_resolve(host);
+    if (!ip) { kprintf("[net] cannot find host %s\n", host); return 0; }
+    if (!arp_resolve(((ip & 0xFFFFFF00u) == (my_ip & 0xFFFFFF00u)) ? ip : gw_ip, net_frame)) {
+        kprintf("[net] no ARP reply\n");
+        return 0;
+    }
+    tcp_peer_ip = ip; tcp_peer_port = (u16)port;
+    tcp_our_port = (u16)(40000 + (random_u32() & 0x1FFF));
+    tcp_my_seq = random_u32();
+    /* SYN, up to 3 tries */
+    {
+        int connected = 0, tries;
+        for (tries = 0; tries < 3 && !connected; tries++) {
+            u32 end = g_ticks_100 + 200;
+            tcp_send(tcp_peer_port, tcp_my_seq, 0, 0x02, NULL, 0);
+            while ((i32)(g_ticks_100 - end) < 0 && !connected) {
+                u8 fr[2048]; int fl;
+                int got = 0;
+                while (nic_poll(fr, &fl)) {
+                    u8 *t;
+                    int ihl, thl, dlen;
+                    u32 seq, ack;
+                    u8 flags;
+                    got = 1;
+                    arp_learn(fr, fl);
+                    if (fl < 14 + 20 + 20 || get16(fr + 12) != 0x0800) continue;
+                    if (fr[14 + 9] != 6) continue;
+                    if (get32(fr + 14 + 12) != tcp_peer_ip || get32(fr + 14 + 16) != my_ip) continue;
+                    ihl = (fr[14] & 15) * 4;
+                    t = fr + 14 + ihl;
+                    if (get16(t) != tcp_peer_port || get16(t + 2) != tcp_our_port) continue;
+                    thl = (t[12] >> 4) * 4;
+                    if (thl < 20) continue;
+                    seq = get32(t + 4); ack = get32(t + 8); flags = t[13];
+                    dlen = get16(fr + 14 + 2) - ihl - thl;
+                    if ((flags & 0x04)) { end = g_ticks_100; break; } /* RST */
+                    if ((flags & 0x12) == 0x12 && ack == tcp_my_seq + 1) {
+                        tcp_peer_seq = seq + 1;
+                        tcp_my_seq += 1;
+                        tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x10, NULL, 0);
+                        connected = 1;
+                        break;
+                    }
+                    (void)dlen;
+                }
+                if (!got) hlt();
+            }
+        }
+        if (!connected) { kprintf("[net] connect to %x:%d failed\n", ip, port); return 0; }
+    }
+    /* HTTP request */
+    rlen = ksnprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: RealOS\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, host);
+    if (rlen <= 0 || rlen > 500) return 0;
+    tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x18, (const u8 *)req, rlen);
+    tcp_my_seq += (u32)rlen;
+    dl = (u8 *)kmalloc(NET_MAX_DL);
+    if (!dl) return 0;
+    {
+        u32 end = g_ticks_100 + 3000;  /* 30 s */
+        while (!closed && (i32)(g_ticks_100 - end) < 0) {
+            u8 fr[2048]; int fl;
+            int got = 0;
+            while (nic_poll(fr, &fl)) {
+                u8 *t;
+                int ihl, thl, dlen;
+                u32 seq;
+                u8 flags;
+                got = 1;
+                arp_learn(fr, fl);
+                if (fl < 14 + 20 + 20 || get16(fr + 12) != 0x0800) continue;
+                if (fr[14 + 9] != 6) continue;
+                if (get32(fr + 14 + 12) != tcp_peer_ip || get32(fr + 14 + 16) != my_ip) continue;
+                ihl = (fr[14] & 15) * 4;
+                t = fr + 14 + ihl;
+                if (get16(t) != tcp_peer_port || get16(t + 2) != tcp_our_port) continue;
+                thl = (t[12] >> 4) * 4;
+                if (thl < 20) continue;
+                seq = get32(t + 4); flags = t[13];
+                dlen = (int)get16(fr + 14 + 2) - ihl - thl;
+                if (dlen < 0) dlen = 0;
+                if (flags & 0x04) { closed = 1; break; }
+                if (dlen > 0 && seq == tcp_peer_seq) {
+                    int take = dlen;
+                    if (dl_len + (u32)take > NET_MAX_DL) take = (int)(NET_MAX_DL - dl_len);
+                    if (take > 0) memcpy(dl + dl_len, t + thl, (u32)take);
+                    dl_len += (u32)take;
+                    tcp_peer_seq += (u32)dlen;
+                    tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x10, NULL, 0);
+                } else if (dlen == 0 && seq != tcp_peer_seq) {
+                    /* keep-alive / old segment: just ACK */
+                    tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x10, NULL, 0);
+                }
+                if ((flags & 0x01) && seq + (u32)dlen == tcp_peer_seq) {
+                    tcp_peer_seq += 1;
+                    tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x10, NULL, 0);
+                    closed = 1;
+                    break;
+                }
+            }
+            if (!got) hlt();
+        }
+        tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x11, NULL, 0); /* FIN */
+    }
+    if (!closed) { kprintf("[net] download timed out (%u bytes)\n", dl_len); kfree(dl); return 0; }
+    /* parse HTTP response */
+    {
+        u8 *hdr_end = NULL;
+        u32 hdr_len = 0, clen = 0;
+        int has_cl = 0;
+        if (dl_len < 12 || memcmp(dl, "HTTP/", 5) != 0) { kprintf("[net] not an HTTP answer\n"); kfree(dl); return 0; }
+        if (dl[9] < '2' || dl[9] > '3') { kprintf("[net] HTTP error %c%c%c\n", dl[9], dl[10], dl[11]); kfree(dl); return 0; }
+        for (hdr_len = 0; hdr_len + 3 < dl_len; hdr_len++) {
+            if (dl[hdr_len] == '\r' && dl[hdr_len + 1] == '\n' && dl[hdr_len + 2] == '\r' && dl[hdr_len + 3] == '\n') {
+                hdr_end = dl + hdr_len + 4;
+                break;
+            }
+        }
+        if (!hdr_end) { kfree(dl); return 0; }
+        /* Content-Length (case-insensitive) */
+        {
+            u32 j;
+            for (j = 0; j + 15 < hdr_len; j++) {
+                if (dl[j] == '\n' && starts_ci((const char *)dl + j + 1, "content-length:")) {
+                    u32 k = j + 1 + 15;
+                    while (k < hdr_len && dl[k] == ' ') k++;
+                    while (k < hdr_len && dl[k] >= '0' && dl[k] <= '9') { clen = clen * 10 + (u32)(dl[k] - '0'); k++; }
+                    has_cl = 1;
+                    break;
+                }
+            }
+        }
+        body_len = dl_len - (u32)(hdr_end - dl);
+        if (has_cl && clen < body_len) body_len = clen;
+        body = hdr_end;
+        (void)i;
+        res = (u8 *)kmalloc(body_len + 1);
+        if (!res) { kfree(dl); return 0; }
+        if (body_len) memcpy(res, body, body_len);
+        res[body_len] = 0;
+        kfree(dl);
+    }
+    if (out) *out = res; else kfree(res);
+    if (outlen) *outlen = body_len;
+    kprintf("[net] fetched %u bytes from %s\n", body_len, url);
+    return 1;
+}
+
+/* ---------------- MAC address settings ---------------- */
+int net_init(void) { if (nic_ok) return 1; return e1000_init(); }
+const char *net_mac_text(void) {
+    static char b[20];
+    if (!net_init()) return "no network card";
+    mac_to_text(mac, b, sizeof(b));
+    return b;
+}
+/* spec: "default", "random" or "aa:bb:cc:dd:ee:ff" (also '-' separators) */
+int net_mac_set(const char *spec) {
+    u8 tmp[6];
+    char norm[20];
+    int i;
+    if (!spec || !spec[0]) return 0;
+    if (streq(spec, "default") || streq(spec, "random")) {
+        cfg_set("netmac", spec);
+    } else {
+        if (!parse_mac(spec, tmp)) return 0;
+        if (tmp[0] & 1) return 0;               /* must be a unicast address */
+        if (!(tmp[0] | tmp[1] | tmp[2] | tmp[3] | tmp[4] | tmp[5])) return 0;
+        mac_to_text(tmp, norm, sizeof(norm));
+        cfg_set("netmac", norm);
+    }
+    nic_ok = 0;                                 /* next network use starts the card again */
+    (void)i;
+    return 1;
+}
