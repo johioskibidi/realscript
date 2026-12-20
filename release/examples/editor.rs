@@ -40,6 +40,17 @@ mx = 0
 my = 0
 dragging = false
 wheelacc = 0
+sw = 960
+sh = 640
+rows = 21
+lastrows = 21
+statusy = 590
+trackh = 530
+nx = 696
+ox = 768
+sx = 848
+bw = 8
+pillx = 300
 w = 0
 wstep = 0
 textchanged = false
@@ -454,8 +465,20 @@ end
 
 every frame
   mw = monowidth(18)
+  bw = monowidth(14)
   mx = mousex()
   my = mousey()
+  sw = screenwidth()
+  sh = screenheight()
+  statusy = sh - 50
+  rows = floor((statusy - 90) / 24) + 1
+  if rows < 3
+    rows = 3
+  end
+  trackh = statusy - 60
+  nx = sw - 264
+  ox = sw - 192
+  sx = sw - 112
   ctrl = key("control") or keypressed("control")
   shiftdown = key("shift") or keypressed("shift")
 
@@ -486,7 +509,7 @@ every frame
   wantSave = false
   saveAs = false
   if clicked() and my < 44
-    if mx >= 618 and mx <= 682
+    if mx >= nx and mx <= nx + 64
       buf = []
       cursor = 1
       anchor = 1
@@ -499,12 +522,12 @@ every frame
       dragging = false
       msg = "New file"
       msgframes = 90
-    else if mx >= 690 and mx <= 762
+    else if mx >= ox and mx <= ox + 72
       openfile()
       dragging = false
       msg = "Choose a file..."
       msgframes = 90
-    else if mx >= 770 and mx <= 866
+    else if mx >= sx and mx <= sx + 96
       wantSave = true
       saveAs = true
       dragging = false
@@ -589,7 +612,7 @@ every frame
   end
 
   # Mouse: click to move the cursor, hold and drag to select
-  if clicked() and my >= 44 and my < 590
+  if clicked() and my >= 44 and my < statusy
     cursor = pos_at(buf, mx, my, scroll)
     anchor = cursor
     dragging = true
@@ -807,7 +830,7 @@ every frame
     end
   end
   total = line_at(buf, length(buf) + 1)
-  maxscroll = total - 21
+  maxscroll = total - rows
   if maxscroll < 0
     maxscroll = 0
   end
@@ -818,32 +841,30 @@ every frame
     scroll = 0
   end
   # Auto scroll: keep the cursor line on screen when the cursor moves or text changes
-  if ln != lastln or textchanged or forcefollow
+  if ln != lastln or textchanged or forcefollow or rows != lastrows
     if ln - 1 < scroll
       scroll = ln - 1
     end
-    if ln - 1 >= scroll + 21
-      scroll = ln - 21
+    if ln - 1 >= scroll + rows
+      scroll = ln - rows
     end
     if scroll < 0
       scroll = 0
     end
   end
   lastln = ln
+  lastrows = rows
   forcefollow = false
   if msgframes > 0
     msgframes = msgframes - 1
   end
 
   # ------------------------------ draw the window ------------------------------
-  rect(0, 0, 960, 640, "#0b0f14")
+  rect(0, 0, sw, sh, "#0b0f14")
 
   # Top bar
-  rect(0, 0, 960, 44, "#11161d")
-  circle(20, 22, 6, "#ff5f57")
-  circle(42, 22, 6, "#febc2e")
-  circle(64, 22, 6, "#28c840")
-  roundrect(94, 8, 236, 30, 8, "#0b0f14")
+  rect(0, 0, sw, 44, "#11161d")
+  roundrect(16, 8, 240, 30, 8, "#0b0f14")
   tabname = fname
   if length(tabname) > 22
     tabname = left_text(tabname, 19) + "..."
@@ -851,32 +872,32 @@ every frame
   if modified
     tabname = tabname + " *"
   end
-  mono(110, 29, tabname, 15, "#e6edf3")
+  mono(32, 29, tabname, 15, "#e6edf3")
 
   # Toolbar buttons
   newbg = "#1b2330"
-  if mx >= 618 and mx <= 682 and my < 44
+  if mx >= nx and mx <= nx + 64 and my < 44
     newbg = "#263244"
   end
-  roundrect(618, 8, 64, 30, 8, newbg)
-  mono(635, 28, "New", 14, "#c9d1d9")
+  roundrect(nx, 8, 64, 30, 8, newbg)
+  mono(nx + round((64 - 3 * bw) / 2), 28, "New", 14, "#c9d1d9")
   openbg = "#1b2330"
-  if mx >= 690 and mx <= 762 and my < 44
+  if mx >= ox and mx <= ox + 72 and my < 44
     openbg = "#263244"
   end
-  roundrect(690, 8, 72, 30, 8, openbg)
-  mono(706, 28, "Open", 14, "#c9d1d9")
+  roundrect(ox, 8, 72, 30, 8, openbg)
+  mono(ox + round((72 - 4 * bw) / 2), 28, "Open", 14, "#c9d1d9")
   savebg = "#1b2330"
-  if mx >= 770 and mx <= 866 and my < 44
+  if mx >= sx and mx <= sx + 96 and my < 44
     savebg = "#263244"
   end
-  roundrect(770, 8, 96, 30, 8, savebg)
-  mono(784, 28, "Save As", 14, "#c9d1d9")
-  rect(0, 43, 960, 1, "#1f2630")
+  roundrect(sx, 8, 96, 30, 8, savebg)
+  mono(sx + round((96 - 7 * bw) / 2), 28, "Save As", 14, "#c9d1d9")
+  rect(0, 43, sw, 1, "#1f2630")
 
   # Gutter
-  rect(0, 44, 62, 546, "#0d121a")
-  rect(62, 44, 1, 546, "#1b2330")
+  rect(0, 44, 62, statusy - 44, "#0d121a")
+  rect(62, 44, 1, statusy - 44, "#1b2330")
 
   # Text lines, with syntax colors and selection
   lines = split(join(buf, ""), "\n")
@@ -887,9 +908,9 @@ every frame
   for lineText in lines
     num = num + 1
     lineLen = length(lineText)
-    if num > scroll and num <= scroll + 21
+    if num > scroll and num <= scroll + rows
       if num == ln
-        roundrect(66, y - 20, 880, 24, 5, "#131c27")
+        roundrect(66, y - 20, sw - 80, 24, 5, "#131c27")
       end
       if has
         s1 = lo - lineStart
@@ -924,43 +945,46 @@ every frame
   end
 
   # Cursor
-  cy = 82 + (ln - 1 - scroll) * 24
-  rect(80 + col * mw, cy - 19, 2, 23, "#58a6ff")
+  if ln > scroll and ln <= scroll + rows
+    cy = 82 + (ln - 1 - scroll) * 24
+    rect(80 + col * mw, cy - 19, 2, 23, "#58a6ff")
+  end
 
   # Scrollbar
-  if total > 21
-    roundrect(944, 52, 6, 530, 3, "#151e29")
-    thumbh = 530 * 21 / total
+  if total > rows
+    roundrect(sw - 16, 52, 6, trackh, 3, "#151e29")
+    thumbh = trackh * rows / total
     if thumbh < 32
       thumbh = 32
     end
     if maxscroll < 1
       maxscroll = 1
     end
-    thumby = 52 + (530 - thumbh) * scroll / maxscroll
-    roundrect(944, thumby, 6, thumbh, 3, "#3b4756")
+    thumby = 52 + (trackh - thumbh) * scroll / maxscroll
+    roundrect(sw - 16, thumby, 6, thumbh, 3, "#3b4756")
   end
 
   # Status bar
-  rect(0, 590, 960, 50, "#11161d")
-  rect(0, 590, 960, 1, "#1f2630")
+  rect(0, statusy, sw, 50, "#11161d")
+  rect(0, statusy, sw, 1, "#1f2630")
   statustext = "Ln " + str(ln) + ", Col " + str(col + 1)
   if has
     statustext = statustext + "   (" + str(hi - lo) + " selected)"
   end
-  mono(20, 622, statustext, 15, "#8b949e")
+  mono(20, statusy + 32, statustext, 15, "#8b949e")
   shortmsg = msg
   if length(shortmsg) > 30
     shortmsg = left_text(shortmsg, 27) + "..."
   end
+  pillx = round(sw / 2) - 165
   if msgframes > 0
-    roundrect(300, 603, 330, 28, 14, "#12351f")
-    mono(320, 622, shortmsg, 14, "#7ee787")
+    roundrect(pillx, statusy + 13, 330, 28, 14, "#12351f")
+    mono(pillx + 20, statusy + 32, shortmsg, 14, "#7ee787")
   else if sug != ""
-    roundrect(300, 603, 330, 28, 14, "#1f6feb")
-    mono(320, 622, "Tab  ->  " + sug, 14, "#ffffff")
+    roundrect(pillx, statusy + 13, 330, 28, 14, "#1f6feb")
+    mono(pillx + 20, statusy + 32, "Tab  ->  " + sug, 14, "#ffffff")
   else
-    mono(300, 622, "Tab: autocomplete or 2 spaces", 14, "#6e7681")
+    mono(pillx + 20, statusy + 32, "Tab: autocomplete or 2 spaces", 14, "#6e7681")
   end
-  mono(800, 622, "UTF-8   RealScript", 14, "#8b949e")
+  mono(sw - 160, statusy + 32, "UTF-8   RealScript", 14, "#8b949e")
 end

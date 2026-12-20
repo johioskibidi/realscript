@@ -1,4 +1,4 @@
-# RealScript 1.7.1
+# RealScript 1.7.2
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -117,8 +117,9 @@ Make a game playable with keyboard and mouse input in `every frame`:
 Try `realscript examples/pong.rs run` for a complete playable Pong game.
 
 Add `fullapp = true` to a game or app script to show only the canvas. The page
-heading and the "Made with RealScript" badge are removed, and the canvas fills
-the window. `realscript examples/editor.rs run` shows a full text editor made
+heading and the "Made with RealScript" badge are removed. A live app fills the
+whole window at its real size (not stretched). Use `screenwidth()` and
+`screenheight()` to get that size. `realscript examples/editor.rs run` shows a full text editor made
 this way, with syntax colors, mouse selection, Open and Save As, undo and redo,
 and Tab autocomplete.
 
@@ -158,6 +159,7 @@ every frame ... end            draw each frame:
                                 3D: camera, box, sphere, model, label
 input (in a game)              key("left"), keypressed("space"), mousex(), mousey(),
                                 mousedown(), clicked(), wheel()
+                                screenwidth(), screenheight() (canvas or window size)
 n = fetchfile("http://...", "file")   download a file (http only)
 ok = fetchaudio("http://...", "song") download and check a sound file
 ok = fetchvideo("http://...", "clip") download and check a video file

@@ -475,7 +475,7 @@ normal browser opens it.
 | `gui = enabled` | | Turn the page on. `gui = disabled` turns it off. |
 | `title = "..."` | `title = "My Page"` | Big heading and window title. |
 | `theme = dark` | or `theme = light` | Page colors. |
-| `fullapp = true` | | Show only the game or app. No page heading and no "Made with RealScript" badge. |
+| `fullapp = true` | | Show only the game or app. No page heading and no "Made with RealScript" badge. A live app fills the whole window at its real size. |
 | `color = "#dbe7f5"` | | Default game text color. |
 | `background = "#101830"` | | Game background color. |
 | `width = 800` | `height = 600` | Game size. From 100 to 2000. |
@@ -544,8 +544,12 @@ with an HTML canvas player and opens it. The player shows the frames in your
 app window at `fps` frames per second.
 
 Add `fullapp = true` to show only the canvas. The page heading and the "Made with
-RealScript" badge are removed, and the canvas fills the whole window. This is
-good for apps and editors like `examples/editor.rs`.
+RealScript" badge are removed. In a live game (one that uses keyboard or mouse
+input), the canvas fills the whole window and draws at the real window size, so
+nothing is stretched. `screenwidth()` and `screenheight()` give that size in game
+pixels. An animated game without input keeps its `width` and `height` and is
+centered in the window. This is good for apps and editors like
+`examples/editor.rs`.
 
 Use `mode = "2d"` for flat 2D drawing (rectangles, circles, pictures) and
 `mode = "3d"` for 3D drawing (boxes, spheres, models, a camera). If you do not
@@ -625,6 +629,7 @@ in 2D games and in 3D games.
 | `mousedown()` | `true` while the mouse button is held down after a press on the game. |
 | `clicked()` | `true` only on the frame when the mouse button goes down on the game. |
 | `wheel()` | How far the mouse wheel moved this frame. Positive when you scroll down. It is 0 when the wheel did not move. |
+| `screenwidth()`, `screenheight()` | The canvas size in game pixels. In a `fullapp` live app this is the real window size. |
 
 ```
 # Move a ball with the arrow keys. Move it up and down with the mouse.
@@ -794,7 +799,7 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/blockworld.rs` | A block-style world with a walking block player. |
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
-| `examples/editor.rs` | A live text editor with syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
+| `examples/editor.rs` | A live text editor that fills the window. It has syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
 
 More commands to try in the REPL (`realscript repl`):
 
