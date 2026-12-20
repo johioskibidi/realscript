@@ -1944,7 +1944,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function KN(k){k=String(k).toLowerCase();if(k===' '||k==='space'||k==='spacebar')return 'space';if(k==='arrowleft'||k==='leftarrow')return 'left';if(k==='arrowright'||k==='rightarrow')return 'right';if(k==='arrowup'||k==='uparrow')return 'up';if(k==='arrowdown'||k==='downarrow')return 'down';if(k==='esc')return 'escape';if(k==='return')return 'enter';if(k==='ctrl')return 'control';return k;}\n");
     sb_add(b, "function EK(e){var k=e.key;if(!k||k==='Unidentified'){k=e.code||'';if(k.indexOf('Key')===0)k=k.slice(3);else if(k.indexOf('Digit')===0)k=k.slice(5);}return KN(k);}\n");
     sb_add(b, "var KF=null;function ensureKeyFocus(){try{if(!KF){KF=document.createElement('textarea');KF.setAttribute('autocapitalize','off');KF.setAttribute('autocorrect','off');KF.setAttribute('autocomplete','off');KF.setAttribute('spellcheck','false');KF.setAttribute('aria-hidden','true');KF.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;border:0;padding:0;margin:0;resize:none;overflow:hidden;z-index:-1';KF.addEventListener('input',function(){KF.value='';});document.body.appendChild(KF);}KF.focus({preventScroll:true});}catch(e){try{if(KF)KF.focus();}catch(_){}}}\n");
-    sb_add(b, "function onKey(e){var k=EK(e);if(!KEY[k])PRESS[k]=true;KEY[k]=true;if(k==='space'||k==='tab'||k==='backspace'||k==='left'||k==='right'||k==='up'||k==='down')e.preventDefault();}\n");
+    sb_add(b, "function onKey(e){var k=EK(e);if(!KEY[k])PRESS[k]=true;KEY[k]=true;if(k==='space'||k==='tab'||k==='backspace'||k==='left'||k==='right'||k==='up'||k==='down'||((e.ctrlKey||e.metaKey)&&k==='u'))e.preventDefault();}\n");
     sb_add(b, "window.addEventListener('keydown',onKey);document.addEventListener('keydown',onKey);\n");
     sb_add(b, "window.addEventListener('keyup',function(e){KEY[EK(e)]=false;});\n");
     sb_add(b, "window.addEventListener('blur',function(){KEY={};MD=false;});\n");
@@ -2604,7 +2604,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.8.5 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.8.6 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2673,7 +2673,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.8.5 - the easy language that makes pages and games.\n"
+"RealScript 1.8.6 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -2767,11 +2767,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.8.5\nType: realscript help\n");
+        printf("RealScript 1.8.6\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.5\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.6\n"); return 0; }
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }

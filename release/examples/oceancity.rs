@@ -1,10 +1,10 @@
 # Ocean City - an open-world 3D city game made in RealScript.
 # An original game, not a GTA game. Explore a big island on foot, drive cars,
 # sail boats, walk into buildings, deliver parcels, and set your own waypoints.
-# Click the game to lock the mouse. Esc frees the mouse.
+# Click the game to lock the mouse. Ctrl+U pauses the game and frees the mouse.
 # Keys: WASD move or drive. Shift run or brake. Space jump.
 #       F enter or leave a car or boat. M map (click the map to set a waypoint).
-#       C clear waypoint. R reset. Esc free mouse.
+#       C clear waypoint. Ctrl+U pause menu. LMB shoot. R reload. 1-0 / Q E / wheel pick gun.
 
 game = enabled
 mode = "3d"
@@ -41,6 +41,34 @@ mapon = 0
 sw = 1280
 sh = 720
 up = 0
+
+# menu state: 0 = main menu, 1 = playing, 2 = paused
+menustate = 0
+showctrl = 0
+mnx = 0
+mny = 0
+mhot = 0
+cliclock = 0
+orbitang = 0
+
+# guns and effects
+guni = 1
+gammo = 15
+gcool = 0
+greload = 0
+wflash = 0
+wflx = 0
+wfly = 0
+wflz = 0
+hitmark = 0
+shake = 0
+panic9 = 0
+hitcount = 0
+trig = false
+gunsel = 1
+mw9 = 0
+shots = []
+parts = []
 
 fw = 0
 st = 0
@@ -206,7 +234,7 @@ vroads = [0 - 180, 0 - 120, 0 - 60, 0, 60, 120, 180]
 # Buildings: [center x, center z, width, depth, height, color]
 plan = []
 # Blocks with an enterable room, a park or the beach do not get tall buildings.
-roomcells = [[0 - 30, 30], [30, 30], [0 - 30, 0 - 30], [90, 0 - 30]]
+roomcells = [[0 - 30, 30], [30, 30], [0 - 30, 0 - 30], [90, 0 - 30], [0 - 90, 30], [0 - 90, 0 - 30], [90, 30], [0 - 30, 90], [30, 90], [0 - 150, 30], [30, 0 - 90], [0 - 150, 0 - 30], [90, 0 - 90], [0 - 90, 90]]
 parkcells = [[0 - 150, 0 - 90], [150, 0 - 90], [0 - 150, 150], [90, 0 - 150]]
 beachcells = [[150, 0 - 30], [150, 30], [150, 90]]
 pcolors = ["#6b7280", "#7c8594", "#8b8d98", "#a1887f", "#b08968", "#9aa0ad", "#64748b", "#8d6e63", "#8a99ad", "#b9a48f", "#77828f", "#a3918a"]
@@ -289,6 +317,16 @@ rooms = put(rooms, [0 - 28, 26, 16, 12, 4.6, "#d9b98a", "#8b3a2a", "#c9c3b6"])
 rooms = put(rooms, [28, 28, 18, 14, 5.0, "#9aa5b1", "#475569", "#aab2bd"])
 rooms = put(rooms, [0 - 30, 0 - 28, 16, 12, 6.0, "#b08968", "#6b4423", "#c2b8a3"])
 rooms = put(rooms, [90, 0 - 30, 22, 16, 7.0, "#cbd5e1", "#334155", "#d6d3d1"])
+rooms = put(rooms, [0 - 90, 28, 18, 14, 5.2, "#f1d4b4", "#9a3412", "#d9c7b8"])
+rooms = put(rooms, [0 - 90, 0 - 28, 16, 12, 4.8, "#94a3b8", "#1f2937", "#b8c2cc"])
+rooms = put(rooms, [90, 30, 18, 14, 6.0, "#e2e8f0", "#991b1b", "#cfd8e3"])
+rooms = put(rooms, [0 - 30, 90, 18, 12, 5.5, "#d6c3a5", "#334155", "#c9c2b2"])
+rooms = put(rooms, [30, 90, 16, 14, 4.6, "#f3c6d3", "#831843", "#e3d5db"])
+rooms = put(rooms, [0 - 150, 30, 20, 14, 5.8, "#9ca3af", "#7c2d12", "#b7bcc4"])
+rooms = put(rooms, [30, 0 - 90, 18, 12, 4.8, "#fca5a5", "#7f1d1d", "#d6c7c2"])
+rooms = put(rooms, [0 - 150, 0 - 28, 14, 12, 4.4, "#c4b5fd", "#3730a3", "#cbc7e3"])
+rooms = put(rooms, [90, 0 - 90, 20, 14, 6.4, "#67e8f9", "#155e75", "#bfe3ea"])
+rooms = put(rooms, [0 - 90, 90, 16, 12, 4.6, "#fcd34d", "#78350f", "#d9cdb8"])
 
 # Tree spots: [x, z]
 trees = []
@@ -352,20 +390,47 @@ traf = put(traf, [0 - 58.2, 0 - 70, 0 - 1, 1, 0.22, "#38bdf8", pi])
 traf = put(traf, [118.2, 0 - 30, 1, 1, 0.26, "#d946ef", 0])
 traf = put(traf, [0 - 178.2, 60, 0 - 1, 1, 0.24, "#fb923c", pi])
 
-# People on the street: [block x, block z, start on the loop, step, shirt color]
+# People on the street: [block x, block z, loop pos, step, shirt, x, z, heading,
+#   state, vx, vz, vy, lift, spin, timer].  state 0 walks, state 1 is ragdoll physics.
 peds = []
-peds = put(peds, [0 - 30, 30, 12, 0.05, "#e11d48"])
-peds = put(peds, [30, 30, 64, 0.045, "#2563eb"])
-peds = put(peds, [0 - 30, 0 - 30, 118, 0.055, "#16a34a"])
-peds = put(peds, [0 - 90, 30, 150, 0.04, "#d97706"])
-peds = put(peds, [30, 0 - 90, 30, 0.05, "#7c3aed"])
-peds = put(peds, [0 - 90, 0 - 90, 96, 0.042, "#0891b2"])
-peds = put(peds, [90, 90, 70, 0.05, "#be185d"])
-peds = put(peds, [0 - 150, 0 - 30, 15, 0.048, "#4d7c0f"])
-peds = put(peds, [150, 90, 100, 0.044, "#b45309"])
-peds = put(peds, [90, 0 - 30, 134, 0.052, "#1d4ed8"])
-peds = put(peds, [0 - 90, 90, 46, 0.047, "#0f766e"])
-peds = put(peds, [150, 0 - 30, 86, 0.043, "#c2410c"])
+peds = put(peds, [0 - 30, 30, 12, 0.05, "#e11d48", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 30, 30, 25, 0.05, "#f97316", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [30, 30, 64, 0.045, "#2563eb", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 30, 0 - 30, 118, 0.055, "#16a34a", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 90, 30, 150, 0.04, "#d97706", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [30, 0 - 90, 30, 0.05, "#7c3aed", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 90, 0 - 90, 96, 0.042, "#0891b2", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [90, 90, 70, 0.05, "#be185d", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 150, 0 - 30, 15, 0.048, "#4d7c0f", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [150, 90, 100, 0.044, "#b45309", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [90, 0 - 30, 134, 0.052, "#1d4ed8", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 90, 90, 46, 0.047, "#0f766e", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [150, 0 - 30, 86, 0.043, "#c2410c", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [30, 0 - 30, 20, 0.05, "#dc2626", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 90, 0 - 30, 80, 0.046, "#0ea5e9", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [90, 30, 40, 0.052, "#f59e0b", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [30, 90, 120, 0.048, "#10b981", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 150, 30, 60, 0.044, "#f472b6", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+peds = put(peds, [0 - 90, 90, 100, 0.05, "#6366f1", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+
+# Weapons: [name, pellets, mag, cooldown, spread, speed, auto, blast, barrel,
+#   body color, tracer color, knock]
+guns = []
+guns = put(guns, ["Pistol 9mm", 1, 15, 12, 0.012, 3.6, 0, 0, 0.32, "#475569", "#fde68a", 0.7])
+guns = put(guns, ["Desert Eagle", 1, 8, 24, 0.008, 4.0, 0, 0, 0.42, "#cbd5e1", "#fde68a", 1.1])
+guns = put(guns, ["Revolver .44", 1, 6, 30, 0.008, 3.8, 0, 0, 0.46, "#78716c", "#fbbf24", 1.3])
+guns = put(guns, ["SMG-9", 1, 30, 5, 0.035, 3.8, 1, 0, 0.5, "#334155", "#fef08a", 0.6])
+guns = put(guns, ["TEC-9", 1, 24, 4, 0.045, 3.7, 1, 0, 0.45, "#1f2937", "#fef08a", 0.55])
+guns = put(guns, ["Assault Rifle", 1, 30, 5, 0.022, 4.4, 1, 0, 0.85, "#374151", "#fde68a", 0.8])
+guns = put(guns, ["AK-74", 1, 30, 5, 0.026, 4.3, 1, 0, 0.9, "#78350f", "#fcd34d", 0.85])
+guns = put(guns, ["Bullpup", 1, 30, 5, 0.018, 4.5, 1, 0, 0.75, "#0f766e", "#ccfbf1", 0.75])
+guns = put(guns, ["Combat Shotgun", 7, 8, 28, 0.09, 4.0, 0, 0, 0.95, "#7c2d12", "#fdba74", 1.2])
+guns = put(guns, ["Pump Shotgun", 8, 6, 42, 0.11, 4.0, 0, 0, 1.05, "#451a03", "#fdba74", 1.4])
+guns = put(guns, ["Sniper Rifle", 1, 5, 55, 0.002, 5.0, 0, 0, 1.35, "#14532d", "#a7f3d0", 1.6])
+guns = put(guns, ["LMG", 1, 80, 3, 0.04, 4.6, 1, 0, 1.0, "#3f3f46", "#fde68a", 0.7])
+guns = put(guns, ["Minigun", 1, 150, 2, 0.055, 4.8, 1, 0, 1.1, "#27272a", "#fef9c3", 0.6])
+guns = put(guns, ["Rocket Launcher", 1, 1, 70, 0.008, 2.2, 0, 6.5, 1.3, "#365314", "#fb923c", 1.6])
+guns = put(guns, ["Grenade Launcher", 1, 2, 48, 0.015, 2.0, 0, 5.0, 0.95, "#1e3a8a", "#fdba74", 1.3])
 
 # Boats: [x, z, heading in radians, color]
 boats = []
@@ -534,6 +599,9 @@ for r in rooms
   blocks = put(blocks, [rx - hw + 1.5, rx - hw + 3.7, rz - 3.25, rz + 1.25, 1.2])
   solids = put(solids, [rx + hw - 1.6, 0.9, rz, 1.2, 1.8, rd - 4.5, 0, "#5b6472"])
   blocks = put(blocks, [rx + hw - 2.2, rx + hw - 1.0, rz - (rd - 4.5) / 2, rz + (rd - 4.5) / 2, 1.9])
+  # warm ceiling light and a door mat just inside the gold door
+  solids = put(solids, [rx, rh - 0.16, rz, rw * 0.42, 0.14, rd * 0.24, 0, "#fde68a"])
+  floors = put(floors, [rx - 1.5, rz + hd - 2.0, rx + 1.5, rz + hd - 0.5, 0.108, "#b45309"])
 end
 
 # trees: trunk is a solid box, the leaves are drawn as round green spheres
@@ -689,8 +757,14 @@ command drawcar(cx, cz, ang, col)
   rbox(cx - mx1, 1.3, cz - mz1, 0.22, 0.12, 0.26, dg, col)
 end
 
+# Put a walking person into ragdoll physics: [ped, kick x, kick z, lift, spin]
+command launchped(pe, kvx, kvz, kvup, kspin)
+  return [pe[1], pe[2], pe[3], pe[4], pe[5], pe[6], pe[7], pe[8], 1, kvx, kvz, kvup, 0.03, kspin, 420]
+end
+
 # A walking person with moving arms and legs. A simple shape is used far away.
-command drawperson(cx, cz, yo, ang, ph, amp, shirt, sleeve, pants, skin, hair)
+# When glen is above 0 the person holds a gun and aims it forward.
+command drawperson(cx, cz, yo, ang, ph, amp, shirt, sleeve, pants, skin, hair, glen, gcol)
   dg = ang * 180 / pi
   p1x = sin(ang)
   p1z = cos(ang)
@@ -714,14 +788,63 @@ command drawperson(cx, cz, yo, ang, ph, amp, shirt, sleeve, pants, skin, hair)
   rbox(cx - fx * 0.85 - sx, yo + 0.09, cz - fz * 0.85 - sz, 0.25, 0.16, 0.4, dg, "#111827")
   # torso, arms, head and hair
   rbox(cx, yo + 1.18, cz, 0.62, 0.7, 0.36, dg, shirt)
-  ax = p1x * 0.14 * sw
-  az = p1z * 0.14 * sw
-  asx = p1z * 0.44
-  asz = 0 - p1x * 0.44
-  rbox(cx - ax + asx, yo + 1.14, cz - az + asz, 0.18, 0.62, 0.24, dg, sleeve)
-  rbox(cx + ax - asx, yo + 1.14, cz + az - asz, 0.18, 0.62, 0.24, dg, sleeve)
+  if glen > 0
+    # both arms reach forward to hold the gun
+    rbox(cx + p1z * 0.3 + p1x * 0.36, yo + 1.28, cz - p1x * 0.3 + p1z * 0.36, 0.18, 0.2, 0.62, dg, sleeve)
+    rbox(cx - p1z * 0.3 + p1x * 0.36, yo + 1.28, cz + p1x * 0.3 + p1z * 0.36, 0.18, 0.2, 0.62, dg, sleeve)
+  else
+    ax = p1x * 0.14 * sw
+    az = p1z * 0.14 * sw
+    asx = p1z * 0.44
+    asz = 0 - p1x * 0.44
+    rbox(cx - ax + asx, yo + 1.14, cz - az + asz, 0.18, 0.62, 0.24, dg, sleeve)
+    rbox(cx + ax - asx, yo + 1.14, cz + az - asz, 0.18, 0.62, 0.24, dg, sleeve)
+  end
   rbox(cx, yo + 1.76, cz, 0.38, 0.4, 0.38, dg, skin)
   rbox(cx, yo + 1.97, cz, 0.42, 0.14, 0.42, dg, hair)
+  if glen > 0
+    # gun in the right hand: receiver, barrel, magazine and grip
+    gx = cx + p1z * 0.38
+    gz = cz - p1x * 0.38
+    rbox(gx + p1x * 0.62, yo + 1.36, gz + p1z * 0.62, 0.2, 0.24, 0.56, dg, gcol)
+    rbox(gx + p1x * (0.86 + glen / 2), yo + 1.39, gz + p1z * (0.86 + glen / 2), 0.1, 0.1, glen, dg, "#111827")
+    rbox(gx + p1x * 0.5, yo + 1.15, gz + p1z * 0.5, 0.14, 0.28, 0.18, dg, "#0f172a")
+    rbox(gx + p1x * 0.38, yo + 1.2, gz + p1z * 0.38, 0.13, 0.24, 0.15, dg, "#111827")
+  end
+end
+
+# A person lying on the ground after a hit, sliding with physics.
+command drawdowned(cx, cz, lift, ang, shirt, sleeve, pants, skin, hair)
+  dg = ang * 180 / pi
+  p1x = sin(ang)
+  p1z = cos(ang)
+  ground(cx - 0.7, cz - 0.7, cx + 0.7, cz + 0.7, 0.083, "rgba(0,0,0,0.18)")
+  # torso and head flat on the ground
+  rbox(cx, lift + 0.26, cz, 0.68, 0.36, 0.74, dg, shirt)
+  rbox(cx + p1x * 0.6, lift + 0.24, cz + p1z * 0.6, 0.4, 0.34, 0.4, dg, skin)
+  rbox(cx + p1x * 0.64, lift + 0.42, cz + p1z * 0.64, 0.42, 0.12, 0.32, dg, hair)
+  # arms spread out to both sides
+  rbox(cx + p1z * 0.66 + p1x * 0.14, lift + 0.17, cz - p1x * 0.66 + p1z * 0.14, 0.62, 0.2, 0.22, dg, sleeve)
+  rbox(cx - p1z * 0.66 + p1x * 0.14, lift + 0.17, cz + p1x * 0.66 + p1z * 0.14, 0.62, 0.2, 0.22, dg, sleeve)
+  # legs and shoes stretched out behind
+  rbox(cx + p1z * 0.18 - p1x * 0.66, lift + 0.17, cz - p1x * 0.18 - p1z * 0.66, 0.24, 0.28, 0.8, dg, pants)
+  rbox(cx - p1z * 0.18 - p1x * 0.66, lift + 0.17, cz + p1x * 0.18 - p1z * 0.66, 0.24, 0.28, 0.8, dg, pants)
+  rbox(cx + p1z * 0.18 - p1x * 1.12, lift + 0.13, cz - p1x * 0.18 - p1z * 1.12, 0.26, 0.2, 0.38, dg, "#111827")
+  rbox(cx - p1z * 0.18 - p1x * 1.12, lift + 0.13, cz + p1x * 0.18 - p1z * 1.12, 0.26, 0.2, 0.38, dg, "#111827")
+end
+
+# A menu button that glows gold when the mouse is over it.
+command button(x, y, w, h, txt, hot)
+  tw = length(txt) * 14
+  tx9 = x + (w - tw) / 2
+  if hot > 0
+    roundrect(x, y, w, h, 14, "rgba(254,240,138,0.5)")
+    roundrect(x + 2, y + 2, w - 4, h - 4, 12, "#fbbf24")
+    label(tx9, y + h / 2 + 9, txt, 24, "#111827")
+  else
+    panel(x, y, w, h, 14)
+    label(tx9, y + h / 2 + 9, txt, 24, "#f8fafc")
+  end
 end
 
 # A glassy HUD panel with a thin light border.
@@ -732,81 +855,210 @@ end
 
 # ------------------------------- every frame -------------------------------
 every frame
-  t = t + 1
   sw = screenwidth()
   sh = screenheight()
   bcx = sw / 2
   bcy = sh / 2
   bs = 240 / 225
+  mnx = mousex()
+  mny = mousey()
+  cliclock = 0
+  if menustate != 2
+    t = t + 1
+  end
 
-  if mapon == 0
-    lockmouse()
-  else
+  # Ctrl+U pauses or resumes the game and frees or locks the mouse
+  if menustate == 1 and key("control") and keypressed("u")
+    menustate = 2
+    mapon = 0
     unlockmouse()
+    msgframes = 0
+  else if menustate == 2 and key("control") and keypressed("u")
+    menustate = 1
+    lockmouse()
   end
 
-  # mouse look (not while the map is open)
-  mdx = movedx()
-  mdy = movedy()
-  if mapon == 0
-    cyaw = cyaw - mdx * 0.0032
-    cpitch = cpitch - mdy * 0.0026
-  end
-  if cpitch < 0.03
-    cpitch = 0.03
-  end
-  if cpitch > 1.05
-    cpitch = 1.05
-  end
-
-  if keypressed("m")
-    if mapon == 0
-      mapon = 1
-    else
-      mapon = 0
+  if menustate == 1
+    if gcool > 0
+      gcool = gcool - 1
+    end
+    if greload > 0
+      greload = greload - 1
+    end
+    if wflash > 0
+      wflash = wflash - 1
+    end
+    if hitmark > 0
+      hitmark = hitmark - 1
+    end
+    if shake > 0
+      shake = shake - 1
+    end
+    if panic9 > 0
+      panic9 = panic9 - 1
     end
   end
 
-  # clear the waypoint with C
-  if keypressed("c") and wayon > 0
-    wayon = 0
-    msg = "Waypoint cleared"
-    msgframes = 100
-  end
+  if menustate == 1
+    if mapon == 0
+      lockmouse()
+    else
+      unlockmouse()
+    end
 
-  # click the open map to set a waypoint
-  if mapon > 0 and clicked()
-    mmx = mousex()
-    mmy = mousey()
-    if abs(mmx - bcx) < 240 and abs(mmy - bcy) < 240
-      wxw = (mmx - bcx) / bs
-      wzw = (mmy - bcy) / bs
-      if abs(wxw) < 212 and abs(wzw) < 212
-        wayx = wxw
-        wayz = wzw
-        wayon = 1
-        msg = "Waypoint set"
-        msgframes = 100
+    # mouse look (not while the map is open)
+    mdx = movedx()
+    mdy = movedy()
+    if mapon == 0
+      cyaw = cyaw - mdx * 0.0032
+      cpitch = cpitch - mdy * 0.0026
+    end
+    if cpitch < 0.03
+      cpitch = 0.03
+    end
+    if cpitch > 1.05
+      cpitch = 1.05
+    end
+
+    if keypressed("m")
+      if mapon == 0
+        mapon = 1
+        unlockmouse()
+      else
+        mapon = 0
+        lockmouse()
+      end
+    end
+
+    # clear the waypoint with C
+    if keypressed("c") and wayon > 0
+      wayon = 0
+      msg = "Waypoint cleared"
+      msgframes = 100
+    end
+
+    # click the open map to set a waypoint
+    if mapon > 0 and clicked()
+      mmx = mousex()
+      mmy = mousey()
+      if abs(mmx - bcx) < 240 and abs(mmy - bcy) < 240
+        wxw = (mmx - bcx) / bs
+        wzw = (mmy - bcy) / bs
+        if abs(wxw) < 212 and abs(wzw) < 212
+          wayx = wxw
+          wayz = wzw
+          wayon = 1
+          msg = "Waypoint set"
+          msgframes = 100
+        end
+      end
+    end
+  else if menustate == 2
+    # ------------------------- pause menu buttons -------------------------
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy - 104 and mny < bcy - 44
+      lockmouse()
+      if clicked()
+        menustate = 1
+        cliclock = 1
+      end
+    else
+      unlockmouse()
+      if clicked()
+        if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy - 32 and mny < bcy + 28
+          vmode = 0
+          veh = 0
+          speed = 0
+          px = 0 - 34
+          py = 0
+          pz = 3.2
+          pvy = 0
+          pang = 0
+          cyaw = pi / 2
+          cpitch = 0.24
+          mapon = 0
+          hitmark = 0
+          shake = 0
+          panic9 = 0
+          hitcount = 0
+          shots = []
+          parts = []
+          np = []
+          for pd in peds
+            np = put(np, [pd[1], pd[2], pd[3], pd[4], pd[5], pd[6], pd[7], pd[8], 0, 0, 0, 0, 0, 0, 0])
+          end
+          peds = np
+          menustate = 1
+          cliclock = 1
+          msg = "Back at the start"
+          msgframes = 90
+          lockmouse()
+        else if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy + 40 and mny < bcy + 100
+          menustate = 0
+          showctrl = 0
+          mapon = 0
+          wayon = 0
+          unlockmouse()
+          cliclock = 1
+        end
+      end
+    end
+  else
+    # ------------------------- main menu buttons -------------------------
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy - 4 and mny < bcy + 58
+      lockmouse()
+      if clicked()
+        vmode = 0
+        veh = 0
+        speed = 0
+        px = 0 - 34
+        py = 0
+        pz = 3.2
+        pvy = 0
+        pang = 0
+        cyaw = pi / 2
+        cpitch = 0.24
+        mapon = 0
+        wayon = 0
+        cash = 0
+        score = 0
+        spoti = 1
+        gammo = guns[guni][3]
+        gcool = 0
+        greload = 0
+        wflash = 0
+        hitmark = 0
+        shake = 0
+        panic9 = 0
+        hitcount = 0
+        shots = []
+        parts = []
+        np = []
+        for pd in peds
+          np = put(np, [pd[1], pd[2], pd[3], pd[4], pd[5], pd[6], pd[7], pd[8], 0, 0, 0, 0, 0, 0, 0])
+        end
+        peds = np
+        menustate = 1
+        showctrl = 0
+        cliclock = 1
+        msg = "Welcome to Ocean City"
+        msgframes = 140
+        lockmouse()
+      end
+    else
+      unlockmouse()
+      if clicked()
+        if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy + 70 and mny < bcy + 120
+          if showctrl == 1
+            showctrl = 0
+          else
+            showctrl = 1
+          end
+        end
       end
     end
   end
 
-  if keypressed("r")
-    vmode = 0
-    veh = 0
-    speed = 0
-    px = 0 - 34
-    py = 0
-    pz = 3.2
-    pvy = 0
-    pang = 0
-    cyaw = pi / 2
-    cpitch = 0.24
-    msg = "Back at the start"
-    msgframes = 90
-  end
-
-  if mapon == 0 and vmode == 0
+  if menustate == 1 and mapon == 0 and vmode == 0
     # ------------------------- walking -------------------------
     fw = 0
     st = 0
@@ -903,7 +1155,7 @@ every frame
       end
     end
 
-  else if mapon == 0 and vmode == 1
+  else if menustate == 1 and mapon == 0 and vmode == 1
     # ------------------------- car driving -------------------------
     if key("w") or key("up")
       speed = speed + 0.2
@@ -944,6 +1196,44 @@ every frame
     else
       speed = 0 - speed * 0.15
     end
+    # run people over: box test in car space, then launch them with physics
+    if abs(speed) > 0.08
+      np = []
+      for pd in peds
+        if pd[9] == 0
+          ddx = pd[6] - px
+          ddz = pd[7] - pz
+          if ddx * ddx + ddz * ddz < 16
+            carf9 = ddx * sin(pang) + ddz * cos(pang)
+            cars9 = ddx * cos(pang) - ddz * sin(pang)
+            if abs(carf9) < 2.95 and abs(cars9) < 1.85
+              kvx9 = sin(pang) * speed * 1.35 + cos(pang) * cars9 * 0.35
+              kvz9 = cos(pang) * speed * 1.35 - sin(pang) * cars9 * 0.35
+              kvy9 = 0.24 + abs(speed) * 0.34
+              ksp9 = 0.09 + abs(speed) * 0.22
+              if cars9 < 0
+                ksp9 = 0 - ksp9
+              end
+              np = put(np, launchped(pd, kvx9, kvz9, kvy9, ksp9))
+              speed = speed * 0.82
+              hitcount = hitcount + 1
+              shake = 10
+              hitmark = 12
+              panic9 = 240
+              msg = "You ran someone over!"
+              msgframes = 70
+            else
+              np = put(np, pd)
+            end
+          else
+            np = put(np, pd)
+          end
+        else
+          np = put(np, pd)
+        end
+      end
+      peds = np
+    end
     if keypressed("f")
       ox = px + cos(pang) * 2.8
       oz = pz - sin(pang) * 2.8
@@ -968,7 +1258,7 @@ every frame
       end
     end
 
-  else if mapon == 0 and vmode == 2
+  else if menustate == 1 and mapon == 0 and vmode == 2
     # ------------------------- boat driving -------------------------
     if key("w") or key("up")
       speed = speed + 0.14
@@ -1035,8 +1325,138 @@ every frame
     end
   end
 
+  # ------------------------- weapons -------------------------
+  if menustate == 1 and mapon == 0
+    gunsel = guni
+    if keypressed("1")
+      gunsel = 1
+    end
+    if keypressed("2")
+      gunsel = 2
+    end
+    if keypressed("3")
+      gunsel = 3
+    end
+    if keypressed("4")
+      gunsel = 4
+    end
+    if keypressed("5")
+      gunsel = 5
+    end
+    if keypressed("6")
+      gunsel = 6
+    end
+    if keypressed("7")
+      gunsel = 7
+    end
+    if keypressed("8")
+      gunsel = 8
+    end
+    if keypressed("9")
+      gunsel = 9
+    end
+    if keypressed("0")
+      gunsel = 10
+    end
+    if keypressed("q")
+      gunsel = gunsel - 1
+      if gunsel < 1
+        gunsel = length(guns)
+      end
+    end
+    if keypressed("e")
+      gunsel = gunsel + 1
+      if gunsel > length(guns)
+        gunsel = 1
+      end
+    end
+    mw9 = wheel()
+    if mw9 > 0
+      gunsel = gunsel + 1
+      if gunsel > length(guns)
+        gunsel = 1
+      end
+    end
+    if mw9 < 0
+      gunsel = gunsel - 1
+      if gunsel < 1
+        gunsel = length(guns)
+      end
+    end
+    if gunsel < 1
+      gunsel = 1
+    end
+    if gunsel > length(guns)
+      gunsel = length(guns)
+    end
+    if gunsel != guni
+      guni = gunsel
+      gammo = guns[guni][3]
+      greload = 0
+      gcool = 6
+    end
+    if keypressed("r") and greload <= 0
+      gammo = guns[guni][3]
+      greload = 16
+      gcool = 16
+    end
+    if vmode == 0
+      trig = false
+      if clicked() and cliclock == 0
+        trig = true
+      end
+      if guns[guni][7] == 1 and mousedown() and cliclock == 0
+        trig = true
+      end
+      if trig and gcool <= 0 and greload <= 0
+        if gammo <= 0
+          gammo = guns[guni][3]
+          greload = 24
+          gcool = 24
+          msg = "Reloading"
+          msgframes = 40
+        else
+          box9 = px + sin(cyaw) * 0.95 + cos(cyaw) * 0.38
+          boz9 = pz + cos(cyaw) * 0.95 - sin(cyaw) * 0.38
+          boy9 = py + 1.38
+          peli = 0
+          repeat while peli < guns[guni][2]
+            syaw9 = cyaw + (random(0 - 100, 100) / 100) * guns[guni][5]
+            spit9 = cpitch + (random(0 - 100, 100) / 100) * guns[guni][5]
+            cpp9 = cos(spit9)
+            dirx9 = sin(syaw9) * cpp9
+            diry9 = 0 - sin(spit9)
+            dirz9 = cos(syaw9) * cpp9
+            spd9 = guns[guni][6]
+            shots = put(shots, [box9 + dirx9 * 0.3, boy9 + diry9 * 0.3, boz9 + dirz9 * 0.3, dirx9 * spd9, diry9 * spd9, dirz9 * spd9, 48, guns[guni][8], guns[guni][12], guns[guni][11], 0.09])
+            peli = peli + 1
+          end
+          gammo = gammo - 1
+          gcool = guns[guni][4]
+          wflash = 3
+          gld9 = guns[guni][9]
+          muzx9 = px + sin(cyaw) * (0.95 + gld9) + cos(cyaw) * 0.38
+          muzz9 = pz + cos(cyaw) * (0.95 + gld9) - sin(cyaw) * 0.38
+          muzy9 = py + 1.38
+          wflx = muzx9
+          wfly = muzy9
+          wflz = muzz9
+          panic9 = 200
+          shake = shake + guns[guni][12] * 2
+          if guns[guni][8] > 5
+            shake = 12
+          end
+          cpitch = cpitch - guns[guni][12] * 0.004
+          if cpitch < 0.03
+            cpitch = 0.03
+          end
+        end
+      end
+    end
+  end
+
   # keep the driven car or boat in its list
-  if vmode == 1
+  if menustate == 1 and vmode == 1
     nc = []
     vi = 0
     for cc in cars
@@ -1049,7 +1469,7 @@ every frame
     end
     cars = nc
   end
-  if vmode == 2
+  if menustate == 1 and vmode == 2
     nb = []
     vi = 0
     for bb in boats
@@ -1063,6 +1483,7 @@ every frame
     boats = nb
   end
 
+  if menustate == 1
   # city traffic drives along the roads and wraps around the island
   nt = []
   for tc in traf
@@ -1094,92 +1515,338 @@ every frame
   end
   traf = nt
 
-  # people walking around the city blocks
+  # people walking around the city blocks, or sliding as ragdolls after a hit
   np = []
   for pd in peds
-    bx0 = pd[1]
-    bz0 = pd[2]
-    posi = pd[3] + pd[4]
-    if posi >= 164.8
-      posi = posi - 164.8
-    end
-    if posi < 41.2
-      ppx = bx0 - 20.6 + posi
-      ppz = bz0 - 20.6
-      hd = pi / 2
-    else if posi < 82.4
-      ppx = bx0 + 20.6
-      ppz = bz0 - 20.6 + (posi - 41.2)
-      hd = 0
-    else if posi < 123.6
-      ppx = bx0 + 20.6 - (posi - 82.4)
-      ppz = bz0 + 20.6
-      hd = 0 - pi / 2
+    if pd[9] == 0
+      ppos9 = pd[3] + pd[4]
+      if panic9 > 0
+        ppos9 = pd[3] + pd[4] * 2.4
+      end
+      if ppos9 >= 164.8
+        ppos9 = ppos9 - 164.8
+      end
+      if ppos9 < 0
+        ppos9 = ppos9 + 164.8
+      end
+      bx0 = pd[1]
+      bz0 = pd[2]
+      if ppos9 < 41.2
+        ppx = bx0 - 20.6 + ppos9
+        ppz = bz0 - 20.6
+        hd = pi / 2
+      else if ppos9 < 82.4
+        ppx = bx0 + 20.6
+        ppz = bz0 - 20.6 + (ppos9 - 41.2)
+        hd = 0
+      else if ppos9 < 123.6
+        ppx = bx0 + 20.6 - (ppos9 - 82.4)
+        ppz = bz0 + 20.6
+        hd = 0 - pi / 2
+      else
+        ppx = bx0 - 20.6
+        ppz = bz0 + 20.6 - (ppos9 - 123.6)
+        hd = pi
+      end
+      np = put(np, [bx0, bz0, ppos9, pd[4], pd[5], ppx, ppz, hd, 0, 0, 0, 0, 0, 0, 0])
     else
-      ppx = bx0 - 20.6
-      ppz = bz0 + 20.6 - (posi - 123.6)
-      hd = pi
+      # ragdoll physics: slide, fly, bounce, spin and then stand back up
+      pvx9 = pd[10]
+      pvz9 = pd[11]
+      pvy9 = pd[12]
+      pup9 = pd[13]
+      psp9 = pd[14]
+      ptm9 = pd[15]
+      ppx = pd[6] + pvx9
+      ppz = pd[7] + pvz9
+      phd9 = pd[8] + psp9
+      pup9 = pup9 + pvy9
+      pvy9 = pvy9 - 0.05
+      if ppx > 197
+        ppx = 197
+        pvx9 = 0 - pvx9 * 0.3
+      end
+      if ppx < 0 - 197
+        ppx = 0 - 197
+        pvx9 = 0 - pvx9 * 0.3
+      end
+      if ppz > 197
+        ppz = 197
+        pvz9 = 0 - pvz9 * 0.3
+      end
+      if ppz < 0 - 197
+        ppz = 0 - 197
+        pvz9 = 0 - pvz9 * 0.3
+      end
+      if pup9 <= 0
+        pup9 = 0
+        if pvy9 < -0.13
+          pvy9 = 0 - pvy9 * 0.36
+        else
+          pvy9 = 0
+        end
+        pvx9 = pvx9 * 0.82
+        pvz9 = pvz9 * 0.82
+        psp9 = psp9 * 0.55
+        if abs(pvx9) < 0.006
+          pvx9 = 0
+        end
+        if abs(pvz9) < 0.006
+          pvz9 = 0
+        end
+        if abs(psp9) < 0.004
+          psp9 = 0
+        end
+      end
+      ptm9 = ptm9 - 1
+      if ptm9 <= 0 and pup9 <= 0.01
+        np = put(np, [pd[1], pd[2], pd[3], pd[4], pd[5], ppx, ppz, phd9, 0, 0, 0, 0, 0, 0, 0])
+      else
+        if ptm9 < 0
+          ptm9 = 0
+        end
+        np = put(np, [pd[1], pd[2], pd[3], pd[4], pd[5], ppx, ppz, phd9, 1, pvx9, pvz9, pvy9, pup9, psp9, ptm9])
+      end
     end
-    np = put(np, [bx0, bz0, posi, pd[4], pd[5], ppx, ppz, hd])
   end
   peds = np
 
-  # delivery marker
-  mkx = spots[spoti][1]
-  mkz = spots[spoti][2]
-  if dist2(px, pz, mkx, mkz) < 12
-    cash = cash + 100
-    score = score + 1
-    spoti = spoti + 1
-    if spoti > length(spots)
-      spoti = 1
+  # particles: sparks, smoke and debris
+  npart = []
+  for pt in parts
+    ptx = pt[1] + pt[4]
+    pty9 = pt[2] + pt[5]
+    ptz9 = pt[3] + pt[6]
+    ptvx9 = pt[4]
+    ptvy9 = pt[5] - 0.028
+    ptvz9 = pt[6]
+    if pty9 < 0.05
+      pty9 = 0.05
+      ptvy9 = 0 - ptvy9 * 0.25
+      ptvx9 = ptvx9 * 0.7
+      ptvz9 = ptvz9 * 0.7
     end
-    msg = "Delivery done  +$100"
-    msgframes = 120
+    ptl9 = pt[7] - 1
+    if ptl9 > 0
+      npart = put(npart, [ptx, pty9, ptz9, ptvx9, ptvy9, ptvz9, ptl9, pt[8], pt[9], pt[10]])
+    end
   end
-  if msgframes > 0
-    msgframes = msgframes - 1
+  parts = npart
+
+  # bullets: move in small steps, hit people, walls and the ground
+  ns = []
+  for sht in shots
+    bsx9 = sht[1]
+    bsy9 = sht[2]
+    bsz9 = sht[3]
+    blife9 = sht[7]
+    balive9 = 1
+    bsub9 = 0
+    repeat while bsub9 < 8 and balive9 == 1
+      bsx9 = bsx9 + sht[4] / 8
+      bsy9 = bsy9 + sht[5] / 8
+      bsz9 = bsz9 + sht[6] / 8
+      blife9 = blife9 - 0.125
+      bkind9 = 0
+      if abs(bsx9) > 260 or abs(bsz9) > 260 or bsy9 < 0.05 or blocked3(bsx9, bsy9, bsz9)
+        bkind9 = 1
+      end
+      if bkind9 == 0
+        pdi9 = 0
+        phit9 = 0
+        for pd in peds
+          pdi9 = pdi9 + 1
+          if phit9 == 0 and pd[9] == 0
+            ddx = pd[6] - bsx9
+            ddz = pd[7] - bsz9
+            if ddx * ddx + ddz * ddz < 0.85 and bsy9 > 0.05 and bsy9 < 2.2
+              phit9 = pdi9
+            end
+          end
+        end
+        if phit9 > 0
+          bkind9 = 2
+        end
+      end
+      bboom9 = 0
+      if bkind9 == 1
+        if bsy9 < 0.08
+          bsy9 = 0.08
+        end
+        balive9 = 0
+        if sht[8] > 0
+          bboom9 = 1
+        else
+          parts = put(parts, [bsx9, bsy9, bsz9, random(0 - 15, 15) / 100, random(4, 16) / 100, random(0 - 15, 15) / 100, 9, 9, "#fde68a", 0.12])
+          parts = put(parts, [bsx9, bsy9, bsz9, random(0 - 12, 12) / 100, random(2, 10) / 100, random(0 - 12, 12) / 100, 8, 8, "#cbd5e1", 0.1])
+        end
+      else if bkind9 == 2
+        balive9 = 0
+        if sht[8] > 0
+          bboom9 = 1
+        else
+          np = []
+          pdi9 = 0
+          for pd in peds
+            pdi9 = pdi9 + 1
+            if pdi9 == phit9
+              kvx9 = sht[4] * 0.2 + random(0 - 12, 12) / 100
+              kvz9 = sht[6] * 0.2 + random(0 - 12, 12) / 100
+              kvy9 = 0.2 + sht[9] * 0.12
+              ksp9 = (0.04 + random(0, 10) / 100) * sht[9]
+              if random(0, 1) == 0
+                ksp9 = 0 - ksp9
+              end
+              np = put(np, launchped(pd, kvx9, kvz9, kvy9, ksp9))
+            else
+              np = put(np, pd)
+            end
+          end
+          peds = np
+          hitmark = 14
+          hitcount = hitcount + 1
+          panic9 = 180
+          parts = put(parts, [bsx9, bsy9, bsz9, random(0 - 10, 10) / 100, 0.14, random(0 - 10, 10) / 100, 9, 9, "#fecaca", 0.14])
+          parts = put(parts, [bsx9, bsy9, bsz9, random(0 - 10, 10) / 100, 0.1, random(0 - 10, 10) / 100, 8, 8, sht[10], 0.1])
+        end
+      end
+      if balive9 == 1 and blife9 <= 0
+        balive9 = 0
+        if sht[8] > 0
+          bboom9 = 1
+        end
+      end
+      if bboom9 == 1
+        # explosion knocks over every person near the blast
+        brad9 = sht[8]
+        np = []
+        for pd in peds
+          edx9 = pd[6] - bsx9
+          edz9 = pd[7] - bsz9
+          edist9 = sqrt(edx9 * edx9 + edz9 * edz9)
+          if edist9 < brad9
+            nd9 = edist9
+            if nd9 < 0.7
+              nd9 = 0.7
+            end
+            enx9 = 1 - edist9 / brad9 * 0.55
+            kvx9 = edx9 / nd9 * (0.7 + sht[9] * 0.55) * enx9
+            kvz9 = edz9 / nd9 * (0.7 + sht[9] * 0.55) * enx9
+            kvy9 = 0.22 + (1 - edist9 / brad9) * 0.38
+            ksp9 = (0.05 + random(0, 16) / 100) * sht[9]
+            if random(0, 1) == 0
+              ksp9 = 0 - ksp9
+            end
+            np = put(np, launchped(pd, kvx9, kvz9, kvy9, ksp9))
+            hitcount = hitcount + 1
+          else
+            np = put(np, pd)
+          end
+        end
+        peds = np
+        hitmark = 14
+        panic9 = 240
+        shake = 18
+        epi9 = 0
+        repeat while epi9 < 18
+          eang9 = random(0, 628) / 100
+          eel9 = random(0, 100) / 100
+          espd9 = 0.16 + random(0, 100) / 170
+          epcol9 = "#fb923c"
+          if epi9 % 3 == 0
+            epcol9 = "#fde047"
+          end
+          if epi9 % 4 == 0
+            epcol9 = "#94a3b8"
+          end
+          parts = put(parts, [bsx9, bsy9 + 0.15, bsz9, cos(eang9) * espd9 * (1 - eel9 * 0.45), 0.12 + eel9 * 0.34, sin(eang9) * espd9 * (1 - eel9 * 0.45), 20 + random(0, 14), 34, epcol9, 0.2 + random(0, 20) / 55])
+          epi9 = epi9 + 1
+        end
+      end
+      bsub9 = bsub9 + 1
+    end
+    if balive9 == 1
+      ns = put(ns, [bsx9, bsy9, bsz9, sht[4], sht[5], sht[6], blife9, sht[8], sht[9], sht[10], sht[11]])
+    end
+  end
+  shots = ns
+  end
+
+  if menustate == 1
+    # delivery marker
+    mkx = spots[spoti][1]
+    mkz = spots[spoti][2]
+    if dist2(px, pz, mkx, mkz) < 12
+      cash = cash + 100
+      score = score + 1
+      spoti = spoti + 1
+      if spoti > length(spots)
+        spoti = 1
+      end
+      msg = "Delivery done  +$100"
+      msgframes = 120
+    end
+    if msgframes > 0
+      msgframes = msgframes - 1
+    end
   end
 
   # ------------------------- camera -------------------------
-  if vmode == 0
-    dist = 7.5
-    ty = py + 1.9 + bob * 0.45
-  else if vmode == 1
-    dist = 11
-    ty = 1.8
+  if menustate == 0
+    # slow orbit over downtown for the main menu
+    orbitang = t * 0.0018
+    camx = 0 - 14 + cos(orbitang) * 44
+    camz = 12 + sin(orbitang) * 44
+    camera(camx, 24, camz, 0 - 14, 11, 12)
+    cp = 0
+    sp = 0
+    fx = 0
+    fy = 0
+    fz = 0
   else
-    dist = 12
-    ty = 1.2
-  end
-  tx = px
-  tz = pz
-  cp = cos(cpitch)
-  sp = sin(cpitch)
-  fx = sin(cyaw) * cp
-  fy = 0 - sp
-  fz = cos(cyaw) * cp
-  # pull the camera in when a wall or tree top is in the way
-  cdist = 1.6
-  cstep = 1
-  repeat while cstep <= 10
-    tdist = dist * cstep / 10
-    tcx = tx - fx * tdist
-    tcy = ty - fy * tdist
-    tcz = tz - fz * tdist
-    if blocked3(tcx, tcy, tcz)
-      stop
+    if vmode == 0
+      dist = 7.5
+      ty = py + 1.9 + bob * 0.45
+    else if vmode == 1
+      dist = 11
+      ty = 1.8
+    else
+      dist = 12
+      ty = 1.2
     end
-    cdist = tdist
-    cstep = cstep + 1
+    tx = px
+    tz = pz
+    cp = cos(cpitch)
+    sp = sin(cpitch)
+    fx = sin(cyaw) * cp
+    fy = 0 - sp
+    fz = cos(cyaw) * cp
+    # pull the camera in when a wall or tree top is in the way
+    cdist = 1.6
+    cstep = 1
+    repeat while cstep <= 10
+      tdist = dist * cstep / 10
+      tcx = tx - fx * tdist
+      tcy = ty - fy * tdist
+      tcz = tz - fz * tdist
+      if blocked3(tcx, tcy, tcz)
+        stop
+      end
+      cdist = tdist
+      cstep = cstep + 1
+    end
+    camx = tx - fx * cdist
+    camy = ty - fy * cdist
+    camz = tz - fz * cdist
+    if camy < 1.1
+      camy = 1.1
+    end
+    if shake > 0
+      camy = camy + sin(t * 1.7) * shake * 0.014
+      camx = camx + cos(t * 2.3) * shake * 0.011
+    end
+    camera(camx, camy, camz, tx, ty, tz)
   end
-  camx = tx - fx * cdist
-  camy = ty - fy * cdist
-  camz = tz - fz * cdist
-  if camy < 1.1
-    camy = 1.1
-  end
-  camera(camx, camy, camz, tx, ty, tz)
 
   # ------------------------- sky, sea, land and streets -------------------------
   if floor(t / 45) % 2 == 0
@@ -1358,6 +2025,30 @@ every frame
     sphere(wayx, 6.8 + sin(t / 14) * 0.3, wayz, 0.6, "#e9d5ff")
   end
 
+  # bullet tracers and explosion debris
+  for sht in shots
+    ddx = sht[1] - px
+    ddz = sht[3] - pz
+    if ddx * ddx + ddz * ddz < 170 * 170
+      if sht[8] > 0
+        sphere(sht[1], sht[2], sht[3], 0.24, "#fb923c")
+        sphere(sht[1], sht[2], sht[3], 0.13, "#fef3c7")
+      else
+        sphere(sht[1], sht[2], sht[3], sht[11], sht[10])
+      end
+    end
+  end
+  for pt in parts
+    ddx = pt[1] - px
+    ddz = pt[3] - pz
+    if ddx * ddx + ddz * ddz < 150 * 150
+      r9 = pt[10] * pt[7] / pt[8]
+      if r9 > 0.02
+        sphere(pt[1], pt[2], pt[3], r9, pt[9])
+      end
+    end
+  end
+
   # parked and driven cars near you
   for cc in cars
     ddx = cc[1] - px
@@ -1390,7 +2081,7 @@ every frame
     rbox(bb[1] - headx, 0.12 + bob, bb[2] - headz, 1.7, 0.5, 1.9, deg, "#334155")
   end
 
-  # people on the sidewalk near you, with swinging arms and legs
+  # people on the sidewalk near you: walking or lying down after a hit
   pi = 0
   for pd in peds
     ppx = pd[6]
@@ -1399,18 +2090,56 @@ every frame
     pi = pi + 1
     ddx = ppx - px
     ddz = ppz - pz
-    if ddx * ddx + ddz * ddz < 95 * 95
-      drawperson(ppx, ppz, 0, hd, t * 0.2 + pd[3], 1.0, pd[5], sleeves[((pi - 1) % 12) + 1], pantset[((pi * 3) % 6) + 1], skins[((pi * 2) % 6) + 1], hairs[((pi * 4) % 5) + 1])
+    if pd[9] == 1
+      if ddx * ddx + ddz * ddz < 120 * 120
+        drawdowned(ppx, ppz, pd[13], hd, pd[5], sleeves[((pi - 1) % 12) + 1], pantset[((pi * 3) % 6) + 1], skins[((pi * 2) % 6) + 1], hairs[((pi * 4) % 5) + 1])
+      end
+    else if ddx * ddx + ddz * ddz < 95 * 95
+      if panic9 > 0
+        drawperson(ppx, ppz, 0, hd, t * 0.38 + pd[3], 1.25, pd[5], sleeves[((pi - 1) % 12) + 1], pantset[((pi * 3) % 6) + 1], skins[((pi * 2) % 6) + 1], hairs[((pi * 4) % 5) + 1], 0, "#000000")
+      else
+        drawperson(ppx, ppz, 0, hd, t * 0.2 + pd[3], 1.0, pd[5], sleeves[((pi - 1) % 12) + 1], pantset[((pi * 3) % 6) + 1], skins[((pi * 2) % 6) + 1], hairs[((pi * 4) % 5) + 1], 0, "#000000")
+      end
     end
   end
 
-  # player on foot
-  if vmode == 0
-    drawperson(px, pz, py, pang, t * 0.3, pwalk, "#e5484d", "#b91c1c", "#1e3a8a", "#f2c9a0", "#2b1d16")
+  # player on foot, holding the selected gun
+  if vmode == 0 and menustate != 0
+    drawperson(px, pz, py, cyaw, t * 0.3, pwalk, "#e5484d", "#b91c1c", "#1e3a8a", "#f2c9a0", "#2b1d16", guns[guni][9], guns[guni][10])
   end
 
+  # muzzle flash
+  if vmode == 0 and wflash > 0 and menustate != 0
+    sphere(wflx, wfly, wflz, 0.2 + wflash * 0.06, "#fde047")
+    sphere(wflx, wfly, wflz, 0.12 + wflash * 0.04, "#ffffff")
+  end
+
+  if menustate == 1 and vmode == 0 and mapon == 0
+    # crosshair for shooting on foot
+    gap9 = 6 + guns[guni][5] * 140
+    if pwalk > 0
+      gap9 = gap9 + 3
+    end
+    line(bcx - gap9 - 8, bcy, bcx - gap9, bcy, "rgba(2,6,23,0.8)")
+    line(bcx + gap9, bcy, bcx + gap9 + 8, bcy, "rgba(2,6,23,0.8)")
+    line(bcx, bcy - gap9 - 8, bcx, bcy - gap9, "rgba(2,6,23,0.8)")
+    line(bcx, bcy + gap9, bcx, bcy + gap9 + 8, "rgba(2,6,23,0.8)")
+    line(bcx - gap9 - 6, bcy, bcx - gap9, bcy, "#f8fafc")
+    line(bcx + gap9, bcy, bcx + gap9 + 6, bcy, "#f8fafc")
+    line(bcx, bcy - gap9 - 6, bcx, bcy - gap9, "#f8fafc")
+    line(bcx, bcy + gap9, bcx, bcy + gap9 + 6, "#f8fafc")
+    circle(bcx, bcy, 1.8, "#f8fafc")
+    if hitmark > 0
+      line(bcx - 11, bcy - 11, bcx - 5, bcy - 5, "#ef4444")
+      line(bcx + 5, bcy - 5, bcx + 11, bcy - 11, "#ef4444")
+      line(bcx - 11, bcy + 11, bcx - 5, bcy + 5, "#ef4444")
+      line(bcx + 5, bcy + 5, bcx + 11, bcy + 11, "#ef4444")
+    end
+  end
+
+  if menustate != 0
   # ------------------------- HUD: money and waypoint -------------------------
-  panel(14, 14, 310, 106, 14)
+  panel(14, 14, 310, 132, 14)
   label(30, 40, "OCEAN CITY", 22, "#fbbf24")
   roundrect(30, 47, 54, 3, 1.5, "#fbbf24")
   label(30, 72, "$" + str(cash) + "   Deliveries " + str(score), 16, "#4ade80")
@@ -1420,6 +2149,7 @@ every frame
   else
     label(30, 98, "M: map   Click map: waypoint", 15, "#9fb0c8")
   end
+  label(30, 124, "People hit: " + str(hitcount), 14, "#f87171")
 
   # ------------------------- HUD: minimap (zoomed near you) -------------------------
   mx0 = sw - 190
@@ -1486,7 +2216,7 @@ every frame
   circle(mcx, mcy, 3.0, "#38bdf8")
   label(mx0 + 79, my0 + 15, "N", 13, "#f8fafc")
 
-  # ------------------------- HUD: speed and help -------------------------
+  # ------------------------- HUD: speed, weapon and help -------------------------
   if vmode == 1
     stat = "CAR"
   else if vmode == 2
@@ -1500,24 +2230,38 @@ every frame
     roundrect(sw - 220, sh - 57, 34, 2.5, 1.2, "#4ade80")
     kmh = round(abs(speed) * 130)
     label(sw - 220, sh - 30, str(kmh) + " km/h", 26, "#4ade80")
+  else
+    panel(sw - 306, sh - 122, 292, 106, 12)
+    label(sw - 288, sh - 92, guns[guni][1], 18, "#fbbf24")
+    roundrect(sw - 288, sh - 84, 44, 2.5, 1.2, "#fbbf24")
+    label(sw - 288, sh - 58, "Gun " + str(guni) + " / " + str(length(guns)), 13, "#9fb0c8")
+    if greload > 0
+      label(sw - 288, sh - 30, "RELOADING...", 22, "#f87171")
+    else
+      label(sw - 122, sh - 58, str(gammo) + " / " + str(guns[guni][3]), 26, "#f8fafc")
+    end
   end
-  panel(14, sh - 96, 660, 80, 12)
+  panel(14, sh - 112, 720, 96, 12)
   if vmode == 1
-    helptext = "W/S: drive   A/D: steer   Shift: brake   F: leave car"
+    helptext = "W/S: drive   A/D: steer   Shift: brake   F: leave car   Drive into people!"
+    label(28, sh - 82, helptext, 16, "#dbe7f5")
+    label(28, sh - 55, "Mouse: look   M: map   Ctrl+U: pause menu   (Pause menu restarts the game)", 15, "#9fb0c8")
   else if vmode == 2
     helptext = "W/S: throttle   A/D: steer   F: leave boat near a dock"
+    label(28, sh - 82, helptext, 16, "#dbe7f5")
+    label(28, sh - 55, "Mouse: look   M: map   Ctrl+U: pause menu   (Pause menu restarts the game)", 15, "#9fb0c8")
   else
-    helptext = "WASD: move   Shift: run   Space: jump   F: enter car or boat"
+    helptext = "WASD: move   Shift: run   Space: jump   F: enter car or boat   LMB: shoot"
+    label(28, sh - 82, helptext, 16, "#dbe7f5")
+    label(28, sh - 55, "R: reload   1-0 / Q E / wheel: gun   M: map   C: clear waypoint   Ctrl+U: pause", 15, "#9fb0c8")
   end
-  label(28, sh - 64, helptext, 16, "#dbe7f5")
-  label(28, sh - 38, "Mouse: look   M: map   C: clear waypoint   R: reset   Esc: free mouse", 15, "#9fb0c8")
 
   # ------------------------- HUD: messages -------------------------
   if msgframes > 0
     panel(sw / 2 - 180, sh - 160, 360, 46, 12)
     label(sw / 2 - 150, sh - 130, msg, 18, "#4ade80")
   end
-  if (not locked()) and mapon == 0
+  if (not locked()) and mapon == 0 and menustate == 1
     roundrect(sw / 2 - 210, 100, 420, 48, 14, "rgba(251,191,36,0.55)")
     roundrect(sw / 2 - 208.5, 101.5, 417, 45, 12.5, "rgba(9,16,30,0.86)")
     label(sw / 2 - 180, 131, "Click the game to lock the mouse", 20, "#fbbf24")
@@ -1578,5 +2322,63 @@ every frame
     rect(bcx - 28, bcy + 218, 56, 17, "#0b1220")
     label(bcx - 22, bcy + 231, "DOCK", 12, "#f8fafc")
     label(bcx - 258, bcy + 282, "Click the map: set waypoint   C: clear   M: close", 16, "#9fb0c8")
+  end
+  end
+
+  if menustate == 2
+    # ------------------------- pause menu -------------------------
+    rect(0, 0, sw, sh, "rgba(4,10,24,0.58)")
+    label(bcx - 101, bcy - 155, "PAUSED", 54, "rgba(0,0,0,0.5)")
+    label(bcx - 104, bcy - 158, "PAUSED", 54, "#fbbf24")
+    roundrect(bcx - 60, bcy - 140, 120, 4, 2, "#fbbf24")
+    mhot = 0
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy - 104 and mny < bcy - 44
+      mhot = 1
+    end
+    button(bcx - 170, bcy - 104, 340, 60, "RESUME", mhot)
+    mhot = 0
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy - 32 and mny < bcy + 28
+      mhot = 1
+    end
+    button(bcx - 170, bcy - 32, 340, 60, "RESTART", mhot)
+    mhot = 0
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy + 40 and mny < bcy + 100
+      mhot = 1
+    end
+    button(bcx - 170, bcy + 40, 340, 60, "MAIN MENU", mhot)
+    label(bcx - 210, bcy + 142, "Ctrl+U: resume    Click the game to lock the mouse again", 16, "#cbd5e1")
+    label(bcx - 210, bcy + 170, "Restart puts you back at the start of the city.", 15, "#9fb0c8")
+  end
+
+  if menustate == 0
+    # ------------------------- main menu -------------------------
+    rect(0, 0, sw, sh, "rgba(4,10,24,0.50)")
+    rect(0, 0, sw, 8, "#fbbf24")
+    label(bcx - 258, bcy - 114, "OCEAN CITY", 72, "rgba(0,0,0,0.55)")
+    label(bcx - 262, bcy - 118, "OCEAN CITY", 72, "#fbbf24")
+    label(bcx - 258, bcy - 76, "OPEN WORLD  -  DRIVE  -  SHOOT  -  EXPLORE", 18, "#e2e8f0")
+    roundrect(bcx - 258, bcy - 62, 96, 4, 2, "#fbbf24")
+    mhot = 0
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy - 4 and mny < bcy + 58
+      mhot = 1
+    end
+    button(bcx - 170, bcy - 4, 340, 62, "PLAY", mhot)
+    mhot = 0
+    if mnx > bcx - 170 and mnx < bcx + 170 and mny > bcy + 70 and mny < bcy + 120
+      mhot = 1
+    end
+    button(bcx - 170, bcy + 70, 340, 50, "CONTROLS", mhot)
+    if showctrl == 1
+      panel(bcx - 360, bcy + 132, 720, 188, 14)
+      label(bcx - 336, bcy + 164, "WASD move / drive    Shift run or brake    Space jump    F enter or leave car or boat", 15, "#dbe7f5")
+      label(bcx - 336, bcy + 194, "Mouse look    LMB shoot    R reload    M map    C clear waypoint    Ctrl+U pause", 15, "#dbe7f5")
+      label(bcx - 336, bcy + 224, "Guns: keys 1-9 and 0, Q / E, or mouse wheel. 15 guns, from pistol to rocket launcher.", 15, "#fbbf24")
+      label(bcx - 336, bcy + 254, "Run people over with a car or shoot them to see ragdoll physics. Enter the gold doors.", 15, "#9fb0c8")
+      label(bcx - 336, bcy + 286, "The pause menu has Resume, Restart and Main Menu. Pause the game with Ctrl+U.", 15, "#9fb0c8")
+    else
+      label(bcx - 258, bcy + 184, "Press PLAY to start. Click the game to lock the mouse.", 16, "#cbd5e1")
+      label(bcx - 258, bcy + 214, "Shoot people, run them over, or explore 14 enterable buildings.", 16, "#9fb0c8")
+    end
+    label(bcx - 270, sh - 30, "RealScript 3D demo  -  an original open world game", 14, "#94a3b8")
   end
 end
