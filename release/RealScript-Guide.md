@@ -116,7 +116,19 @@ It makes a folder `hello_app` next to `hello.rs` with these files:
 | `hello.apk` | Android app. Copy it to your phone and open it. It shows your page full screen. |
 | `hello.html` | The page itself. |
 
-The app name comes from the file name: `mygame.rs` (or `mygame.rsp`) makes
+When compile starts, it asks two questions in the terminal:
+
+```
+App name [hello]: My Game
+Android package name [com.example.hello]: com.example.myapp
+```
+
+- **App name** is the name shown for the app on Android. Press Enter to use the
+  file name.
+- **Android package name** is the app ID on Android, like `com.example.test`. Use
+  letters, digits and dots. Press Enter to use `com.example.<filename>`.
+
+The file names come from the script name: `mygame.rs` (or `mygame.rsp`) makes
 `mygame.exe`, `mygame_Setup.exe`, `mygame-linux.tar.gz` and `mygame.apk`.
 
 ### What the app window is

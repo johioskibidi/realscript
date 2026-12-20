@@ -6,7 +6,7 @@
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="29" />
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="RealScript App" android:allowBackup="true">
-        <activity android:name=".AppActivity" android:exported="true"
+        <activity android:name="com.realscript.app.AppActivity" android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

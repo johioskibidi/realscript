@@ -17,6 +17,9 @@ static void put32(unsigned char *p, unsigned v) {
 static unsigned get32(const unsigned char *p) {
     return (unsigned)p[0] | ((unsigned)p[1] << 8) | ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24);
 }
+static unsigned get16(const unsigned char *p) {
+    return (unsigned)p[0] | ((unsigned)p[1] << 8);
+}
 static unsigned char *read_bin(const char *path, size_t *out_n) {
     FILE *f = fopen(path, "rb");
     long n;
@@ -440,7 +443,120 @@ static char *manifest_section(const char *name, const unsigned char *data, size_
 }
 static int apk_needs_tools(void) { return 1; }
 
-static int build_apk(const char *out_path, const char *compiler_dir, const char *html, const char *app_name) {
+/* Put the app name and package name into the binary AndroidManifest.xml.
+   The manifest is Android binary XML. Only the string pool is rebuilt; all
+   other chunks keep their order and string indexes. */
+static unsigned char *axml_patch(const unsigned char *in, size_t n,
+                                 const char *pkg, const char *label, size_t *out_n) {
+    unsigned poff = 8, psz, cnt, sty, flags, sstart, i;
+    unsigned *offs = 0;
+    char **strs = 0;
+    unsigned char *data = 0, *out = 0;
+    size_t data_n = 0, data_cap = 0, pool_data_start, pool_size, rest, total;
+    *out_n = 0;
+    if (n < 16 || in[0] != 3 || in[1] != 0) return 0;
+    if (in[poff] != 1 || in[poff + 1] != 0 || get16(in + poff + 2) != 28) return 0;
+    psz = get32(in + poff + 4);
+    cnt = get32(in + poff + 8);
+    sty = get32(in + poff + 12);
+    flags = get32(in + poff + 16);
+    sstart = get32(in + poff + 20);
+    if (sty != 0 || poff + psz > n || cnt == 0 || cnt > 4000) return 0;
+    strs = (char **)calloc(cnt, sizeof(char *));
+    offs = (unsigned *)calloc(cnt, sizeof(unsigned));
+    if (!strs || !offs) goto fail;
+    /* read the old strings (ASCII only; anything else leaves the manifest unchanged) */
+    for (i = 0; i < cnt; i++) {
+        size_t p = (size_t)poff + sstart + get32(in + poff + 28 + i * 4);
+        size_t len, k2;
+        char *s;
+        if (p + 2 > n) goto fail;
+        len = get16(in + p); p += 2;
+        if (len & 0x8000) {
+            if (p + 2 > n) goto fail;
+            len = ((len & 0x7fff) << 16) | get16(in + p); p += 2;
+        }
+        if (flags & 0x100) {
+            unsigned b = in[p++];
+            if (b & 0x80) { if (p >= n) goto fail; b = ((b & 0x7f) << 8) | in[p++]; }
+            if (p + b > n) goto fail;
+            s = (char *)malloc(b + 1);
+            for (k2 = 0; k2 < b; k2++) { if (in[p + k2] >= 128) { free(s); goto fail; } s[k2] = (char)in[p + k2]; }
+            s[b] = 0;
+        } else {
+            if (p + len * 2 + 2 > n) goto fail;
+            s = (char *)malloc(len + 1);
+            for (k2 = 0; k2 < len; k2++) { if (in[p + k2 * 2 + 1] != 0) { free(s); goto fail; } s[k2] = (char)in[p + k2 * 2]; }
+            s[len] = 0;
+        }
+        strs[i] = s;
+    }
+    for (i = 0; i < cnt; i++) {
+        const char *rep = 0;
+        if (seq(strs[i], "com.realscript.app") == 0) rep = pkg;
+        else if (seq(strs[i], "RealScript App") == 0) rep = label;
+        if (rep) { char *ns = scat((char *)rep, ""); free(strs[i]); strs[i] = ns; }
+    }
+    /* write all strings as a UTF-16 pool */
+    for (i = 0; i < cnt; i++) {
+        size_t l = (size_t)slen(strs[i]), k2, need;
+        unsigned char *np;
+        int big = l >= 0x8000;
+        need = data_n + (big ? 4 : 2) + l * 2 + 2;
+        if (need > data_cap) {
+            data_cap = need + 512;
+            np = (unsigned char *)realloc(data, data_cap);
+            if (!np) goto fail;
+            data = np;
+        }
+        offs[i] = (unsigned)data_n;
+        if (big) {
+            unsigned hi = 0x8000u | (unsigned)((l >> 16) & 0x7fff);
+            data[data_n++] = (unsigned char)(hi & 255); data[data_n++] = (unsigned char)(hi >> 8);
+            data[data_n++] = (unsigned char)(l & 255); data[data_n++] = (unsigned char)((l >> 8) & 255);
+        } else {
+            data[data_n++] = (unsigned char)(l & 255); data[data_n++] = (unsigned char)((l >> 8) & 255);
+        }
+        for (k2 = 0; k2 < l; k2++) { data[data_n++] = (unsigned char)strs[i][k2]; data[data_n++] = 0; }
+        data[data_n++] = 0; data[data_n++] = 0;
+    }
+    pool_data_start = 28 + (size_t)cnt * 4;
+    while ((pool_data_start + data_n) % 4 != 0) {
+        if (data_n + 1 > data_cap) {
+            unsigned char *np = (unsigned char *)realloc(data, data_cap + 4);
+            if (!np) goto fail;
+            data = np; data_cap += 4;
+        }
+        data[data_n++] = 0;
+    }
+    pool_size = pool_data_start + data_n;
+    rest = n - ((size_t)poff + psz);
+    total = 8 + pool_size + rest;
+    out = (unsigned char *)calloc(1, total);
+    if (!out) goto fail;
+    memcpy(out, in, 8);
+    put32(out + 4, (unsigned)total);
+    out[8] = 1; out[9] = 0; out[10] = 28; out[11] = 0;
+    put32(out + 12, (unsigned)pool_size);
+    put32(out + 16, cnt);
+    put32(out + 20, 0);
+    put32(out + 24, flags & ~0x101u);
+    put32(out + 28, (unsigned)pool_data_start);
+    put32(out + 32, 0);
+    for (i = 0; i < cnt; i++) put32(out + 36 + i * 4, offs[i]);
+    memcpy(out + 8 + pool_data_start, data, data_n);
+    memcpy(out + 8 + pool_size, in + poff + psz, rest);
+    for (i = 0; i < cnt; i++) free(strs[i]);
+    free(strs); free(offs); free(data);
+    *out_n = total;
+    return out;
+fail:
+    if (strs) { for (i = 0; i < cnt; i++) free(strs[i]); free(strs); }
+    free(offs); free(data);
+    return 0;
+}
+
+static int build_apk(const char *out_path, const char *compiler_dir, const char *html, const char *app_name, const char *pkg_name) {
     char *mp = path_join(compiler_dir, "apk/AndroidManifest.xml");
     char *dp = path_join(compiler_dir, "apk/classes.dex");
     size_t mn = 0, dn = 0;
@@ -458,6 +574,11 @@ static int build_apk(const char *out_path, const char *compiler_dir, const char 
         emit("The APK template is missing. Look for: "); emit(compiler_dir); emit("/apk/AndroidManifest.xml and classes.dex\n");
         if (mf) free(mf); if (dex) free(dex);
         return 0;
+    }
+    {
+        size_t mn2 = 0;
+        unsigned char *mf2 = axml_patch(mf, mn, pkg_name, app_name, &mn2);
+        if (mf2) { free(mf); mf = mf2; mn = mn2; }
     }
     names[0] = "AndroidManifest.xml"; datas[0] = mf; lens[0] = mn;
     names[1] = "classes.dex"; datas[1] = dex; lens[1] = dn;
@@ -494,7 +615,6 @@ static int build_apk(const char *out_path, const char *compiler_dir, const char 
         if (!ok) { emit("I could not write: "); emit(out_path); emit("\n"); }
         free(z.s);
         free(mf); free(dex);
-        (void)app_name;
         return ok;
     }
 }
@@ -540,10 +660,39 @@ static void script_base(const char *path, char *out, size_t cap) {
     { size_t i; for (i = 0; i < n; i++) out[i] = b[i]; out[n] = 0; }
 }
 
+static void ask_line(const char *prompt, const char *def, char *out, size_t cap) {
+    char line[256];
+    size_t n;
+    printf("%s", prompt); fflush(stdout);
+    if (!fgets(line, sizeof(line), stdin)) { line[0] = 0; }
+    n = (size_t)slen(line);
+    while (n > 0 && (line[n - 1] == '\n' || line[n - 1] == '\r' || line[n - 1] == ' ' || line[n - 1] == '\t')) line[--n] = 0;
+    { size_t i = 0; while (line[i] == ' ' || line[i] == '\t') i++; if (i) memmove(line, line + i, n - i + 1); }
+    n = (size_t)slen(line);
+    if (n == 0) { n = (size_t)slen(def); if (n >= cap) n = cap - 1; memcpy(line, def, n); line[n] = 0; }
+    if (n >= cap) n = cap - 1;
+    memcpy(out, line, n); out[n] = 0;
+}
+static int valid_package(const char *s) {
+    int dots = 0, start = 1;
+    if (!s || !s[0]) return 0;
+    for (; *s; s++) {
+        unsigned char c = (unsigned char)*s;
+        if (c == '.') {
+            if (start) return 0;
+            dots++; start = 1; continue;
+        }
+        if (start) { if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return 0; }
+        else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return 0;
+        start = 0;
+    }
+    return dots >= 1 && !start;
+}
 static int cmd_compile(const char *path, const char *argv0) {
     char *text;
     Node *prog;
     char base[128], dir[1024], outdir[1200], *html;
+    char appname[80], pkgname[128], defpkg[160], slug[80];
     char *f_app, *f_setup, *f_tar, *f_apk, *f_html;
     char *stub_path, *linux_path, *compiler_dir;
     unsigned char *stub = 0, *lnx = 0;
@@ -567,6 +716,37 @@ static int cmd_compile(const char *path, const char *argv0) {
     html = build_page();
     script_base(path, base, sizeof(base));
     if (!base[0]) { printf("The file name is not good for an app.\n"); return 1; }
+    /* Ask for the app name and the Android package name. */
+    {
+        size_t k, sn = 0;
+        for (k = 0; base[k] && sn + 1 < sizeof(slug); k++) {
+            char c = base[k];
+            if (c >= 'A' && c <= 'Z') c = (char)(c + 32);
+            if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) c = '_';
+            slug[sn++] = c;
+        }
+        slug[sn] = 0;
+        if (!slug[0] || !((slug[0] >= 'a' && slug[0] <= 'z'))) {
+            memmove(slug + 4, slug, sn + 1); memcpy(slug, "app_", 4); sn += 4;
+        }
+        snprintf(defpkg, sizeof(defpkg), "com.example.%s", slug);
+    }
+    printf("\n");
+    {
+        char prompt[200];
+        size_t k2;
+        snprintf(prompt, sizeof(prompt), "App name [%s]: ", base);
+        ask_line(prompt, base, appname, sizeof(appname));
+        for (k2 = 0; appname[k2]; k2++) if (appname[k2] == '"' || appname[k2] == '\\') appname[k2] = ' ';
+    }
+    for (;;) {
+        char prompt[200];
+        snprintf(prompt, sizeof(prompt), "Android package name [%s]: ", defpkg);
+        ask_line(prompt, defpkg, pkgname, sizeof(pkgname));
+        if (valid_package(pkgname)) break;
+        printf("Use a package name with letters, digits and dots, like com.example.test\n");
+    }
+    printf("App name: %s\nAndroid package: %s\n\n", appname, pkgname);
     path_dir(path, dir, sizeof(dir));
 
     path_dir(argv0, dir, sizeof(dir));
@@ -660,7 +840,7 @@ static int cmd_compile(const char *path, const char *argv0) {
     (void)compiler_dir;
 
     /* APK */
-    if (build_apk(f_apk, compiler_dir, html, base)) printf("  OK   Android APK:        %s\n", f_apk);
+    if (build_apk(f_apk, compiler_dir, html, appname, pkgname)) printf("  OK   Android APK:        %s\n", f_apk);
     else ok = 0;
 
     printf("\n%s\n", ok ? "Done. The app files are in:" : "Done, with some problems. Look above. Folder:");

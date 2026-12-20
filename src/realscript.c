@@ -2523,6 +2523,7 @@ static void print_help(void) {
 "  realscript studio [file.rsp]   Open the game editor: import 3D models, make projects\n"
 "  realscript compile file        Make an app from a .rs file or .rsp project:\n"
 "                                 Windows .exe + Setup, Linux tar.gz, Android .apk\n"
+"                                 It asks for the app name and Android package name\n"
 "  realscript check filename.rs   Only look for mistakes\n"
 "  realscript repl                Chat mode: type code, see it work at once\n"
 "  realscript new mygame          Make a new starter file mygame.rs\n"
