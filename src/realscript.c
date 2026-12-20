@@ -1133,6 +1133,31 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         { GOp o; if (cur_nops >= 4000) return nul; o.kind = "label"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp)); cur_ops[cur_nops++] = o; }
         return nul;
     }
+    if (seq(name, "mono") == 0) {
+        char *txt; char *c;
+        double size = 20;
+        if (n != 4 && n != 5) { fail_at(line, "mono needs: mono(x, y, \"text\", size, color)."); return nul; }
+        if (!anum(a[0], &x) || !anum(a[1], &y)) { fail_at(line, "mono needs a number for x and y."); return nul; }
+        txt = val_str(a[2]);
+        if (!anum(a[3], &size)) { fail_at(line, "mono needs a number for the text size."); return nul; }
+        c = n == 5 ? color_of(a[4]) : "#ffffff";
+        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "mono"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp)); cur_ops[cur_nops++] = o; }
+        return nul;
+    }
+    if (seq(name, "monowidth") == 0) {
+        double size = 18;
+        if (!need_args(name, n, 1, line)) return nul;
+        if (!anum(a[0], &size)) { fail_at(line, "monowidth needs a text size number."); return nul; }
+        return v_num(size * 0.6);
+    }
+    if (seq(name, "roundrect") == 0) {
+        double w = 0, h = 0, r = 0; char *c;
+        if (!need_args(name, n, 6, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y) || !anum(a[2], &w) || !anum(a[3], &h) || !anum(a[4], &r)) { fail_at(line, "roundrect needs: roundrect(x, y, width, height, radius, color)."); return nul; }
+        c = color_of(a[5]);
+        op6("roundrect", x, y, w, h, r, 0, color_norm(c), 0);
+        return nul;
+    }
     if (seq(name, "clear") == 0) {
         char *c = n >= 1 ? color_of(a[0]) : (g_bg ? g_bg : "#000000");
         op_add("clear", 0, 0, 0, 0, color_norm(c), 0);
@@ -1817,6 +1842,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function eq(a,b){if(Array.isArray(a)||Array.isArray(b)){if(!Array.isArray(a)||!Array.isArray(b)||a.length!==b.length)return false;for(var i=0;i<a.length;i++)if(!eq(a[i],b[i]))return false;return true;}if(typeof a==='string'||typeof b==='string')return typeof a==='string'&&typeof b==='string'&&a===b;if(a===null||a===undefined||b===null||b===undefined)return (a===null||a===undefined)&&(b===null||b===undefined);return Number(a)===Number(b);}\n");
     sb_add(b, "function rmod(a,b){return Math.trunc(a)%Math.trunc(b);}\n");
     sb_add(b, "function idx(a,i){i=Math.trunc(i);if(typeof a==='string')return a.charAt(i-1);return a?a[i-1]:undefined;}\n");
+    sb_add(b, "function B_idx(a,i){return idx(a,i);}\n");
     sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,last=0,acc=0,stopped=false;\n");
     sb_add(b, "function KN(k){k=String(k).toLowerCase();if(k===' '||k==='space'||k==='spacebar')return 'space';if(k==='arrowleft'||k==='leftarrow')return 'left';if(k==='arrowright'||k==='rightarrow')return 'right';if(k==='arrowup'||k==='uparrow')return 'up';if(k==='arrowdown'||k==='downarrow')return 'down';if(k==='esc')return 'escape';if(k==='return')return 'enter';if(k==='ctrl')return 'control';return k;}\n");
     sb_add(b, "function EK(e){var k=e.key;if(!k||k==='Unidentified'){k=e.code||'';if(k.indexOf('Key')===0)k=k.slice(3);else if(k.indexOf('Digit')===0)k=k.slice(5);}return KN(k);}\n");
@@ -1862,6 +1888,9 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_min(a,b){return a<b?a:b;}\n");
     sb_add(b, "function B_max(a,b){return a>b?a:b;}\n");
     sb_add(b, "function B_rect(x,y,w,h,c){OPS.push(['rect',+x,+y,+w,+h,C(c)]);return null;}\n");
+    sb_add(b, "function B_roundrect(x,y,w,h,r,c){OPS.push(['roundrect',+x,+y,+w,+h,+r,C(c)]);return null;}\n");
+    sb_add(b, "function B_mono(x,y,t,s,c){if(s===undefined)s=18;if(c===undefined)c='#ffffff';OPS.push(['mono',+x,+y,S(t),+s,C(c)]);return null;}\n");
+    sb_add(b, "function B_monowidth(s){ctx.save();ctx.font=(+s||18)+'px Consolas,\"Courier New\",monospace';var w=ctx.measureText('M').width;ctx.restore();return w;}\n");
     sb_add(b, "function B_circle(x,y,r,c){OPS.push(['circle',+x,+y,+r,C(c)]);return null;}\n");
     sb_add(b, "function B_line(x,y,x2,y2,c){OPS.push(['line',+x,+y,+x2,+y2,C(c)]);return null;}\n");
     sb_add(b, "function B_pic(img,x,y,w,h){OPS.push(['pic',+x,+y,+w,+h,IMGS[img]||'']);return null;}\n");
@@ -1886,7 +1915,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
         sb_add(b, "var W=cv.width,H=cv.height;\n");
         sb_add(b, "function draw(){render3d(OPS);}\n");
     } else {
-        sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}}\n");
+        sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}}\n");
         sb_add(b, "function draw(){ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);for(var i=0;i<OPS.length;i++)drawOp(OPS[i]);}\n");
     }
     js_emit_commands(&j);
@@ -1939,11 +1968,14 @@ static void add_game_script(SB *b) {
             } else if (seq(o->kind, "pic") == 0) {
                 js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ','); js_num_op(b, o->n[2]); sb_ch(b, ','); js_num_op(b, o->n[3]); sb_ch(b, ',');
                 sb_ch(b, '"'); js_esc(b, o->s2 ? o->s2 : ""); sb_ch(b, '"');
-            } else if (seq(o->kind, "label") == 0) {
+            } else if (seq(o->kind, "label") == 0 || seq(o->kind, "mono") == 0) {
                 js_num_op(b, o->n[0]); sb_ch(b, ','); js_num_op(b, o->n[1]); sb_ch(b, ',');
                 sb_ch(b, '"'); js_esc(b, o->s ? o->s : ""); sb_add(b, "\",");
                 js_num_op(b, o->n[4]); sb_ch(b, ',');
                 sb_ch(b, '"'); js_esc(b, o->s2 ? o->s2 : "#ffffff"); sb_ch(b, '"');
+            } else if (seq(o->kind, "roundrect") == 0) {
+                int q; for (q = 0; q < 5; q++) { js_num_op(b, o->n[q]); sb_ch(b, ','); }
+                sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#888888"); sb_ch(b, '"');
             } else if (seq(o->kind, "box") == 0) {
                 int q; for (q = 0; q < 6; q++) { js_num_op(b, o->n[q]); sb_ch(b, ','); }
                 sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#888888"); sb_ch(b, '"');
@@ -1983,7 +2015,7 @@ static void add_game_script(SB *b) {
         sb_add(b, "var W=cv.width,H=cv.height;\n");
         sb_add(b, "var f=0,last=0,acc=0;function frame(t){if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS;while(acc>=step&&FRAMES.length>1){acc-=step;f++;if(f>=FRAMES.length)f=LOOP?0:FRAMES.length-1;}render3d(FRAMES[f]);requestAnimationFrame(frame);}requestAnimationFrame(frame);\n</script>\n");
     } else {
-        sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}}\n");
+        sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}}\n");
         sb_add(b, "var f=0,last=0,acc=0;function frame(t){if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS;while(acc>=step&&FRAMES.length>1){acc-=step;f++;if(f>=FRAMES.length)f=LOOP?0:FRAMES.length-1;}ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);var fr=FRAMES[f];for(var i=0;i<fr.length;i++)drawOp(fr[i]);requestAnimationFrame(frame);}requestAnimationFrame(frame);\n</script>\n");
     }
 }

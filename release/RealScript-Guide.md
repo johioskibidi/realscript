@@ -565,10 +565,13 @@ All of them draw on the **current frame**.
 | Command | What it draws |
 |---|---|
 | `rect(x, y, w, h, color)` | A filled rectangle. `x, y` is the top-left corner. |
+| `roundrect(x, y, w, h, radius, color)` | A filled rectangle with rounded corners. |
 | `circle(x, y, r, color)` | A filled circle with radius `r`. |
 | `line(x1, y1, x2, y2, color)` | A line 2 pixels wide. |
 | `pic(image number, x, y, w, h)` | An image added with `fetchimage(...)`, drawn at `x, y` with size `w × h`. |
 | `label(x, y, "text", size, color)` | Text. `x, y` is the left end of the text's base line. |
+| `mono(x, y, "text", size, color)` | Text in a fixed-width (code) font. Each letter has the same width. |
+| `monowidth(size)` | The width of one letter in `mono`, as a number. Use it to place a text cursor. |
 | `clear(color)` | Fill the whole canvas with `color`. |
 
 Every frame starts with the `background` color. If you do not draw anything, you
@@ -769,6 +772,7 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/blockworld.rs` | A block-style world with a walking block player. |
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
+| `examples/editor.rs` | A live text editor with line numbers, a status bar, and Tab autocomplete for RealScript words. Run it with `realscript examples/editor.rs run`. |
 
 More commands to try in the REPL (`realscript repl`):
 
