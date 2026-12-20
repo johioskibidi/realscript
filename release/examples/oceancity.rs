@@ -19,7 +19,7 @@ fullapp = true
 t = 0
 px = -34
 py = 0
-pz = 0
+pz = 3.2
 pvy = 0
 pang = 0
 cyaw = pi / 2
@@ -73,7 +73,7 @@ camy = 0
 camz = 0
 cp = 0
 sp = 0
-wc = "#1d6ba3"
+wc = "#1f76ad"
 deg = 0
 bi2 = 0
 nc = []
@@ -144,11 +144,54 @@ wxw = 0
 wzw = 0
 roadc = "#3b4250"
 linec = "#e8c34a"
-grassc = "#4f8f45"
+grassc = "#4d8a45"
 sandc = "#e9d8a6"
+sidec = "#98a3ae"
+plazac = "#8b95a1"
+crossc = "#e8ecf1"
+lanec = "#f1f5f9"
+shadowc = "rgba(0,0,0,0.28)"
+kind = 0
+q = 0
+zo = 0
+wy = 0
+fl = 0
+pst = []
+dq = []
+zq = []
+wi = []
+lamps = []
+blkxy = []
+segs = []
+zoffs = []
+dashes = []
+zebras = []
+wins = []
+traf = []
+peds = []
+tc = []
+txx = 0
+tzz = 0
+tdd = 0
+tax = 0
+tsp = 0
+tco = ""
+tang = 0
+nt = []
+pd = []
+ppx = 0
+ppz = 0
+pdeg = 0
+pbob = 0
+hd = 0
+posi = 0
+np = []
+bx0 = 0
+bz0 = 0
+wood = "#a67c52"
 
 # ------------------------------- world data -------------------------------
-# The island is 400 by 400. Roads sit every 60 units, with a ring road at the edge.
+# The island is 400 by 400. Wide roads sit every 60 units, with a ring road at the edge.
 hroads = [0 - 180, 0 - 120, 0 - 60, 0, 60, 120, 180]
 vroads = [0 - 180, 0 - 120, 0 - 60, 0, 60, 120, 180]
 
@@ -202,6 +245,30 @@ for bz in bzlist
   end
 end
 
+# Block types for ground tiles: 1 city block, 2 sand block, 3 plaza around rooms, 4 park
+blkxy = []
+for bz in bzlist
+  for bx in bxlist
+    kind = 1
+    for rc in roomcells
+      if abs(bx - rc[1]) < 1 and abs(bz - rc[2]) < 1
+        kind = 3
+      end
+    end
+    for pk in parkcells
+      if abs(bx - pk[1]) < 1 and abs(bz - pk[2]) < 1
+        kind = 4
+      end
+    end
+    for bc in beachcells
+      if abs(bx - bc[1]) < 1 and abs(bz - bc[2]) < 1
+        kind = 2
+      end
+    end
+    blkxy = put(blkxy, [bx, bz, kind])
+  end
+end
+
 # Enterable rooms: [cx, cz, w, d, h, wall color, roof color, floor color]
 rooms = []
 rooms = put(rooms, [0 - 28, 26, 16, 12, 4.6, "#d9b98a", "#8b3a2a", "#c9c3b6"])
@@ -211,8 +278,8 @@ rooms = put(rooms, [90, 0 - 30, 22, 16, 7.0, "#cbd5e1", "#334155", "#d6d3d1"])
 
 # Tree spots: [x, z]
 trees = []
-treepark = [[0 - 12, 0 - 12], [10, 0 - 14], [0 - 14, 10], [12, 12], [0, 0]]
-palms = [[0 - 12, 0 - 14], [12, 14], [0 - 6, 2]]
+treepark = [[0 - 11, 0 - 11], [10, 0 - 12], [0 - 12, 10], [11, 11], [0, 0]]
+palms = [[0 - 11, 0 - 12], [11, 12], [0 - 5, 1]]
 for pc in parkcells
   for tp in treepark
     trees = put(trees, [pc[1] + tp[1], pc[2] + tp[2]])
@@ -241,18 +308,50 @@ spots = put(spots, [0, 180])
 spots = put(spots, [0 - 180, 0])
 spots = put(spots, [120, 120])
 
-# Cars: [x, z, heading in radians, color]
+# Parked cars along the curb: [x, z, heading in radians, color]
 cars = []
-cars = put(cars, [0 - 32, 2.6, pi / 2, "#e5484d"])
-cars = put(cars, [18, 0 - 2.6, 0 - pi / 2, "#3b82f6"])
-cars = put(cars, [42, 2.6, pi / 2, "#f5c542"])
-cars = put(cars, [0 - 56, 0 - 49, pi / 2, "#a855f7"])
-cars = put(cars, [49, 52, 0 - pi / 2, "#22c55e"])
-cars = put(cars, [2.6, 0 - 36, pi, "#f97316"])
-cars = put(cars, [0 - 90, 2.6, pi / 2, "#06b6d4"])
-cars = put(cars, [90, 0 - 2.6, 0 - pi / 2, "#ec4899"])
-cars = put(cars, [57.4, 90, pi, "#84cc16"])
-cars = put(cars, [0 - 2.6, 0 - 92, 0 - pi / 2, "#f43f5e"])
+cars = put(cars, [0 - 32, 5.5, pi / 2, "#e5484d"])
+cars = put(cars, [18, 0 - 5.5, 0 - pi / 2, "#3b82f6"])
+cars = put(cars, [42, 5.5, pi / 2, "#f5c542"])
+cars = put(cars, [0 - 56.2, 0 - 30, 0, "#a855f7"])
+cars = put(cars, [56.2, 30, pi, "#22c55e"])
+cars = put(cars, [5.6, 0 - 30, pi, "#f97316"])
+cars = put(cars, [0 - 90, 5.5, pi / 2, "#06b6d4"])
+cars = put(cars, [90, 0 - 5.5, 0 - pi / 2, "#ec4899"])
+cars = put(cars, [56.3, 90, pi, "#84cc16"])
+cars = put(cars, [0 - 5.6, 0 - 92, 0, "#f43f5e"])
+
+# City traffic: [x, z, dir, axis, speed, color, heading]  axis 0 = along x, axis 1 = along z
+traf = []
+traf = put(traf, [0 - 160, 61.8, 1, 0, 0.25, "#f97316", pi / 2])
+traf = put(traf, [170, 0 - 61.8, 0 - 1, 0, 0.23, "#0ea5e9", 0 - pi / 2])
+traf = put(traf, [0 - 90, 1.8, 1, 0, 0.27, "#eab308", pi / 2])
+traf = put(traf, [120, 0 - 1.8, 0 - 1, 0, 0.22, "#a855f7", 0 - pi / 2])
+traf = put(traf, [0 - 130, 121.8, 1, 0, 0.26, "#ef4444", pi / 2])
+traf = put(traf, [60, 118.2, 0 - 1, 0, 0.21, "#14b8a6", 0 - pi / 2])
+traf = put(traf, [90, 0 - 118.2, 1, 0, 0.28, "#f8fafc", pi / 2])
+traf = put(traf, [0 - 150, 0 - 121.8, 0 - 1, 0, 0.24, "#64748b", 0 - pi / 2])
+traf = put(traf, [58.2, 0 - 140, 1, 1, 0.25, "#22c55e", 0])
+traf = put(traf, [61.8, 80, 0 - 1, 1, 0.23, "#f43f5e", pi])
+traf = put(traf, [0 - 61.8, 150, 1, 1, 0.27, "#facc15", 0])
+traf = put(traf, [0 - 58.2, 0 - 70, 0 - 1, 1, 0.22, "#38bdf8", pi])
+traf = put(traf, [118.2, 0 - 30, 1, 1, 0.26, "#d946ef", 0])
+traf = put(traf, [0 - 178.2, 60, 0 - 1, 1, 0.24, "#fb923c", pi])
+
+# People on the street: [block x, block z, start on the loop, step, shirt color]
+peds = []
+peds = put(peds, [0 - 30, 30, 12, 0.05, "#e11d48"])
+peds = put(peds, [30, 30, 64, 0.045, "#2563eb"])
+peds = put(peds, [0 - 30, 0 - 30, 118, 0.055, "#16a34a"])
+peds = put(peds, [0 - 90, 30, 150, 0.04, "#d97706"])
+peds = put(peds, [30, 0 - 90, 30, 0.05, "#7c3aed"])
+peds = put(peds, [0 - 90, 0 - 90, 96, 0.042, "#0891b2"])
+peds = put(peds, [90, 90, 70, 0.05, "#be185d"])
+peds = put(peds, [0 - 150, 0 - 30, 15, 0.048, "#4d7c0f"])
+peds = put(peds, [150, 90, 100, 0.044, "#b45309"])
+peds = put(peds, [90, 0 - 30, 134, 0.052, "#1d4ed8"])
+peds = put(peds, [0 - 90, 90, 46, 0.047, "#0f766e"])
+peds = put(peds, [150, 0 - 30, 86, 0.043, "#c2410c"])
 
 # Boats: [x, z, heading in radians, color]
 boats = []
@@ -265,10 +364,76 @@ boats = put(boats, [0 - 220, 0, 0 - pi / 2, "#bfdbfe"])
 solids = []
 blocks = []
 floors = []
+wins = []
+
+# road markings: dashed white lane lines and white zebra crossings
+segs = [[0 - 180, 0 - 120], [0 - 120, 0 - 60], [0 - 60, 0], [0, 60], [60, 120], [120, 180]]
+dashes = []
+for hr in hroads
+  for seg in segs
+    q = seg[1] + 13
+    repeat while q <= seg[2] - 17
+      dashes = put(dashes, [q, hr + 3.38, q + 3.6, hr + 3.62])
+      dashes = put(dashes, [q, hr - 3.62, q + 3.6, hr - 3.38])
+      q = q + 10
+    end
+  end
+end
+for vr in vroads
+  for seg in segs
+    q = seg[1] + 13
+    repeat while q <= seg[2] - 17
+      dashes = put(dashes, [vr + 3.38, q, vr + 3.62, q + 3.6])
+      dashes = put(dashes, [vr - 3.62, q, vr - 3.38, q + 3.6])
+      q = q + 10
+    end
+  end
+end
+zoffs = [0 - 11.4, 0 - 10.05, 0 - 8.7, 7.8, 9.15, 10.5]
+zebras = []
+for hr in hroads
+  for vr in vroads
+    for zo in zoffs
+      zebras = put(zebras, [vr + zo, hr - 6.2, vr + zo + 0.75, hr + 6.2])
+      zebras = put(zebras, [vr - 6.2, hr + zo, vr + 6.2, hr + zo + 0.75])
+    end
+  end
+end
+
+# street lamps on sidewalk corners: [x, z]
+post = []
+for blk in blkxy
+  if blk[3] != 2
+    lamps = put(lamps, [blk[1] - 22.4, blk[2] - 22.4])
+    lamps = put(lamps, [blk[1] + 22.4, blk[2] + 22.4])
+  end
+end
 
 for b in plan
   solids = put(solids, [b[1], b[5] / 2, b[2], b[3], b[5], b[4], 0, b[6]])
   blocks = put(blocks, [b[1] - b[3] / 2, b[1] + b[3] / 2, b[2] - b[4] / 2, b[2] + b[4] / 2, b[5]])
+  # roof slab with overhang
+  solids = put(solids, [b[1], b[5] + 0.22, b[2], b[3] + 0.9, 0.44, b[4] + 0.9, 0, "#4b5563"])
+  # rooftop details on towers
+  if b[5] > 14
+    solids = put(solids, [b[1] - b[3] * 0.22, b[5] + 0.95, b[2] - b[4] * 0.2, 2.6, 1.1, 2.4, 0, "#6b7280"])
+    solids = put(solids, [b[1] + b[3] * 0.2, b[5] + 0.8, b[2] + b[4] * 0.22, 2.2, 0.8, 2.0, 0, "#9ca3af"])
+    solids = put(solids, [b[1] + b[3] * 0.1, b[5] + 3.1, b[2] - b[4] * 0.25, 0.16, 5.2, 0.16, 0, "#374151"])
+  end
+  # ground floor storefront glass band
+  wins = put(wins, [b[1], 1.65, b[2], b[3] + 0.16, 2.7, b[4] + 0.16, 0, "#25364a", b[5]])
+  # window bands on each floor
+  wy = 4.5
+  fl = 0
+  repeat while wy < b[5] - 1.1
+    if fl % 2 == 0
+      wins = put(wins, [b[1], wy, b[2], b[3] + 0.14, 1.3, b[4] + 0.14, 0, "#3b4f66", b[5]])
+    else
+      wins = put(wins, [b[1], wy, b[2], b[3] + 0.14, 1.3, b[4] + 0.14, 0, "#2e4055", b[5]])
+    end
+    wy = wy + 3.1
+    fl = fl + 1
+  end
 end
 
 for r in rooms
@@ -316,18 +481,17 @@ for r in rooms
   blocks = put(blocks, [rx + hw - 2.2, rx + hw - 1.0, rz - (rd - 4.5) / 2, rz + (rd - 4.5) / 2, 1.9])
 end
 
+# trees: trunk is a solid box, the leaves are drawn as round green spheres
 for tr in trees
-  solids = put(solids, [tr[1], 1.5, tr[2], 0.9, 3.0, 0.9, 0, "#6b4423"])
-  solids = put(solids, [tr[1], 5.8, tr[2], 4.0, 2.2, 4.0, 0, "#2f8f4f"])
-  solids = put(solids, [tr[1], 7.2, tr[2], 2.6, 1.4, 2.6, 0, "#3fa35c"])
+  solids = put(solids, [tr[1], 2.0, tr[2], 0.6, 4.0, 0.6, 0, "#6b4423"])
   blocks = put(blocks, [tr[1] - 0.9, tr[1] + 0.9, tr[2] - 0.9, tr[2] + 0.9, 3.0])
-  camblocks = put(camblocks, [tr[1] - 2.1, tr[1] + 2.1, tr[2] - 2.1, tr[2] + 2.1, 4.6, 8.0])
+  camblocks = put(camblocks, [tr[1] - 2.1, tr[1] + 2.1, tr[2] - 2.1, tr[2] + 2.1, 4.6, 8.2])
 end
 
 # wooden docks: south, east and west
-solids = put(solids, [0, -0.12, 206, 6, 0.4, 16, 0, "#9c6b3f"])
-solids = put(solids, [206, -0.12, 0, 16, 0.4, 6, 0, "#9c6b3f"])
-solids = put(solids, [0 - 206, -0.12, 0, 16, 0.4, 6, 0, "#9c6b3f"])
+solids = put(solids, [0, -0.12, 206, 6, 0.4, 16, 0, wood])
+solids = put(solids, [206, -0.12, 0, 16, 0.4, 6, 0, wood])
+solids = put(solids, [0 - 206, -0.12, 0, 16, 0.4, 6, 0, wood])
 
 # the camera stays out of walls and buildings too
 for blk in blocks
@@ -419,6 +583,32 @@ command blip(cx, cy, ox, oy, half)
   return [cx + ox, cy + oy]
 end
 
+# A detailed car: body, dark trim, cabin, roof, four wheels, lights, bumpers and a ground shadow.
+command drawcar(cx, cz, ang, col)
+  dg = ang * 180 / pi
+  ground(cx - 1.35, cz - 2.3, cx + 1.35, cz + 2.3, 0.082, shadowc)
+  rbox(cx, 0.72, cz, 2.2, 0.82, 4.4, dg, col)
+  rbox(cx, 0.34, cz, 2.24, 0.22, 4.44, dg, "#111827")
+  rbox(cx - sin(ang) * 0.25, 1.5, cz - cos(ang) * 0.25, 1.7, 0.76, 2.05, dg, "#1b2430")
+  rbox(cx - sin(ang) * 0.25, 1.93, cz - cos(ang) * 0.25, 1.45, 0.12, 1.7, dg, col)
+  wfx = sin(ang) * 1.35
+  wfz = cos(ang) * 1.35
+  wsx = cos(ang) * 1.08
+  wsz = 0 - sin(ang) * 1.08
+  rbox(cx + wfx + wsx, 0.3, cz + wfz + wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
+  rbox(cx + wfx - wsx, 0.3, cz + wfz - wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
+  rbox(cx - wfx + wsx, 0.3, cz - wfz + wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
+  rbox(cx - wfx - wsx, 0.3, cz - wfz - wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
+  hx1 = sin(ang) * 2.21
+  hz1 = cos(ang) * 2.21
+  rbox(cx + hx1 + cos(ang) * 0.72, 0.78, cz + hz1 - sin(ang) * 0.72, 0.44, 0.2, 0.12, dg, "#fff7cc")
+  rbox(cx + hx1 - cos(ang) * 0.72, 0.78, cz + hz1 + sin(ang) * 0.72, 0.44, 0.2, 0.12, dg, "#fff7cc")
+  rbox(cx - hx1 + cos(ang) * 0.72, 0.8, cz - hz1 - sin(ang) * 0.72, 0.44, 0.18, 0.12, dg, "#dc2626")
+  rbox(cx - hx1 - cos(ang) * 0.72, 0.8, cz - hz1 + sin(ang) * 0.72, 0.44, 0.18, 0.12, dg, "#dc2626")
+  rbox(cx + sin(ang) * 2.18, 0.44, cz + cos(ang) * 2.18, 2.1, 0.28, 0.2, dg, "#111827")
+  rbox(cx - sin(ang) * 2.18, 0.44, cz - cos(ang) * 2.18, 2.1, 0.28, 0.2, dg, "#111827")
+end
+
 # ------------------------------- every frame -------------------------------
 every frame
   t = t + 1
@@ -486,7 +676,7 @@ every frame
     speed = 0
     px = 0 - 34
     py = 0
-    pz = 0
+    pz = 3.2
     pvy = 0
     pang = 0
     cyaw = pi / 2
@@ -750,6 +940,67 @@ every frame
     boats = nb
   end
 
+  # city traffic drives along the roads and wraps around the island
+  nt = []
+  for tc in traf
+    txx = tc[1]
+    tzz = tc[2]
+    tdd = tc[3]
+    tax = tc[4]
+    tsp = tc[5]
+    tco = tc[6]
+    tang = tc[7]
+    if tax == 0
+      txx = txx + tdd * tsp
+      if txx > 190
+        txx = 0 - 190
+      end
+      if txx < 0 - 190
+        txx = 190
+      end
+    else
+      tzz = tzz + tdd * tsp
+      if tzz > 190
+        tzz = 0 - 190
+      end
+      if tzz < 0 - 190
+        tzz = 190
+      end
+    end
+    nt = put(nt, [txx, tzz, tdd, tax, tsp, tco, tang])
+  end
+  traf = nt
+
+  # people walking around the city blocks
+  np = []
+  for pd in peds
+    bx0 = pd[1]
+    bz0 = pd[2]
+    posi = pd[3] + pd[4]
+    if posi >= 164.8
+      posi = posi - 164.8
+    end
+    if posi < 41.2
+      ppx = bx0 - 20.6 + posi
+      ppz = bz0 - 20.6
+      hd = pi / 2
+    else if posi < 82.4
+      ppx = bx0 + 20.6
+      ppz = bz0 - 20.6 + (posi - 41.2)
+      hd = 0
+    else if posi < 123.6
+      ppx = bx0 + 20.6 - (posi - 82.4)
+      ppz = bz0 + 20.6
+      hd = 0 - pi / 2
+    else
+      ppx = bx0 - 20.6
+      ppz = bz0 + 20.6 - (posi - 123.6)
+      hd = pi
+    end
+    np = put(np, [bx0, bz0, posi, pd[4], pd[5], ppx, ppz, hd])
+  end
+  peds = np
+
   # delivery marker
   mkx = spots[spoti][1]
   mkz = spots[spoti][2]
@@ -807,50 +1058,125 @@ every frame
   end
   camera(camx, camy, camz, tx, ty, tz)
 
-  # ------------------------- ground and water -------------------------
+  # ------------------------- sky, sea, land and streets -------------------------
   if floor(t / 45) % 2 == 0
-    wc = "#1d6ba3"
+    wc = "#1f76ad"
   else
-    wc = "#2073ad"
+    wc = "#217aaf"
   end
-  ground(0 - 520, 0 - 520, 520, 0 - 200, -1.0, wc)
-  ground(0 - 520, 200, 520, 520, -1.0, wc)
-  ground(0 - 520, 0 - 200, 0 - 200, 200, -1.0, wc)
-  ground(200, 0 - 200, 520, 200, -1.0, wc)
+  # layered sea: pale far water at the horizon, deeper blue near the shore
+  ground(0 - 520, 0 - 520, 520, 520, -1.0, "#9fd0e8")
+  ground(0 - 300, 0 - 300, 300, 300, -1.0, "#63add4")
+  ground(0 - 280, 0 - 280, 0 - 200, 280, -1.0, wc)
+  ground(200, 0 - 280, 280, 280, -1.0, wc)
+  ground(0 - 200, 0 - 280, 200, 0 - 200, -1.0, wc)
+  ground(0 - 200, 200, 200, 280, -1.0, wc)
   # island grass and sand beaches
   ground(0 - 200, 0 - 200, 200, 200, 0, grassc)
   ground(176, 0 - 195, 200, 195, 0.02, sandc)
   ground(0 - 195, 176, 195, 200, 0.02, sandc)
-  # roads
+  # city blocks: sidewalk ring, grass yard or plaza, and sand blocks near the beach
+  for blk in blkxy
+    if blk[3] == 2
+      ground(blk[1] - 23, blk[2] - 23, blk[1] + 23, blk[2] + 23, 0.03, sandc)
+    else
+      ground(blk[1] - 23, blk[2] - 23, blk[1] + 23, blk[2] + 23, 0.03, sidec)
+      if blk[3] == 3
+        ground(blk[1] - 19.5, blk[2] - 19.5, blk[1] + 19.5, blk[2] + 19.5, 0.035, plazac)
+      else
+        ground(blk[1] - 19.5, blk[2] - 19.5, blk[1] + 19.5, blk[2] + 19.5, 0.035, grassc)
+      end
+    end
+  end
+  # roads (14 wide, two lanes each way)
   for hr in hroads
-    ground(0 - 195, hr - 5, 195, hr + 5, 0.06, roadc)
+    ground(0 - 195, hr - 7, 195, hr + 7, 0.06, roadc)
   end
   for vr in vroads
-    ground(vr - 5, 0 - 195, vr + 5, 195, 0.06, roadc)
+    ground(vr - 7, 0 - 195, vr + 7, 195, 0.06, roadc)
   end
-  # road center lines
+  # double yellow center lines
   for hr in hroads
-    ground(0 - 193, hr - 0.3, 193, hr + 0.3, 0.07, linec)
+    ground(0 - 193, hr - 0.42, 193, hr - 0.22, 0.068, linec)
+    ground(0 - 193, hr + 0.22, 193, hr + 0.42, 0.068, linec)
   end
   for vr in vroads
-    ground(vr - 0.3, 0 - 193, vr + 0.3, 193, 0.07, linec)
+    ground(vr - 0.42, 0 - 193, vr - 0.22, 193, 0.068, linec)
+    ground(vr + 0.22, 0 - 193, vr + 0.42, 193, 0.068, linec)
+  end
+  # dashed white lane lines near you
+  for dq in dashes
+    if abs(dq[1] - px) < 75 and abs(dq[2] - pz) < 75
+      ground(dq[1], dq[2], dq[3], dq[4], 0.07, lanec)
+    end
+  end
+  # white zebra crossings near you
+  for zq in zebras
+    if abs((zq[1] + zq[3]) / 2 - px) < 80 and abs((zq[2] + zq[4]) / 2 - pz) < 80
+      ground(zq[1], zq[2], zq[3], zq[4], 0.074, crossc)
+    end
+  end
+  # soft building shadows near you
+  for b in plan
+    ddx = b[1] - px
+    ddz = b[2] - pz
+    if ddx * ddx + ddz * ddz < 130 * 130
+      ground(b[1] - b[3] / 2 + 2.2, b[2] - b[4] / 2 + 2.2, b[1] + b[3] / 2 + 2.2, b[2] + b[4] / 2 + 2.2, 0.045, "rgba(15,23,42,0.16)")
+    end
   end
   # room floors
   for g in floors
     ground(g[1], g[2], g[3], g[4], g[5], g[6])
   end
 
-  # ------------------------- static world -------------------------
+  # ------------------------- static world (near only) -------------------------
   for s in solids
     ddx = s[1] - px
     ddz = s[3] - pz
     dd = ddx * ddx + ddz * ddz
-    lim = 110 * 110
+    lim = 115 * 115
     if s[5] > 14
       lim = 210 * 210
     end
     if dd < lim
       rbox(s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8])
+    end
+  end
+
+  # window bands and storefront glass on buildings near you
+  for wi in wins
+    ddx = wi[1] - px
+    ddz = wi[3] - pz
+    dd = ddx * ddx + ddz * ddz
+    lim = 115 * 115
+    if wi[9] > 14
+      lim = 210 * 210
+    end
+    if dd < lim
+      rbox(wi[1], wi[2], wi[3], wi[4], wi[5], wi[6], wi[7], wi[8])
+    end
+  end
+
+  # street lamps near you
+  for post in lamps
+    ddx = post[1] - px
+    ddz = post[2] - pz
+    if ddx * ddx + ddz * ddz < 110 * 110
+      rbox(post[1], 2.7, post[2], 0.18, 5.4, 0.18, 0, "#2b3440")
+      rbox(post[1], 5.52, post[2], 0.72, 0.22, 0.72, 0, "#fde68a")
+      ground(post[1] - 0.55, post[2] - 0.55, post[1] + 0.55, post[2] + 0.55, 0.08, "rgba(0,0,0,0.22)")
+    end
+  end
+
+  # trees: soft shadow and round green leaves near you
+  for tr in trees
+    ddx = tr[1] - px
+    ddz = tr[2] - pz
+    if ddx * ddx + ddz * ddz < 115 * 115
+      ground(tr[1] - 2.4, tr[2] - 2.4, tr[1] + 2.4, tr[2] + 2.4, 0.05, "rgba(0,0,0,0.20)")
+      sphere(tr[1], 5.4, tr[2], 2.5, "#2f8f4f")
+      sphere(tr[1] + 1.25, 4.8, tr[2] - 0.65, 1.75, "#3aa35a")
+      sphere(tr[1] - 1.05, 5.0, tr[2] + 0.9, 1.85, "#359c54")
     end
   end
 
@@ -863,17 +1189,22 @@ every frame
     sphere(wayx, 6.8 + sin(t / 14) * 0.3, wayz, 0.6, "#e9d5ff")
   end
 
-  # cars
+  # parked and driven cars near you
   for cc in cars
-    deg = cc[3] * 180 / pi
-    rbox(cc[1], 0.75, cc[2], 2.2, 0.86, 4.4, deg, cc[4])
-    headx = sin(cc[3]) * 0.3
-    headz = cos(cc[3]) * 0.3
-    rbox(cc[1] - headx, 1.56, cc[2] - headz, 1.7, 0.72, 2.0, deg, "#1f2937")
-    sidex = cos(cc[3]) * 1.28
-    sidez = 0 - sin(cc[3]) * 1.28
-    rbox(cc[1] + sidex, 0.32, cc[2] + sidez, 0.3, 0.6, 3.6, deg, "#111827")
-    rbox(cc[1] - sidex, 0.32, cc[2] - sidez, 0.3, 0.6, 3.6, deg, "#111827")
+    ddx = cc[1] - px
+    ddz = cc[2] - pz
+    if ddx * ddx + ddz * ddz < 160 * 160
+      drawcar(cc[1], cc[2], cc[3], cc[4])
+    end
+  end
+
+  # moving traffic near you
+  for tc in traf
+    ddx = tc[1] - px
+    ddz = tc[2] - pz
+    if ddx * ddx + ddz * ddz < 160 * 160
+      drawcar(tc[1], tc[2], tc[7], tc[6])
+    end
   end
 
   # boats
@@ -882,14 +1213,34 @@ every frame
     bi2 = bi2 + 1
     deg = bb[3] * 180 / pi
     bob = sin(t / 28 + bi2) * 0.06
+    ground(bb[1] - 1.7, bb[2] - 3.2, bb[1] + 1.7, bb[2] + 3.2, -0.85, "rgba(0,0,0,0.18)")
     rbox(bb[1], -0.55 + bob, bb[2], 2.4, 0.8, 5.2, deg, bb[4])
+    rbox(bb[1], 0.05 + bob, bb[2], 2.46, 0.16, 5.26, deg, "#0f172a")
     headx = sin(bb[3]) * 0.8
     headz = cos(bb[3]) * 0.8
     rbox(bb[1] - headx, 0.12 + bob, bb[2] - headz, 1.7, 0.5, 1.9, deg, "#334155")
   end
 
+  # people on the sidewalk near you
+  for pd in peds
+    ppx = pd[6]
+    ppz = pd[7]
+    hd = pd[8]
+    ddx = ppx - px
+    ddz = ppz - pz
+    if ddx * ddx + ddz * ddz < 110 * 110
+      ground(ppx - 0.5, ppz - 0.5, ppx + 0.5, ppz + 0.5, 0.083, "rgba(0,0,0,0.25)")
+      pdeg = hd * 180 / pi
+      pbob = sin(t * 0.22 + pd[3]) * 0.04
+      rbox(ppx, 0.42 + pbob, ppz, 0.52, 0.84, 0.36, pdeg, "#1f2937")
+      rbox(ppx, 1.22 + pbob, ppz, 0.68, 0.76, 0.4, pdeg, pd[5])
+      rbox(ppx, 1.82 + pbob, ppz, 0.4, 0.4, 0.4, pdeg, "#e8b98f")
+    end
+  end
+
   # player on foot
   if vmode == 0
+    ground(px - 0.55, pz - 0.55, px + 0.55, pz + 0.55, 0.081, "rgba(0,0,0,0.28)")
     rbox(px, py + 0.45 + bob, pz, 0.6, 0.9, 0.42, pang * 180 / pi, "#1e3a8a")
     rbox(px, py + 1.3 + bob, pz, 0.82, 0.8, 0.46, pang * 180 / pi, "#e5484d")
     rbox(px, py + 1.95 + bob, pz, 0.46, 0.46, 0.46, pang * 180 / pi, "#f2c9a0")
@@ -919,26 +1270,33 @@ every frame
   clamprect(mcx + (176 - px) * msc, mcy + (0 - 195 - pz) * msc, 24 * msc, 390 * msc, mx0, my0, mx0 + 168, my0 + 168, sandc)
   clamprect(mcx + (0 - 195 - px) * msc, mcy + (176 - pz) * msc, 390 * msc, 24 * msc, mx0, my0, mx0 + 168, my0 + 168, sandc)
   for hr in hroads
-    clamprect(mcx + (0 - 195 - px) * msc, mcy + (hr - 5 - pz) * msc, 390 * msc, 10 * msc, mx0, my0, mx0 + 168, my0 + 168, roadc)
+    clamprect(mcx + (0 - 195 - px) * msc, mcy + (hr - 7 - pz) * msc, 390 * msc, 14 * msc, mx0, my0, mx0 + 168, my0 + 168, roadc)
   end
   for vr in vroads
-    clamprect(mcx + (vr - 5 - px) * msc, mcy + (0 - 195 - pz) * msc, 10 * msc, 390 * msc, mx0, my0, mx0 + 168, my0 + 168, roadc)
+    clamprect(mcx + (vr - 7 - px) * msc, mcy + (0 - 195 - pz) * msc, 14 * msc, 390 * msc, mx0, my0, mx0 + 168, my0 + 168, roadc)
   end
-  clamprect(mcx + (0 - 3 - px) * msc, mcy + (198 - pz) * msc, 6 * msc, 16 * msc, mx0, my0, mx0 + 168, my0 + 168, "#9c6b3f")
-  clamprect(mcx + (198 - px) * msc, mcy + (0 - 3 - pz) * msc, 16 * msc, 6 * msc, mx0, my0, mx0 + 168, my0 + 168, "#9c6b3f")
-  clamprect(mcx + (0 - 214 - px) * msc, mcy + (0 - 3 - pz) * msc, 16 * msc, 6 * msc, mx0, my0, mx0 + 168, my0 + 168, "#9c6b3f")
+  clamprect(mcx + (0 - 3 - px) * msc, mcy + (198 - pz) * msc, 6 * msc, 16 * msc, mx0, my0, mx0 + 168, my0 + 168, wood)
+  clamprect(mcx + (198 - px) * msc, mcy + (0 - 3 - pz) * msc, 16 * msc, 6 * msc, mx0, my0, mx0 + 168, my0 + 168, wood)
+  clamprect(mcx + (0 - 214 - px) * msc, mcy + (0 - 3 - pz) * msc, 16 * msc, 6 * msc, mx0, my0, mx0 + 168, my0 + 168, wood)
   for b in plan
     clamprect(mcx + (b[1] - b[3] / 2 - px) * msc, mcy + (b[2] - b[4] / 2 - pz) * msc, b[3] * msc, b[4] * msc, mx0, my0, mx0 + 168, my0 + 168, "#cbd5e1")
   end
   for r in rooms
     clamprect(mcx + (r[1] - r[3] / 2 - px) * msc, mcy + (r[2] - r[4] / 2 - pz) * msc, r[3] * msc, r[4] * msc, mx0, my0, mx0 + 168, my0 + 168, "#fbbf24")
   end
-  # nearby cars and boats
+  # nearby cars, traffic and boats
   for cc in cars
     kx = mcx + (cc[1] - px) * msc
     kz = mcy + (cc[2] - pz) * msc
     if kx > mx0 + 3 and kx < mx0 + 165 and kz > my0 + 3 and kz < my0 + 165
       circle(kx, kz, 2.4, "#ef4444")
+    end
+  end
+  for tc in traf
+    kx = mcx + (tc[1] - px) * msc
+    kz = mcy + (tc[2] - pz) * msc
+    if kx > mx0 + 3 and kx < mx0 + 165 and kz > my0 + 3 and kz < my0 + 165
+      circle(kx, kz, 2.2, "#fb923c")
     end
   end
   for bb in boats
@@ -1009,15 +1367,15 @@ every frame
     rect(bcx - 200 * bs, bcy + 176 * bs, 400 * bs, 24 * bs, sandc)
     # roads
     for hr in hroads
-      rect(bcx - 195 * bs, bcy + (hr - 5) * bs, 390 * bs, 10 * bs, roadc)
+      rect(bcx - 195 * bs, bcy + (hr - 7) * bs, 390 * bs, 14 * bs, roadc)
     end
     for vr in vroads
-      rect(bcx + (vr - 5) * bs, bcy - 195 * bs, 10 * bs, 390 * bs, roadc)
+      rect(bcx + (vr - 7) * bs, bcy - 195 * bs, 14 * bs, 390 * bs, roadc)
     end
     # docks
-    rect(bcx - 3 * bs, bcy + 198 * bs, 6 * bs, 16 * bs, "#9c6b3f")
-    rect(bcx + 198 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, "#9c6b3f")
-    rect(bcx - 214 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, "#9c6b3f")
+    rect(bcx - 3 * bs, bcy + 198 * bs, 6 * bs, 16 * bs, wood)
+    rect(bcx + 198 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, wood)
+    rect(bcx - 214 * bs, bcy - 3 * bs, 16 * bs, 6 * bs, wood)
     # buildings and enterable rooms
     for b in plan
       rect(bcx + (b[1] - b[3] / 2) * bs, bcy + (b[2] - b[4] / 2) * bs, b[3] * bs, b[4] * bs, "#cbd5e1")
@@ -1035,6 +1393,9 @@ every frame
     end
     for cc in cars
       circle(bcx + cc[1] * bs, bcy + cc[2] * bs, 2.5, "#ef4444")
+    end
+    for tc in traf
+      circle(bcx + tc[1] * bs, bcy + tc[2] * bs, 2.2, "#fb923c")
     end
     for bb in boats
       circle(bcx + bb[1] * bs, bcy + bb[2] * bs, 2.5, "#f8fafc")

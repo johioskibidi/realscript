@@ -1,4 +1,4 @@
-# RealScript 1.8.3
+# RealScript 1.8.4
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -128,11 +128,14 @@ A live 3D game can also draw 2D HUD shapes (`rect`, `circle`, `line`, `label`,
 is a box turned around the up axis, and `ground(x1, z1, x2, z2, y, color)` is a
 flat ground or water rectangle drawn under everything. `lockmouse()` locks the
 mouse to the game after a click, `locked()` tells you if it is locked, and
-`movedx()` / `movedy()` give the mouse movement this frame for mouse look.
+`movedx()` / `movedy()` give the mouse movement this frame for mouse look. Live 3D draws a sky gradient, a glowing sun and soft distance haze for far shapes.
 Try `realscript examples/oceancity.rs run` for a 3D open-world city demo with
-a 400 by 400 island, downtown towers, beaches and docks, cars, boats, enterable
-buildings, a zoomed minimap and a full map (M) where you click to set a
-waypoint with a 3D beacon and distance counter.
+a 400 by 400 island, downtown towers with window bands, beaches and docks, wide
+streets with lane lines and zebra crossings, sidewalks, street lamps, moving
+traffic and people, detailed cars with shadows, boats, enterable buildings, a
+zoomed minimap and a full map (M) where you click to set a waypoint with a 3D
+beacon and distance counter. Live 3D also draws a sky gradient, a glowing sun
+and distance haze for far shapes.
 
 Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
 engine.
