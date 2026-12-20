@@ -1,4 +1,4 @@
-# RealScript 1.8.4
+# RealScript 1.8.5
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -128,14 +128,9 @@ A live 3D game can also draw 2D HUD shapes (`rect`, `circle`, `line`, `label`,
 is a box turned around the up axis, and `ground(x1, z1, x2, z2, y, color)` is a
 flat ground or water rectangle drawn under everything. `lockmouse()` locks the
 mouse to the game after a click, `locked()` tells you if it is locked, and
-`movedx()` / `movedy()` give the mouse movement this frame for mouse look. Live 3D draws a sky gradient, a glowing sun and soft distance haze for far shapes.
+`movedx()` / `movedy()` give the mouse movement this frame for mouse look. Live 3D draws a sky gradient, soft clouds, a glowing sun and distance haze for far shapes. It culls hidden box faces, shades each face by the sun direction, caches colors and draws spheres as smooth shaded circles, so the same scene needs much less drawing work. Only one picture is drawn for each screen refresh, even when the game must run several logic steps on a slow frame.
 Try `realscript examples/oceancity.rs run` for a 3D open-world city demo with
-a 400 by 400 island, downtown towers with window bands, beaches and docks, wide
-streets with lane lines and zebra crossings, sidewalks, street lamps, moving
-traffic and people, detailed cars with shadows, boats, enterable buildings, a
-zoomed minimap and a full map (M) where you click to set a waypoint with a 3D
-beacon and distance counter. Live 3D also draws a sky gradient, a glowing sun
-and distance haze for far shapes.
+a 400 by 400 island, downtown towers with banded windows, glass storefronts, colored awnings, wall piers and roof details, sandy beaches with shore foam and moving waves, parks and docks, wide streets with lane lines, stop lines and zebra crossings, sidewalks with lamps, moving traffic, walking people with moving arms and legs, detailed cars with glass, mirrors, lights and soft shadows, boats, enterable buildings, a zoomed minimap and a full map (M) where you click to set a waypoint with a 3D beacon and distance counter. Near objects get more detail than far objects to keep the game smooth.
 
 Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
 engine.

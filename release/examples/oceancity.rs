@@ -189,6 +189,14 @@ np = []
 bx0 = 0
 bz0 = 0
 wood = "#a67c52"
+pwalk = 0
+pi = 0
+pwave = 0
+wt = 0
+awnc = ""
+waves = []
+stops = []
+piers = []
 
 # ------------------------------- world data -------------------------------
 # The island is 400 by 400. Wide roads sit every 60 units, with a ring road at the edge.
@@ -201,7 +209,12 @@ plan = []
 roomcells = [[0 - 30, 30], [30, 30], [0 - 30, 0 - 30], [90, 0 - 30]]
 parkcells = [[0 - 150, 0 - 90], [150, 0 - 90], [0 - 150, 150], [90, 0 - 150]]
 beachcells = [[150, 0 - 30], [150, 30], [150, 90]]
-pcolors = ["#6b7280", "#7c8594", "#8b8d98", "#a1887f", "#b08968", "#9aa0ad", "#64748b", "#8d6e63"]
+pcolors = ["#6b7280", "#7c8594", "#8b8d98", "#a1887f", "#b08968", "#9aa0ad", "#64748b", "#8d6e63", "#8a99ad", "#b9a48f", "#77828f", "#a3918a"]
+awns = ["#b45309", "#0f766e", "#b91c1c", "#1d4ed8", "#7c3aed", "#475569"]
+pantset = ["#1f2937", "#334155", "#3f4a5c", "#4b5563", "#1e3a5f", "#44403c"]
+skins = ["#f2c9a0", "#d9a47a", "#b97a56", "#8d5c40", "#f5d6b8", "#a86b4a"]
+hairs = ["#1c1917", "#3b2a1e", "#6b4a2f", "#111827", "#8a6a4a"]
+sleeves = ["#be123c", "#1d4ed8", "#15803d", "#b45309", "#6d28d9", "#0e7490", "#9d174d", "#3f6212", "#92400e", "#1e40af", "#115e59", "#9a3412"]
 bzlist = [0 - 150, 0 - 90, 0 - 30, 30, 90, 150]
 bxlist = [0 - 150, 0 - 90, 0 - 30, 30, 90, 150]
 bi9 = 0
@@ -228,8 +241,9 @@ for bz in bzlist
       near = abs(bx) + abs(bz)
       h1 = 6 + (bi9 * 7) % 4
       h2 = 5 + (bi9 * 5) % 3
-      c1 = pcolors[((bi9 * 3) % 8) + 1]
-      c2 = pcolors[((bi9 * 5 + 3) % 8) + 1]
+      c1 = pcolors[((bi9 * 3) % 12) + 1]
+      c2 = pcolors[((bi9 * 5 + 3) % 12) + 1]
+      awnc = awns[((bi9 * 5 + 1) % 6) + 1]
       if near <= 60
         # downtown towers
         h1 = 20 + (bi9 * 7) % 22
@@ -399,6 +413,31 @@ for hr in hroads
     end
   end
 end
+# white stop lines just before each crossing: [x1, z1, x2, z2]
+stops = []
+for hr in hroads
+  for vr in vroads
+    stops = put(stops, [vr - 12.6, hr + 0.6, vr - 12.22, hr + 6.4])
+    stops = put(stops, [vr + 12.22, hr - 6.4, vr + 12.6, hr - 0.6])
+    stops = put(stops, [vr + 0.6, hr - 12.6, vr + 6.4, hr - 12.22])
+    stops = put(stops, [vr - 6.4, hr + 12.22, vr - 0.6, hr + 12.6])
+  end
+end
+
+# moving ocean wave lines: [x, z, length, along (0 = x, 1 = z), phase, color]
+waves = []
+for wz9 in [0 - 150, 0 - 120, 0 - 90, 0 - 60, 0 - 30, 0, 30, 60, 90, 120, 150]
+  waves = put(waves, [203.5, wz9, 18, 1, wz9 * 0.045, "rgba(255,255,255,0.38)"])
+  waves = put(waves, [wz9, 203.5, 18, 0, wz9 * 0.045 + 1.4, "rgba(255,255,255,0.38)"])
+  waves = put(waves, [0 - 203.5, wz9, 18, 1, wz9 * 0.045 + 2.7, "rgba(255,255,255,0.34)"])
+  waves = put(waves, [wz9, 0 - 203.5, 18, 0, wz9 * 0.045 + 3.1, "rgba(255,255,255,0.34)"])
+end
+for wz9 in [0 - 120, 0 - 40, 40, 120]
+  waves = put(waves, [214, wz9 + 20, 11, 1, wz9 * 0.05 + 0.8, "rgba(255,255,255,0.22)"])
+  waves = put(waves, [wz9 + 20, 214, 11, 0, wz9 * 0.05 + 2.1, "rgba(255,255,255,0.22)"])
+  waves = put(waves, [0 - 214, wz9 + 20, 11, 1, wz9 * 0.05 + 3.3, "rgba(255,255,255,0.22)"])
+  waves = put(waves, [wz9 + 20, 0 - 214, 11, 0, wz9 * 0.05 + 4.2, "rgba(255,255,255,0.22)"])
+end
 
 # street lamps on sidewalk corners: [x, z]
 post = []
@@ -414,25 +453,41 @@ for b in plan
   blocks = put(blocks, [b[1] - b[3] / 2, b[1] + b[3] / 2, b[2] - b[4] / 2, b[2] + b[4] / 2, b[5]])
   # roof slab with overhang
   solids = put(solids, [b[1], b[5] + 0.22, b[2], b[3] + 0.9, 0.44, b[4] + 0.9, 0, "#4b5563"])
+  # light cornice band under the roof of taller buildings
+  if b[5] > 12
+    solids = put(solids, [b[1], b[5] - 0.42, b[2], b[3] + 0.34, 0.5, b[4] + 0.34, 0, "#d6dde8"])
+  end
   # rooftop details on towers
   if b[5] > 14
     solids = put(solids, [b[1] - b[3] * 0.22, b[5] + 0.95, b[2] - b[4] * 0.2, 2.6, 1.1, 2.4, 0, "#6b7280"])
     solids = put(solids, [b[1] + b[3] * 0.2, b[5] + 0.8, b[2] + b[4] * 0.22, 2.2, 0.8, 2.0, 0, "#9ca3af"])
     solids = put(solids, [b[1] + b[3] * 0.1, b[5] + 3.1, b[2] - b[4] * 0.25, 0.16, 5.2, 0.16, 0, "#374151"])
   end
-  # ground floor storefront glass band
-  wins = put(wins, [b[1], 1.65, b[2], b[3] + 0.16, 2.7, b[4] + 0.16, 0, "#25364a", b[5]])
-  # window bands on each floor
-  wy = 4.5
+  # ground floor glass storefront with a colored awning strip above it
+  wins = put(wins, [b[1], 1.7, b[2], b[3] + 0.16, 2.5, b[4] + 0.16, 0, "#274766", b[5]])
+  solids = put(solids, [b[1], 3.24, b[2], b[3] + 0.5, 0.34, b[4] + 0.5, 0, awnc])
+  # wide ribbon windows every second floor
+  wy = 5.0
   fl = 0
-  repeat while wy < b[5] - 1.1
+  repeat while wy < b[5] - 1.4
     if fl % 2 == 0
-      wins = put(wins, [b[1], wy, b[2], b[3] + 0.14, 1.3, b[4] + 0.14, 0, "#3b4f66", b[5]])
+      wins = put(wins, [b[1], wy, b[2], b[3] + 0.14, 1.5, b[4] + 0.14, 0, "#4a6a8e", b[5]])
     else
-      wins = put(wins, [b[1], wy, b[2], b[3] + 0.14, 1.3, b[4] + 0.14, 0, "#2e4055", b[5]])
+      wins = put(wins, [b[1], wy, b[2], b[3] + 0.14, 1.5, b[4] + 0.14, 0, "#34506c", b[5]])
     end
-    wy = wy + 3.1
+    wy = wy + 5.6
     fl = fl + 1
+  end
+  # vertical wall piers cut the ribbon windows into panels on near buildings
+  if b[5] > 7.5
+    ph9 = b[5] - 4.0
+    py9 = 4.0 + ph9 / 2
+    piers = put(piers, [b[1], py9, b[2], 0.8, ph9, b[4] + 0.22, 0, b[6], b[5]])
+    piers = put(piers, [b[1] - b[3] * 0.27, py9, b[2], 0.8, ph9, b[4] + 0.22, 0, b[6], b[5]])
+    piers = put(piers, [b[1] + b[3] * 0.27, py9, b[2], 0.8, ph9, b[4] + 0.22, 0, b[6], b[5]])
+    piers = put(piers, [b[1], py9, b[2], b[3] + 0.22, ph9, 0.8, 0, b[6], b[5]])
+    piers = put(piers, [b[1], py9, b[2] - b[4] * 0.27, b[3] + 0.22, ph9, 0.8, 0, b[6], b[5]])
+    piers = put(piers, [b[1], py9, b[2] + b[4] * 0.27, b[3] + 0.22, ph9, 0.8, 0, b[6], b[5]])
   end
 end
 
@@ -583,30 +638,96 @@ command blip(cx, cy, ox, oy, half)
   return [cx + ox, cy + oy]
 end
 
-# A detailed car: body, dark trim, cabin, roof, four wheels, lights, bumpers and a ground shadow.
+# A detailed car up close, and a simple shape far away. Has soft shadows, glass, wheels,
+# lights, bumpers and mirrors.
 command drawcar(cx, cz, ang, col)
   dg = ang * 180 / pi
-  ground(cx - 1.35, cz - 2.3, cx + 1.35, cz + 2.3, 0.082, shadowc)
-  rbox(cx, 0.72, cz, 2.2, 0.82, 4.4, dg, col)
-  rbox(cx, 0.34, cz, 2.24, 0.22, 4.44, dg, "#111827")
-  rbox(cx - sin(ang) * 0.25, 1.5, cz - cos(ang) * 0.25, 1.7, 0.76, 2.05, dg, "#1b2430")
-  rbox(cx - sin(ang) * 0.25, 1.93, cz - cos(ang) * 0.25, 1.45, 0.12, 1.7, dg, col)
-  wfx = sin(ang) * 1.35
-  wfz = cos(ang) * 1.35
-  wsx = cos(ang) * 1.08
-  wsz = 0 - sin(ang) * 1.08
-  rbox(cx + wfx + wsx, 0.3, cz + wfz + wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
-  rbox(cx + wfx - wsx, 0.3, cz + wfz - wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
-  rbox(cx - wfx + wsx, 0.3, cz - wfz + wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
-  rbox(cx - wfx - wsx, 0.3, cz - wfz - wsz, 0.28, 0.62, 0.72, dg, "#0f172a")
-  hx1 = sin(ang) * 2.21
-  hz1 = cos(ang) * 2.21
-  rbox(cx + hx1 + cos(ang) * 0.72, 0.78, cz + hz1 - sin(ang) * 0.72, 0.44, 0.2, 0.12, dg, "#fff7cc")
-  rbox(cx + hx1 - cos(ang) * 0.72, 0.78, cz + hz1 + sin(ang) * 0.72, 0.44, 0.2, 0.12, dg, "#fff7cc")
-  rbox(cx - hx1 + cos(ang) * 0.72, 0.8, cz - hz1 - sin(ang) * 0.72, 0.44, 0.18, 0.12, dg, "#dc2626")
-  rbox(cx - hx1 - cos(ang) * 0.72, 0.8, cz - hz1 + sin(ang) * 0.72, 0.44, 0.18, 0.12, dg, "#dc2626")
-  rbox(cx + sin(ang) * 2.18, 0.44, cz + cos(ang) * 2.18, 2.1, 0.28, 0.2, dg, "#111827")
-  rbox(cx - sin(ang) * 2.18, 0.44, cz - cos(ang) * 2.18, 2.1, 0.28, 0.2, dg, "#111827")
+  c1x = cos(ang)
+  s1x = sin(ang)
+  if dist2(cx, cz, px, pz) > 4900
+    ground(cx - 1.45, cz - 2.4, cx + 1.45, cz + 2.4, 0.082, shadowc)
+    rbox(cx, 0.72, cz, 2.16, 0.78, 4.42, dg, col)
+    rbox(cx - s1x * 0.22, 1.38, cz - c1x * 0.22, 1.78, 0.66, 2.05, dg, "#1b2a3c")
+    rbox(cx - s1x * 0.22, 1.74, cz - c1x * 0.22, 1.56, 0.14, 1.7, dg, col)
+    return true
+  end
+  # soft two-layer shadow
+  ground(cx - 1.58, cz - 2.5, cx + 1.58, cz + 2.5, 0.082, "rgba(0,0,0,0.10)")
+  ground(cx - 1.14, cz - 2.06, cx + 1.14, cz + 2.06, 0.084, "rgba(0,0,0,0.20)")
+  # chassis, painted body, glass cabin, roof
+  rbox(cx, 0.42, cz, 2.22, 0.26, 4.46, dg, "#111827")
+  rbox(cx, 0.74, cz, 2.16, 0.58, 4.42, dg, col)
+  rbox(cx - s1x * 0.22, 1.36, cz - c1x * 0.22, 1.8, 0.62, 2.05, dg, "#1f2e40")
+  rbox(cx - s1x * 0.22, 1.72, cz - c1x * 0.22, 1.6, 0.14, 1.7, dg, col)
+  # windshield and rear glass
+  rbox(cx + s1x * 0.82, 1.4, cz + c1x * 0.82, 1.58, 0.42, 0.08, dg, "#5d81a8")
+  rbox(cx - s1x * 1.26, 1.4, cz - c1x * 1.26, 1.52, 0.38, 0.08, dg, "#3d5876")
+  # four wheels
+  wfx = s1x * 1.42
+  wfz = c1x * 1.42
+  wsx = c1x * 1.07
+  wsz = 0 - s1x * 1.07
+  rbox(cx + wfx + wsx, 0.34, cz + wfz + wsz, 0.32, 0.64, 0.78, dg, "#0f172a")
+  rbox(cx + wfx - wsx, 0.34, cz + wfz - wsz, 0.32, 0.64, 0.78, dg, "#0f172a")
+  rbox(cx - wfx + wsx, 0.34, cz - wfz + wsz, 0.32, 0.64, 0.78, dg, "#0f172a")
+  rbox(cx - wfx - wsx, 0.34, cz - wfz - wsz, 0.32, 0.64, 0.78, dg, "#0f172a")
+  # headlights and taillights
+  hx1 = s1x * 2.23
+  hz1 = c1x * 2.23
+  hsx = c1x * 0.68
+  hsz = 0 - s1x * 0.68
+  rbox(cx + hx1 + hsx, 0.86, cz + hz1 + hsz, 0.46, 0.16, 0.12, dg, "#fff7cc")
+  rbox(cx + hx1 - hsx, 0.86, cz + hz1 - hsz, 0.46, 0.16, 0.12, dg, "#fff7cc")
+  rbox(cx - hx1 + hsx, 0.88, cz - hz1 - hsz, 0.46, 0.14, 0.12, dg, "#ef4444")
+  rbox(cx - hx1 - hsx, 0.88, cz - hz1 + hsz, 0.46, 0.14, 0.12, dg, "#ef4444")
+  # bumpers and mirrors
+  rbox(cx + s1x * 2.22, 0.48, cz + c1x * 2.22, 2.02, 0.22, 0.14, dg, "#1f2937")
+  rbox(cx - s1x * 2.22, 0.48, cz - c1x * 2.22, 2.02, 0.22, 0.14, dg, "#1f2937")
+  mx1 = c1x * 1.14 + s1x * 0.72
+  mz1 = 0 - s1x * 1.14 + c1x * 0.72
+  rbox(cx + mx1, 1.3, cz + mz1, 0.22, 0.12, 0.26, dg, col)
+  rbox(cx - mx1, 1.3, cz - mz1, 0.22, 0.12, 0.26, dg, col)
+end
+
+# A walking person with moving arms and legs. A simple shape is used far away.
+command drawperson(cx, cz, yo, ang, ph, amp, shirt, sleeve, pants, skin, hair)
+  dg = ang * 180 / pi
+  p1x = sin(ang)
+  p1z = cos(ang)
+  sw = sin(ph) * amp
+  ground(cx - 0.52, cz - 0.52, cx + 0.52, cz + 0.52, 0.083, "rgba(0,0,0,0.25)")
+  if dist2(cx, cz, px, pz) > 3600
+    rbox(cx, yo + 0.44, cz, 0.44, 0.86, 0.34, dg, pants)
+    rbox(cx, yo + 1.2, cz, 0.64, 0.72, 0.38, dg, shirt)
+    rbox(cx, yo + 1.82, cz, 0.4, 0.4, 0.4, dg, skin)
+    rbox(cx, yo + 2.04, cz, 0.44, 0.13, 0.44, dg, hair)
+    return true
+  end
+  # legs and shoes swing forward and back
+  fx = p1x * 0.18 * sw
+  fz = p1z * 0.18 * sw
+  sx = p1z * 0.16
+  sz = 0 - p1x * 0.16
+  rbox(cx + fx + sx, yo + 0.46, cz + fz + sz, 0.23, 0.8, 0.26, dg, pants)
+  rbox(cx - fx - sx, yo + 0.46, cz - fz - sz, 0.23, 0.8, 0.26, dg, pants)
+  rbox(cx + fx * 0.85 + sx, yo + 0.09, cz + fz * 0.85 + sz, 0.25, 0.16, 0.4, dg, "#111827")
+  rbox(cx - fx * 0.85 - sx, yo + 0.09, cz - fz * 0.85 - sz, 0.25, 0.16, 0.4, dg, "#111827")
+  # torso, arms, head and hair
+  rbox(cx, yo + 1.18, cz, 0.62, 0.7, 0.36, dg, shirt)
+  ax = p1x * 0.14 * sw
+  az = p1z * 0.14 * sw
+  asx = p1z * 0.44
+  asz = 0 - p1x * 0.44
+  rbox(cx - ax + asx, yo + 1.14, cz - az + asz, 0.18, 0.62, 0.24, dg, sleeve)
+  rbox(cx + ax - asx, yo + 1.14, cz + az - asz, 0.18, 0.62, 0.24, dg, sleeve)
+  rbox(cx, yo + 1.76, cz, 0.38, 0.4, 0.38, dg, skin)
+  rbox(cx, yo + 1.97, cz, 0.42, 0.14, 0.42, dg, hair)
+end
+
+# A glassy HUD panel with a thin light border.
+command panel(x, y, w, h, r)
+  roundrect(x, y, w, h, r, "rgba(148,163,184,0.38)")
+  roundrect(x + 1.5, y + 1.5, w - 3, h - 3, r - 1, "rgba(9,16,30,0.84)")
 end
 
 # ------------------------------- every frame -------------------------------
@@ -706,7 +827,9 @@ every frame
       spd = 0.42
     end
     bob = 0
+    pwalk = 0
     if fw != 0 or st != 0
+      pwalk = 1
       vx = fw * sin(cyaw) - st * cos(cyaw)
       vz = fw * cos(cyaw) + st * sin(cyaw)
       vl = sqrt(vx * vx + vz * vz)
@@ -729,7 +852,7 @@ every frame
         pz = nz
       end
       if py == 0
-        bob = abs(sin(t * 0.28)) * 0.07
+        bob = abs(sin(t * 0.3)) * 0.05
       end
     end
     # jump
@@ -1021,7 +1144,7 @@ every frame
   # ------------------------- camera -------------------------
   if vmode == 0
     dist = 7.5
-    ty = py + 1.9
+    ty = py + 1.9 + bob * 0.45
   else if vmode == 1
     dist = 11
     ty = 1.8
@@ -1071,6 +1194,32 @@ every frame
   ground(200, 0 - 280, 280, 280, -1.0, wc)
   ground(0 - 200, 0 - 280, 200, 0 - 200, -1.0, wc)
   ground(0 - 200, 200, 200, 280, -1.0, wc)
+  # thin foam line along the shore and moving wave lines on the open water
+  ground(200 + sin(t / 24) * 0.35, 0 - 197, 203.4 + sin(t / 24) * 0.35, 197, 0.04, "rgba(255,255,255,0.42)")
+  ground(0 - 197, 200 + sin(t / 24 + 1.2) * 0.35, 197, 203.4 + sin(t / 24 + 1.2) * 0.35, 0.04, "rgba(255,255,255,0.42)")
+  ground(0 - 203.4 + sin(t / 24 + 2.0) * 0.35, 0 - 197, 0 - 200 + sin(t / 24 + 2.0) * 0.35, 197, 0.04, "rgba(255,255,255,0.32)")
+  ground(0 - 197, 0 - 203.4 + sin(t / 24 + 2.6) * 0.35, 197, 0 - 200 + sin(t / 24 + 2.6) * 0.35, 0.04, "rgba(255,255,255,0.32)")
+  ground(204.6 + sin(t / 20 + 1.0) * 0.5, 0 - 197, 205.9 + sin(t / 20 + 1.0) * 0.5, 197, 0.042, "rgba(255,255,255,0.24)")
+  ground(0 - 197, 204.6 + sin(t / 20 + 2.2) * 0.5, 197, 205.9 + sin(t / 20 + 2.2) * 0.5, 0.042, "rgba(255,255,255,0.24)")
+  ground(0 - 205.9 + sin(t / 20 + 3.0) * 0.5, 0 - 197, 0 - 204.6 + sin(t / 20 + 3.0) * 0.5, 197, 0.042, "rgba(255,255,255,0.20)")
+  ground(0 - 197, 0 - 205.9 + sin(t / 20 + 3.6) * 0.5, 197, 0 - 204.6 + sin(t / 20 + 3.6) * 0.5, 0.042, "rgba(255,255,255,0.20)")
+  for wv in waves
+    wx = wv[1] - px
+    wz = wv[2] - pz
+    if wx * wx + wz * wz < 150 * 150
+      pwave = sin(t / 26 + wv[5]) * 1.3
+      if wv[3] > 12
+        wt = 0.5
+      else
+        wt = 0.35
+      end
+      if wv[4] == 1
+        ground(wv[1] + pwave - wt, wv[2] - wv[3] / 2, wv[1] + pwave + wt, wv[2] + wv[3] / 2, -0.84, wv[6])
+      else
+        ground(wv[1] - wv[3] / 2, wv[2] + pwave - wt, wv[1] + wv[3] / 2, wv[2] + pwave + wt, -0.84, wv[6])
+      end
+    end
+  end
   # island grass and sand beaches
   ground(0 - 200, 0 - 200, 200, 200, 0, grassc)
   ground(176, 0 - 195, 200, 195, 0.02, sandc)
@@ -1106,22 +1255,28 @@ every frame
   end
   # dashed white lane lines near you
   for dq in dashes
-    if abs(dq[1] - px) < 75 and abs(dq[2] - pz) < 75
+    if abs(dq[1] - px) < 55 and abs(dq[2] - pz) < 55
       ground(dq[1], dq[2], dq[3], dq[4], 0.07, lanec)
     end
   end
-  # white zebra crossings near you
+  # white zebra crossings and stop lines near you
   for zq in zebras
-    if abs((zq[1] + zq[3]) / 2 - px) < 80 and abs((zq[2] + zq[4]) / 2 - pz) < 80
+    if abs((zq[1] + zq[3]) / 2 - px) < 58 and abs((zq[2] + zq[4]) / 2 - pz) < 58
       ground(zq[1], zq[2], zq[3], zq[4], 0.074, crossc)
     end
   end
-  # soft building shadows near you
+  for sq in stops
+    if abs((sq[1] + sq[3]) / 2 - px) < 55 and abs((sq[2] + sq[4]) / 2 - pz) < 55
+      ground(sq[1], sq[2], sq[3], sq[4], 0.072, crossc)
+    end
+  end
+  # soft two-layer building shadows near you
   for b in plan
     ddx = b[1] - px
     ddz = b[2] - pz
-    if ddx * ddx + ddz * ddz < 130 * 130
-      ground(b[1] - b[3] / 2 + 2.2, b[2] - b[4] / 2 + 2.2, b[1] + b[3] / 2 + 2.2, b[2] + b[4] / 2 + 2.2, 0.045, "rgba(15,23,42,0.16)")
+    if ddx * ddx + ddz * ddz < 120 * 120
+      ground(b[1] - b[3] / 2 + 4.2, b[2] - b[4] / 2 + 4.2, b[1] + b[3] / 2 + 4.2, b[2] + b[4] / 2 + 4.2, 0.042, "rgba(15,23,42,0.09)")
+      ground(b[1] - b[3] / 2 + 2.2, b[2] - b[4] / 2 + 2.2, b[1] + b[3] / 2 + 2.2, b[2] + b[4] / 2 + 2.2, 0.045, "rgba(15,23,42,0.15)")
     end
   end
   # room floors
@@ -1135,8 +1290,8 @@ every frame
     ddz = s[3] - pz
     dd = ddx * ddx + ddz * ddz
     lim = 115 * 115
-    if s[5] > 14
-      lim = 210 * 210
+    if s[2] + s[5] / 2 > 16
+      lim = 185 * 185
     end
     if dd < lim
       rbox(s[1], s[2], s[3], s[4], s[5], s[6], s[7], s[8])
@@ -1148,12 +1303,26 @@ every frame
     ddx = wi[1] - px
     ddz = wi[3] - pz
     dd = ddx * ddx + ddz * ddz
-    lim = 115 * 115
-    if wi[9] > 14
-      lim = 210 * 210
+    lim = 105 * 105
+    if wi[9] > 16
+      lim = 150 * 150
     end
     if dd < lim
       rbox(wi[1], wi[2], wi[3], wi[4], wi[5], wi[6], wi[7], wi[8])
+    end
+  end
+
+  # wall piers on buildings close to you
+  for pc2 in piers
+    ddx = pc2[1] - px
+    ddz = pc2[3] - pz
+    dd = ddx * ddx + ddz * ddz
+    lim = 90 * 90
+    if pc2[9] > 16
+      lim = 105 * 105
+    end
+    if dd < lim
+      rbox(pc2[1], pc2[2], pc2[3], pc2[4], pc2[5], pc2[6], pc2[7], pc2[8])
     end
   end
 
@@ -1161,7 +1330,7 @@ every frame
   for post in lamps
     ddx = post[1] - px
     ddz = post[2] - pz
-    if ddx * ddx + ddz * ddz < 110 * 110
+    if ddx * ddx + ddz * ddz < 90 * 90
       rbox(post[1], 2.7, post[2], 0.18, 5.4, 0.18, 0, "#2b3440")
       rbox(post[1], 5.52, post[2], 0.72, 0.22, 0.72, 0, "#fde68a")
       ground(post[1] - 0.55, post[2] - 0.55, post[1] + 0.55, post[2] + 0.55, 0.08, "rgba(0,0,0,0.22)")
@@ -1172,7 +1341,7 @@ every frame
   for tr in trees
     ddx = tr[1] - px
     ddz = tr[2] - pz
-    if ddx * ddx + ddz * ddz < 115 * 115
+    if ddx * ddx + ddz * ddz < 105 * 105
       ground(tr[1] - 2.4, tr[2] - 2.4, tr[1] + 2.4, tr[2] + 2.4, 0.05, "rgba(0,0,0,0.20)")
       sphere(tr[1], 5.4, tr[2], 2.5, "#2f8f4f")
       sphere(tr[1] + 1.25, 4.8, tr[2] - 0.65, 1.75, "#3aa35a")
@@ -1193,7 +1362,7 @@ every frame
   for cc in cars
     ddx = cc[1] - px
     ddz = cc[2] - pz
-    if ddx * ddx + ddz * ddz < 160 * 160
+    if ddx * ddx + ddz * ddz < 130 * 130
       drawcar(cc[1], cc[2], cc[3], cc[4])
     end
   end
@@ -1202,7 +1371,7 @@ every frame
   for tc in traf
     ddx = tc[1] - px
     ddz = tc[2] - pz
-    if ddx * ddx + ddz * ddz < 160 * 160
+    if ddx * ddx + ddz * ddz < 130 * 130
       drawcar(tc[1], tc[2], tc[7], tc[6])
     end
   end
@@ -1221,40 +1390,35 @@ every frame
     rbox(bb[1] - headx, 0.12 + bob, bb[2] - headz, 1.7, 0.5, 1.9, deg, "#334155")
   end
 
-  # people on the sidewalk near you
+  # people on the sidewalk near you, with swinging arms and legs
+  pi = 0
   for pd in peds
     ppx = pd[6]
     ppz = pd[7]
     hd = pd[8]
+    pi = pi + 1
     ddx = ppx - px
     ddz = ppz - pz
-    if ddx * ddx + ddz * ddz < 110 * 110
-      ground(ppx - 0.5, ppz - 0.5, ppx + 0.5, ppz + 0.5, 0.083, "rgba(0,0,0,0.25)")
-      pdeg = hd * 180 / pi
-      pbob = sin(t * 0.22 + pd[3]) * 0.04
-      rbox(ppx, 0.42 + pbob, ppz, 0.52, 0.84, 0.36, pdeg, "#1f2937")
-      rbox(ppx, 1.22 + pbob, ppz, 0.68, 0.76, 0.4, pdeg, pd[5])
-      rbox(ppx, 1.82 + pbob, ppz, 0.4, 0.4, 0.4, pdeg, "#e8b98f")
+    if ddx * ddx + ddz * ddz < 95 * 95
+      drawperson(ppx, ppz, 0, hd, t * 0.2 + pd[3], 1.0, pd[5], sleeves[((pi - 1) % 12) + 1], pantset[((pi * 3) % 6) + 1], skins[((pi * 2) % 6) + 1], hairs[((pi * 4) % 5) + 1])
     end
   end
 
   # player on foot
   if vmode == 0
-    ground(px - 0.55, pz - 0.55, px + 0.55, pz + 0.55, 0.081, "rgba(0,0,0,0.28)")
-    rbox(px, py + 0.45 + bob, pz, 0.6, 0.9, 0.42, pang * 180 / pi, "#1e3a8a")
-    rbox(px, py + 1.3 + bob, pz, 0.82, 0.8, 0.46, pang * 180 / pi, "#e5484d")
-    rbox(px, py + 1.95 + bob, pz, 0.46, 0.46, 0.46, pang * 180 / pi, "#f2c9a0")
+    drawperson(px, pz, py, pang, t * 0.3, pwalk, "#e5484d", "#b91c1c", "#1e3a8a", "#f2c9a0", "#2b1d16")
   end
 
   # ------------------------- HUD: money and waypoint -------------------------
-  roundrect(14, 14, 300, 94, 12, "#0e1726")
-  label(28, 40, "OCEAN CITY", 22, "#fbbf24")
-  label(28, 64, "$" + str(cash) + "   Deliveries " + str(score), 16, "#4ade80")
+  panel(14, 14, 310, 106, 14)
+  label(30, 40, "OCEAN CITY", 22, "#fbbf24")
+  roundrect(30, 47, 54, 3, 1.5, "#fbbf24")
+  label(30, 72, "$" + str(cash) + "   Deliveries " + str(score), 16, "#4ade80")
   if wayon > 0
     wdist = sqrt((wayx - px) * (wayx - px) + (wayz - pz) * (wayz - pz))
-    label(28, 88, "Waypoint  " + str(round(wdist)) + " m", 16, "#c084fc")
+    label(30, 98, "Waypoint  " + str(round(wdist)) + " m", 16, "#c084fc")
   else
-    label(28, 88, "M: map   Click map: waypoint", 15, "#9fb0c8")
+    label(30, 98, "M: map   Click map: waypoint", 15, "#9fb0c8")
   end
 
   # ------------------------- HUD: minimap (zoomed near you) -------------------------
@@ -1263,7 +1427,8 @@ every frame
   mcx = mx0 + 84
   mcy = my0 + 84
   msc = 1.05
-  roundrect(mx0 - 6, my0 - 6, 180, 180, 12, "#0e1726")
+  roundrect(mx0 - 6, my0 - 6, 180, 180, 12, "rgba(255,255,255,0.30)")
+  roundrect(mx0 - 4, my0 - 4, 176, 176, 10, "#0e1726")
   rect(mx0, my0, 168, 168, wc)
   # island, sand, roads and docks (clipped to the minimap box)
   clamprect(mcx + (0 - 200 - px) * msc, mcy + (0 - 200 - pz) * msc, 400 * msc, 400 * msc, mx0, my0, mx0 + 168, my0 + 168, grassc)
@@ -1330,12 +1495,13 @@ every frame
     stat = ""
   end
   if vmode != 0
-    roundrect(sw - 236, sh - 96, 222, 80, 12, "#0e1726")
-    label(sw - 220, sh - 66, stat, 16, "#9fb0c8")
+    panel(sw - 236, sh - 96, 222, 84, 12)
+    label(sw - 220, sh - 64, stat, 15, "#9fb0c8")
+    roundrect(sw - 220, sh - 57, 34, 2.5, 1.2, "#4ade80")
     kmh = round(abs(speed) * 130)
-    label(sw - 220, sh - 36, str(kmh) + " km/h", 26, "#4ade80")
+    label(sw - 220, sh - 30, str(kmh) + " km/h", 26, "#4ade80")
   end
-  roundrect(14, sh - 96, 660, 80, 12, "#0e1726")
+  panel(14, sh - 96, 660, 80, 12)
   if vmode == 1
     helptext = "W/S: drive   A/D: steer   Shift: brake   F: leave car"
   else if vmode == 2
@@ -1343,22 +1509,23 @@ every frame
   else
     helptext = "WASD: move   Shift: run   Space: jump   F: enter car or boat"
   end
-  label(28, sh - 66, helptext, 16, "#dbe7f5")
-  label(28, sh - 40, "Mouse: look   M: map   C: clear waypoint   R: reset   Esc: free mouse", 16, "#9fb0c8")
+  label(28, sh - 64, helptext, 16, "#dbe7f5")
+  label(28, sh - 38, "Mouse: look   M: map   C: clear waypoint   R: reset   Esc: free mouse", 15, "#9fb0c8")
 
   # ------------------------- HUD: messages -------------------------
   if msgframes > 0
-    roundrect(sw / 2 - 180, sh - 160, 360, 46, 12, "#0b1220")
+    panel(sw / 2 - 180, sh - 160, 360, 46, 12)
     label(sw / 2 - 150, sh - 130, msg, 18, "#4ade80")
   end
   if (not locked()) and mapon == 0
-    roundrect(sw / 2 - 210, 100, 420, 48, 14, "#0b1220")
+    roundrect(sw / 2 - 210, 100, 420, 48, 14, "rgba(251,191,36,0.55)")
+    roundrect(sw / 2 - 208.5, 101.5, 417, 45, 12.5, "rgba(9,16,30,0.86)")
     label(sw / 2 - 180, 131, "Click the game to lock the mouse", 20, "#fbbf24")
   end
 
   # ------------------------- HUD: big map -------------------------
   if mapon > 0
-    roundrect(bcx - 280, bcy - 300, 560, 600, 18, "#0b1220")
+    panel(bcx - 280, bcy - 300, 560, 600, 18)
     label(bcx - 258, bcy - 270, "OCEAN CITY  -  MAP", 22, "#fbbf24")
     # water and the 400 by 400 island (the map shows 450 by 450)
     rect(bcx - 240, bcy - 240, 480, 480, wc)
