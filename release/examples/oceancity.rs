@@ -44,7 +44,8 @@ spd = 0
 vx = 0
 vz = 0
 vl = 0
-off = 0
+foff = 0
+cd = 0
 nx = 0
 nz = 0
 ox = 0
@@ -271,6 +272,17 @@ command dist2(x1, z1, x2, z2)
   return dx * dx + dz * dz
 end
 
+command angdiff(a, b)
+  d = a - b
+  repeat while d > pi
+    d = d - 2 * pi
+  end
+  repeat while d < 0 - pi
+    d = d + 2 * pi
+  end
+  return d
+end
+
 # ------------------------------- every frame -------------------------------
 every frame
   t = t + 1
@@ -281,8 +293,8 @@ every frame
   # mouse look
   mdx = movedx()
   mdy = movedy()
-  cyaw = cyaw + mdx * 0.0032
-  cpitch = cpitch + mdy * 0.0026
+  cyaw = cyaw - mdx * 0.0032
+  cpitch = cpitch - mdy * 0.0026
   if cpitch < 0.03
     cpitch = 0.03
   end
@@ -335,19 +347,19 @@ every frame
     end
     bob = 0
     if fw != 0 or st != 0
-      vx = fw * sin(cyaw) + st * cos(cyaw)
-      vz = fw * cos(cyaw) - st * sin(cyaw)
+      vx = fw * sin(cyaw) - st * cos(cyaw)
+      vz = fw * cos(cyaw) + st * sin(cyaw)
       vl = sqrt(vx * vx + vz * vz)
       vx = vx / vl * spd
       vz = vz / vl * spd
       if fw > 0
-        off = st * pi / 4
+        foff = 0 - st * pi / 4
       else if fw < 0
-        off = pi - st * pi / 4
+        foff = pi + st * pi / 4
       else
-        off = st * pi / 2
+        foff = 0 - st * pi / 2
       end
-      pang = cyaw + off
+      pang = cyaw + foff
       nx = px + vx
       nz = pz + vz
       if (not hits(nx, pz, 0.55)) and walkable(nx, pz)
@@ -380,6 +392,7 @@ every frame
             vmode = 1
             veh = ci
             pang = cc[3]
+            cyaw = cc[3]
             speed = 0
             py = 0
             pvy = 0
@@ -396,6 +409,7 @@ every frame
             vmode = 2
             veh = bi
             pang = bb[3]
+            cyaw = bb[3]
             speed = 0
             py = 0
             pvy = 0
@@ -430,10 +444,14 @@ every frame
       speed = -0.3
     end
     if key("a") or key("left")
-      pang = pang - 0.045 * (speed / 0.62)
+      pang = pang + 0.045 * (speed / 0.62)
     end
     if key("d") or key("right")
-      pang = pang + 0.045 * (speed / 0.62)
+      pang = pang - 0.045 * (speed / 0.62)
+    end
+    if abs(speed) > 0.03
+      cd = angdiff(pang, cyaw)
+      cyaw = cyaw + cd * 0.05
     end
     nx = px + sin(pang) * speed
     nz = pz + cos(pang) * speed
@@ -488,10 +506,14 @@ every frame
       speed = -0.22
     end
     if key("a") or key("left")
-      pang = pang - 0.035 * (speed / 0.52)
+      pang = pang + 0.035 * (speed / 0.52)
     end
     if key("d") or key("right")
-      pang = pang + 0.035 * (speed / 0.52)
+      pang = pang - 0.035 * (speed / 0.52)
+    end
+    if abs(speed) > 0.03
+      cd = angdiff(pang, cyaw)
+      cyaw = cyaw + cd * 0.04
     end
     nx = px + sin(pang) * speed
     nz = pz + cos(pang) * speed
