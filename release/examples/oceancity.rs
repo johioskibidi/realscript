@@ -94,6 +94,15 @@ kz = 0
 kmh = 0
 stat = ""
 helptext = ""
+camblocks = []
+cdist = 0
+cstep = 0
+tdist = 0
+tcx = 0
+tcy = 0
+tcz = 0
+blk = []
+cb = []
 
 # ------------------------------- world data -------------------------------
 # Buildings: [center x, center z, width, depth, height, color]
@@ -184,7 +193,7 @@ floors = []
 
 for b in plan
   solids = put(solids, [b[1], b[5] / 2, b[2], b[3], b[5], b[4], 0, b[6]])
-  blocks = put(blocks, [b[1] - b[3] / 2, b[1] + b[3] / 2, b[2] - b[4] / 2, b[2] + b[4] / 2])
+  blocks = put(blocks, [b[1] - b[3] / 2, b[1] + b[3] / 2, b[2] - b[4] / 2, b[2] + b[4] / 2, b[5]])
 end
 
 for r in rooms
@@ -203,50 +212,65 @@ for r in rooms
   # back wall
   bz = rz - hd + th / 2
   solids = put(solids, [rx, rh / 2, bz, rw, rh, th, 0, wcol])
-  blocks = put(blocks, [rx - hw, rx + hw, bz - th / 2, bz + th / 2])
+  blocks = put(blocks, [rx - hw, rx + hw, bz - th / 2, bz + th / 2, rh])
   # left wall
   lx = rx - hw + th / 2
   solids = put(solids, [lx, rh / 2, rz, th, rh, rd, 0, wcol])
-  blocks = put(blocks, [lx - th / 2, lx + th / 2, rz - hd, rz + hd])
+  blocks = put(blocks, [lx - th / 2, lx + th / 2, rz - hd, rz + hd, rh])
   # right wall
   rxx = rx + hw - th / 2
   solids = put(solids, [rxx, rh / 2, rz, th, rh, rd, 0, wcol])
-  blocks = put(blocks, [rxx - th / 2, rxx + th / 2, rz - hd, rz + hd])
+  blocks = put(blocks, [rxx - th / 2, rxx + th / 2, rz - hd, rz + hd, rh])
   # front wall, two pieces with a 3 wide door gap in the middle
   fz = rz + hd - th / 2
   pw = (rw - 3) / 2
   lfx = rx - hw + pw / 2
   rfx = rx + hw - pw / 2
   solids = put(solids, [lfx, rh / 2, fz, pw, rh, th, 0, wcol])
-  blocks = put(blocks, [lfx - pw / 2, lfx + pw / 2, fz - th / 2, fz + th / 2])
+  blocks = put(blocks, [lfx - pw / 2, lfx + pw / 2, fz - th / 2, fz + th / 2, rh])
   solids = put(solids, [rfx, rh / 2, fz, pw, rh, th, 0, wcol])
-  blocks = put(blocks, [rfx - pw / 2, rfx + pw / 2, fz - th / 2, fz + th / 2])
+  blocks = put(blocks, [rfx - pw / 2, rfx + pw / 2, fz - th / 2, fz + th / 2, rh])
   # gold door top
   solids = put(solids, [rx, rh - 0.45, fz, 3.0, 0.9, th, 0, "#fbbf24"])
   # roof
   solids = put(solids, [rx, rh + 0.25, rz, rw + 0.9, 0.5, rd + 0.9, 0, rcol])
   # counter and shelves inside
   solids = put(solids, [rx - hw + 2.6, 0.65, rz - 1.0, 2.2, 1.1, 4.5, 0, "#7c5a3a"])
-  blocks = put(blocks, [rx - hw + 1.5, rx - hw + 3.7, rz - 3.25, rz + 1.25])
+  blocks = put(blocks, [rx - hw + 1.5, rx - hw + 3.7, rz - 3.25, rz + 1.25, 1.2])
   solids = put(solids, [rx + hw - 1.6, 0.9, rz, 1.2, 1.8, rd - 4.5, 0, "#5b6472"])
-  blocks = put(blocks, [rx + hw - 2.2, rx + hw - 1.0, rz - (rd - 4.5) / 2, rz + (rd - 4.5) / 2])
+  blocks = put(blocks, [rx + hw - 2.2, rx + hw - 1.0, rz - (rd - 4.5) / 2, rz + (rd - 4.5) / 2, 1.9])
 end
 
 for tr in trees
-  solids = put(solids, [tr[1], 1.3, tr[2], 0.9, 2.6, 0.9, 0, "#6b4423"])
-  solids = put(solids, [tr[1], 3.7, tr[2], 4.4, 3.2, 4.4, 0, "#2f8f4f"])
-  solids = put(solids, [tr[1], 5.5, tr[2], 2.8, 1.6, 2.8, 0, "#3fa35c"])
-  blocks = put(blocks, [tr[1] - 0.6, tr[1] + 0.6, tr[2] - 0.6, tr[2] + 0.6])
+  solids = put(solids, [tr[1], 1.5, tr[2], 0.9, 3.0, 0.9, 0, "#6b4423"])
+  solids = put(solids, [tr[1], 5.8, tr[2], 4.0, 2.2, 4.0, 0, "#2f8f4f"])
+  solids = put(solids, [tr[1], 7.2, tr[2], 2.6, 1.4, 2.6, 0, "#3fa35c"])
+  blocks = put(blocks, [tr[1] - 0.9, tr[1] + 0.9, tr[2] - 0.9, tr[2] + 0.9, 3.0])
+  camblocks = put(camblocks, [tr[1] - 2.1, tr[1] + 2.1, tr[2] - 2.1, tr[2] + 2.1, 4.6, 8.0])
 end
 
 # wooden docks
 solids = put(solids, [0, -0.12, 106, 6, 0.4, 16, 0, "#9c6b3f"])
 solids = put(solids, [106, -0.12, 0, 16, 0.4, 6, 0, "#9c6b3f"])
 
+# the camera stays out of walls and buildings too
+for blk in blocks
+  camblocks = put(camblocks, [blk[1], blk[2], blk[3], blk[4], 0, blk[5]])
+end
+
 # ------------------------------- helpers -------------------------------
 command hits(x, z, rad)
   for blk in blocks
     if (x + rad > blk[1]) and (x - rad < blk[2]) and (z + rad > blk[3]) and (z - rad < blk[4])
+      return true
+    end
+  end
+  return false
+end
+
+command blocked3(x, y, z)
+  for cb in camblocks
+    if x > cb[1] - 0.3 and x < cb[2] + 0.3 and z > cb[3] - 0.3 and z < cb[4] + 0.3 and y > cb[5] and y < cb[6]
       return true
     end
   end
@@ -455,7 +479,7 @@ every frame
     end
     nx = px + sin(pang) * speed
     nz = pz + cos(pang) * speed
-    if (not hits(nx, nz, 2.0)) and abs(nx) < 96 and abs(nz) < 96
+    if (not hits(nx, nz, 2.25)) and abs(nx) < 96 and abs(nz) < 96
       px = nx
       pz = nz
     else
@@ -608,9 +632,23 @@ every frame
   fx = sin(cyaw) * cp
   fy = 0 - sp
   fz = cos(cyaw) * cp
-  camx = tx - fx * dist
-  camy = ty - fy * dist
-  camz = tz - fz * dist
+  # pull the camera in when a wall or tree top is in the way
+  cdist = 1.6
+  cstep = 1
+  repeat while cstep <= 10
+    tdist = dist * cstep / 10
+    tcx = tx - fx * tdist
+    tcy = ty - fy * tdist
+    tcz = tz - fz * tdist
+    if blocked3(tcx, tcy, tcz)
+      stop
+    end
+    cdist = tdist
+    cstep = cstep + 1
+  end
+  camx = tx - fx * cdist
+  camy = ty - fy * cdist
+  camz = tz - fz * cdist
   if camy < 1.1
     camy = 1.1
   end

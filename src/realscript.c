@@ -2007,7 +2007,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
         sb_add(b, "function addModel(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;addMesh(polys,{v:m.v,t:m.f},x,y,z,size,size,size,rot,col,0);}\n");
         sb_add(b, "function clipPoly(cs,W,H,F){var cl=[],j;for(j=0;j<cs.length;j++){var A=cs[j],B=cs[(j+1)%cs.length];var inA=A[2]>=0.2,inB=B[2]>=0.2;if(inA)cl.push(A);if(inA!==inB){var t=(0.2-A[2])/(B[2]-A[2]);cl.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,0.2]);}}if(cl.length<3)return null;var pts=[];for(j=0;j<cl.length;j++){var c=cl[j];pts.push(W/2+c[0]/c[2]*F,H/2-c[1]/c[2]*F);}return pts;}\n");
         sb_add(b, "function fillPoly(pts,f){ctx.fillStyle=f;ctx.beginPath();ctx.moveTo(pts[0],pts[1]);for(var j=2;j<pts.length;j+=2)ctx.lineTo(pts[j],pts[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=f;ctx.lineWidth=1;ctx.stroke();}\n");
-        sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,cam=[0,4,12,0,1,0],bgc=BG,polys=[],grounds=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='ground'){grounds.push(o);}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='rbox')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866;function toCam(x,y,z){var dx=x-cam[0],dy=y-cam[1],dz=z-cam[2];return[dx*rt[0]+dy*rt[1]+dz*rt[2],dx*up[0]+dy*up[1]+dz*up[2],dx*fw[0]+dy*fw[1]+dz*fw[2]];}grounds.sort(function(a,b){return a[5]-b[5];});for(i=0;i<grounds.length;i++){var g=grounds[i],x1=g[1],z1=g[2],x2=g[3],z2=g[4],gy=g[5];var pts=clipPoly([toCam(x1,gy,z1),toCam(x1,gy,z2),toCam(x2,gy,z2),toCam(x2,gy,z1)],W,H,F);if(pts)fillPoly(pts,g[6]);}var out=[];for(i=0;i<polys.length;i++){var po=polys[i];if(po.c){var p0=po.p;var mx=(p0[0]+p0[3]+p0[6])/3,my=(p0[1]+p0[4]+p0[7])/3,mz=(p0[2]+p0[5]+p0[8])/3;if(po.n[0]*(cam[0]-mx)+po.n[1]*(cam[1]-my)+po.n[2]*(cam[2]-mz)<0)continue;}var p=po.p;var pts=clipPoly([toCam(p[0],p[1],p[2]),toCam(p[3],p[4],p[5]),toCam(p[6],p[7],p[8])],W,H,F);if(!pts)continue;var depth=0;for(var j=0;j<pts.length;j+=2)depth+=Math.sqrt((pts[j]-W/2)*(pts[j]-W/2)+(pts[j+1]-H/2)*(pts[j+1]-H/2));out.push({pts:pts,f:po.f,d:depth/(pts.length/2)});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++)fillPoly(out[i].pts,out[i].f);}\n");
+        sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,cam=[0,4,12,0,1,0],bgc=BG,polys=[],grounds=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='ground'){grounds.push(o);}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='rbox')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866;function toCam(x,y,z){var dx=x-cam[0],dy=y-cam[1],dz=z-cam[2];return[dx*rt[0]+dy*rt[1]+dz*rt[2],dx*up[0]+dy*up[1]+dz*up[2],dx*fw[0]+dy*fw[1]+dz*fw[2]];}grounds.sort(function(a,b){return a[5]-b[5];});for(i=0;i<grounds.length;i++){var g=grounds[i],x1=g[1],z1=g[2],x2=g[3],z2=g[4],gy=g[5];var pts=clipPoly([toCam(x1,gy,z1),toCam(x1,gy,z2),toCam(x2,gy,z2),toCam(x2,gy,z1)],W,H,F);if(pts)fillPoly(pts,g[6]);}var out=[];for(i=0;i<polys.length;i++){var po=polys[i];if(po.c){var p0=po.p;var mx=(p0[0]+p0[3]+p0[6])/3,my=(p0[1]+p0[4]+p0[7])/3,mz=(p0[2]+p0[5]+p0[8])/3;if(po.n[0]*(cam[0]-mx)+po.n[1]*(cam[1]-my)+po.n[2]*(cam[2]-mz)<0)continue;}var p=po.p;var pts=clipPoly([toCam(p[0],p[1],p[2]),toCam(p[3],p[4],p[5]),toCam(p[6],p[7],p[8])],W,H,F);if(!pts)continue;var wx=(p[0]+p[3]+p[6])/3,wy=(p[1]+p[4]+p[7])/3,wz=(p[2]+p[5]+p[8])/3;var dep=(wx-cam[0])*fw[0]+(wy-cam[1])*fw[1]+(wz-cam[2])*fw[2];out.push({pts:pts,f:po.f,d:dep});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++)fillPoly(out[i].pts,out[i].f);}\n");
         sb_add(b, "function drawHud(ops){for(var i=0;i<ops.length;i++){var op=ops[i],k=op[0];if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}}}\n");
         sb_add(b, "function draw(){render3d(OPS);drawHud(OPS);}\n");
     } else {
@@ -2588,7 +2588,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.8.1 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.8.2 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2657,7 +2657,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.8.1 - the easy language that makes pages and games.\n"
+"RealScript 1.8.2 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -2751,11 +2751,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.8.1\nType: realscript help\n");
+        printf("RealScript 1.8.2\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.1\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.2\n"); return 0; }
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }
