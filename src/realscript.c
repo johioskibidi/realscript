@@ -1102,6 +1102,18 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         if (!need_args(name, n, 0, line)) return nul;
         return v_num((double)(seq(name, "screenwidth") == 0 ? g_width : g_height));
     }
+    if (seq(name, "lockmouse") == 0 || seq(name, "unlockmouse") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return nul;
+    }
+    if (seq(name, "locked") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_bool(0);
+    }
+    if (seq(name, "movedx") == 0 || seq(name, "movedy") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_num(0);
+    }
     /* ---- page file, clipboard and text box helpers (they run in the live page) ---- */
     if (seq(name, "savefile") == 0) {
         if (!need_args(name, n, 2, line)) return nul;
@@ -1210,6 +1222,16 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         if (!need_args(name, n, 7, line)) return nul;
         for (k = 0; k < 6; k++) if (!anum(a[k], &v[k])) { fail_at(line, "box needs numbers: box(x, y, z, width, height, depth, color)."); return nul; }
         c = color_of(a[6]); op6("box", v[0], v[1], v[2], v[3], v[4], v[5], color_norm(c), 0);
+        return nul;
+    }
+    if (seq(name, "rbox") == 0) {
+        /* rotated box: it is live-only, the page draws it in 3D */
+        if (!need_args(name, n, 8, line)) return nul;
+        return nul;
+    }
+    if (seq(name, "ground") == 0) {
+        /* flat ground rectangle: it is live-only, the page draws it in 3D */
+        if (!need_args(name, n, 6, line)) return nul;
         return nul;
     }
     if (seq(name, "sphere") == 0) {
@@ -1532,7 +1554,9 @@ static int exec_block(Node *blk, Env *env) {
 static int name_is_input(const char *n) {
     return seq(n, "key") == 0 || seq(n, "keypressed") == 0 || seq(n, "mousex") == 0 ||
            seq(n, "mousey") == 0 || seq(n, "mousedown") == 0 || seq(n, "clicked") == 0 ||
-           seq(n, "wheel") == 0 ||
+           seq(n, "wheel") == 0 || seq(n, "rbox") == 0 || seq(n, "ground") == 0 ||
+           seq(n, "lockmouse") == 0 || seq(n, "unlockmouse") == 0 || seq(n, "locked") == 0 ||
+           seq(n, "movedx") == 0 || seq(n, "movedy") == 0 ||
            seq(n, "savefile") == 0 || seq(n, "asktext") == 0 || seq(n, "openfile") == 0 ||
            seq(n, "filedone") == 0 || seq(n, "filetext") == 0 || seq(n, "filename") == 0 ||
            seq(n, "clipcopy") == 0 || seq(n, "pasted") == 0;
@@ -1886,7 +1910,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function rmod(a,b){return Math.trunc(a)%Math.trunc(b);}\n");
     sb_add(b, "function idx(a,i){i=Math.trunc(i);if(typeof a==='string')return a.charAt(i-1);return a?a[i-1]:undefined;}\n");
     sb_add(b, "function B_idx(a,i){return idx(a,i);}\n");
-    sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,WH=0,last=0,acc=0,stopped=false;\n");
+    sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,WH=0,MDX=0,MDY=0,LOCKW=false,last=0,acc=0,stopped=false;\n");
     sb_add(b, "function KN(k){k=String(k).toLowerCase();if(k===' '||k==='space'||k==='spacebar')return 'space';if(k==='arrowleft'||k==='leftarrow')return 'left';if(k==='arrowright'||k==='rightarrow')return 'right';if(k==='arrowup'||k==='uparrow')return 'up';if(k==='arrowdown'||k==='downarrow')return 'down';if(k==='esc')return 'escape';if(k==='return')return 'enter';if(k==='ctrl')return 'control';return k;}\n");
     sb_add(b, "function EK(e){var k=e.key;if(!k||k==='Unidentified'){k=e.code||'';if(k.indexOf('Key')===0)k=k.slice(3);else if(k.indexOf('Digit')===0)k=k.slice(5);}return KN(k);}\n");
     sb_add(b, "var KF=null;function ensureKeyFocus(){try{if(!KF){KF=document.createElement('textarea');KF.setAttribute('autocapitalize','off');KF.setAttribute('autocorrect','off');KF.setAttribute('autocomplete','off');KF.setAttribute('spellcheck','false');KF.setAttribute('aria-hidden','true');KF.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;border:0;padding:0;margin:0;resize:none;overflow:hidden;z-index:-1';KF.addEventListener('input',function(){KF.value='';});document.body.appendChild(KF);}KF.focus({preventScroll:true});}catch(e){try{if(KF)KF.focus();}catch(_){}}}\n");
@@ -1898,7 +1922,8 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "window.addEventListener('error',function(ev){try{var d=document.getElementById('rserr');if(!d){d=document.createElement('div');d.id='rserr';d.style.cssText='position:fixed;left:8px;bottom:8px;z-index:9999;max-width:90vw;background:#3a0d12;color:#ffd7d7;font:12px monospace;padding:8px 12px;border-radius:8px;white-space:pre-wrap';document.body.appendChild(d);}d.textContent='RealScript error: '+(ev.message||'unknown');}catch(_){}});\n");
     sb_add(b, "function setm(e){var r=cv.getBoundingClientRect();MX=(e.clientX-r.left)*cv.width/(r.width||1);MY=(e.clientY-r.top)*cv.height/(r.height||1);}\n");
     sb_add(b, "cv.style.touchAction='none';cv.style.outline='none';\n");
-    sb_add(b, "cv.addEventListener('pointerdown',function(e){setm(e);MD=true;CLICK=true;if(e.preventDefault)e.preventDefault();ensureKeyFocus();});\n");
+    sb_add(b, "cv.addEventListener('pointerdown',function(e){setm(e);MD=true;CLICK=true;if(e.preventDefault)e.preventDefault();ensureKeyFocus();if(LOCKW&&document.pointerLockElement!==cv){try{var pr=cv.requestPointerLock&&cv.requestPointerLock();if(pr&&pr.catch)pr.catch(function(){});}catch(_){}}});\n");
+    sb_add(b, "window.addEventListener('mousemove',function(e){if(document.pointerLockElement===cv||MD){MDX+=e.movementX||0;MDY+=e.movementY||0;}});\n");
     sb_add(b, "window.addEventListener('pointermove',function(e){setm(e);});\n");
     sb_add(b, "window.addEventListener('pointerup',function(){MD=false;});\n");
     sb_add(b, "window.addEventListener('pointercancel',function(){MD=false;});\n");
@@ -1917,6 +1942,11 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_wheel(){return WH;}\n");
     sb_add(b, "function B_screenwidth(){return cv.width;}\n");
     sb_add(b, "function B_screenheight(){return cv.height;}\n");
+    sb_add(b, "function B_lockmouse(){LOCKW=true;return null;}\n");
+    sb_add(b, "function B_unlockmouse(){LOCKW=false;try{if(document.exitPointerLock)document.exitPointerLock();}catch(e){}return null;}\n");
+    sb_add(b, "function B_locked(){return document.pointerLockElement===cv;}\n");
+    sb_add(b, "function B_movedx(){return MDX;}\n");
+    sb_add(b, "function B_movedy(){return MDY;}\n");
     sb_add(b, "var FILETXT='',FILENAME='',FILEDONE=false,PASTED='';\n");
     sb_add(b, "function B_savefile(name,text){try{var b=new Blob([S(text)],{type:'text/plain;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=S(name)||'file.txt';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){try{URL.revokeObjectURL(a.href);}catch(_){}if(a.parentNode)a.parentNode.removeChild(a);},800);return true;}catch(e){return false;}}\n");
     sb_add(b, "function B_asktext(msg,def){try{var r=window.prompt(S(msg),def===undefined?'':S(def));return r===null?'':String(r);}catch(e){return '';}}\n");
@@ -1960,6 +1990,8 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_clear(c){if(c===undefined)c=BG;OPS.push(['clear',C(c)]);return null;}\n");
     sb_add(b, "function B_camera(a,b2,c,d,e,f){OPS.push(['camera',+a,+b2,+c,+d,+e,+f]);return null;}\n");
     sb_add(b, "function B_box(x,y,z,w,h,d,c){OPS.push(['box',+x,+y,+z,+w,+h,+d,C(c)]);return null;}\n");
+    sb_add(b, "function B_rbox(x,y,z,w,h,d,r,c){OPS.push(['rbox',+x,+y,+z,+w,+h,+d,+r,C(c)]);return null;}\n");
+    sb_add(b, "function B_ground(x1,z1,x2,z2,y,c){OPS.push(['ground',+x1,+z1,+x2,+z2,+y,C(c)]);return null;}\n");
     sb_add(b, "function B_sphere(x,y,z,r,c){OPS.push(['sphere',+x,+y,+z,+r,C(c)]);return null;}\n");
     sb_add(b, "function B_model(n,x,y,z,s,r,c){OPS.push(['model',+x,+y,+z,+s,+r,C(c),S(n)]);return null;}\n");
     if (is3d) {
@@ -1969,13 +2001,15 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
         sb_add(b, "function nrm(v){var l=Math.sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]);if(l<1e-9)return null;return[v[0]/l,v[1]/l,v[2]/l];}\n");
         sb_add(b, "var LIGHT=nrm([-0.4,0.85,0.35]),SPH=null,CUBE=(function(){var v=[-1,-1,-1,1,-1,-1,1,1,-1,-1,1,-1,-1,-1,1,1,-1,1,1,1,1,-1,1,1],q=[4,5,6,7,1,0,3,2,5,1,2,6,0,4,7,3,3,7,6,2,0,1,5,4],t=[];for(var i=0;i<24;i+=4){t.push(q[i],q[i+1],q[i+2],q[i],q[i+2],q[i+3]);}return{v:v,t:t};})();\n");
         sb_add(b, "function sphereGeo(){if(SPH)return SPH;var v=[],t=[],lat=6,lon=8,i,j;for(i=0;i<=lat;i++){var th=Math.PI*i/lat,y=Math.cos(th),r=Math.sin(th);for(j=0;j<lon;j++){var ph=2*Math.PI*j/lon;v.push(r*Math.cos(ph),y,r*Math.sin(ph));}}for(i=0;i<lat;i++)for(j=0;j<lon;j++){var a=i*lon+j,b=i*lon+(j+1)%lon,c=(i+1)*lon+(j+1)%lon,d=(i+1)*lon+j;t.push(a,b,c,a,c,d);}SPH={v:v,t:t};return SPH;}\n");
-        sb_add(b, "function addMesh(polys,geo,x,y,z,sx,sy,sz,rot,col){var ca=Math.cos(rot*Math.PI/180),sa=Math.sin(rot*Math.PI/180),gv=geo.v,gt=geo.t,w=[],i;for(i=0;i<gv.length;i+=3){var px=gv[i]*sx,py=gv[i+1]*sy,pz=gv[i+2]*sz;w.push(px*ca+pz*sa+x,py+y,-px*sa+pz*ca+z);}var c=hexRGB(col);for(i=0;i<gt.length;i+=3){var ia=gt[i]*3,ib=gt[i+1]*3,id=gt[i+2]*3;var ax=w[ia],ay=w[ia+1],az=w[ia+2],bx=w[ib],by=w[ib+1],bz=w[ib+2],dx=w[id],dy=w[id+1],dz=w[id+2];var ux=bx-ax,uy=by-ay,uz=bz-az,vx=dx-ax,vy=dy-ay,vz=dz-az;var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;var nl=Math.sqrt(nx*nx+ny*ny+nz*nz);if(nl<1e-9)continue;var lam=Math.abs((nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2])/nl);polys.push({p:[ax,ay,az,bx,by,bz,dx,dy,dz],f:shade(c,0.42+0.58*lam)});}}\n");
-        sb_add(b, "function addBox(polys,x,y,z,sx,sy,sz,rot,col){addMesh(polys,CUBE,x,y,z,sx/2,sy/2,sz/2,rot,col);}\n");
-        sb_add(b, "function addSphere(polys,x,y,z,r,col){addMesh(polys,sphereGeo(),x,y,z,r,r,r,0,col);}\n");
-        sb_add(b, "function addModel(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;addMesh(polys,{v:m.v,t:m.f},x,y,z,size,size,size,rot,col);}\n");
-        sb_add(b, "function render3d(ops){var cam=[0,4,12,0,1,0],bgc=BG,polys=[],labels=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(o[0]==='label')labels.push(o);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866,out=[];for(i=0;i<polys.length;i++){var p=polys[i].p,pts=[],depth=0,ok=true;for(var j=0;j<9;j+=3){var dx=p[j]-cam[0],dy=p[j+1]-cam[1],dz=p[j+2]-cam[2];var cx=dx*rt[0]+dy*rt[1]+dz*rt[2],cy=dx*up[0]+dy*up[1]+dz*up[2],cz=dx*fw[0]+dy*fw[1]+dz*fw[2];if(cz<0.2){ok=false;break;}pts.push(W/2+cx/cz*F,H/2-cy/cz*F);depth+=cz;}if(ok)out.push({pts:pts,f:polys[i].f,d:depth/3});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var q=out[i],pp=q.pts;ctx.fillStyle=q.f;ctx.beginPath();ctx.moveTo(pp[0],pp[1]);for(var j=2;j<pp.length;j+=2)ctx.lineTo(pp[j],pp[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=q.f;ctx.lineWidth=1;ctx.stroke();}for(i=0;i<labels.length;i++){var o=labels[i];ctx.fillStyle=o[5]||'#ffffff';ctx.font=(o[4]||20)+'px system-ui,Arial';ctx.fillText(o[3],o[1],o[2]);}}\n");
-        sb_add(b, "var W=cv.width,H=cv.height;\n");
-        sb_add(b, "function draw(){render3d(OPS);}\n");
+        sb_add(b, "function addMesh(polys,geo,x,y,z,sx,sy,sz,rot,col,cull){var ca=Math.cos(rot*Math.PI/180),sa=Math.sin(rot*Math.PI/180),gv=geo.v,gt=geo.t,w=[],i;for(i=0;i<gv.length;i+=3){var px=gv[i]*sx,py=gv[i+1]*sy,pz=gv[i+2]*sz;w.push(px*ca+pz*sa+x,py+y,-px*sa+pz*ca+z);}var c=hexRGB(col);for(i=0;i<gt.length;i+=3){var ia=gt[i]*3,ib=gt[i+1]*3,id=gt[i+2]*3;var ax=w[ia],ay=w[ia+1],az=w[ia+2],bx=w[ib],by=w[ib+1],bz=w[ib+2],dx=w[id],dy=w[id+1],dz=w[id+2];var ux=bx-ax,uy=by-ay,uz=bz-az,vx=dx-ax,vy=dy-ay,vz=dz-az;var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;var nl=Math.sqrt(nx*nx+ny*ny+nz*nz);if(nl<1e-9)continue;var lam=Math.abs((nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2])/nl);polys.push({p:[ax,ay,az,bx,by,bz,dx,dy,dz],f:shade(c,0.42+0.58*lam),n:[nx/nl,ny/nl,nz/nl],c:cull?1:0});}}\n");
+        sb_add(b, "function addBox(polys,x,y,z,sx,sy,sz,rot,col){addMesh(polys,CUBE,x,y,z,sx/2,sy/2,sz/2,rot,col,1);}\n");
+        sb_add(b, "function addSphere(polys,x,y,z,r,col){addMesh(polys,sphereGeo(),x,y,z,r,r,r,0,col,1);}\n");
+        sb_add(b, "function addModel(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;addMesh(polys,{v:m.v,t:m.f},x,y,z,size,size,size,rot,col,0);}\n");
+        sb_add(b, "function clipPoly(cs,W,H,F){var cl=[],j;for(j=0;j<cs.length;j++){var A=cs[j],B=cs[(j+1)%cs.length];var inA=A[2]>=0.2,inB=B[2]>=0.2;if(inA)cl.push(A);if(inA!==inB){var t=(0.2-A[2])/(B[2]-A[2]);cl.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,0.2]);}}if(cl.length<3)return null;var pts=[];for(j=0;j<cl.length;j++){var c=cl[j];pts.push(W/2+c[0]/c[2]*F,H/2-c[1]/c[2]*F);}return pts;}\n");
+        sb_add(b, "function fillPoly(pts,f){ctx.fillStyle=f;ctx.beginPath();ctx.moveTo(pts[0],pts[1]);for(var j=2;j<pts.length;j+=2)ctx.lineTo(pts[j],pts[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=f;ctx.lineWidth=1;ctx.stroke();}\n");
+        sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,cam=[0,4,12,0,1,0],bgc=BG,polys=[],grounds=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='ground'){grounds.push(o);}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='rbox')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866;function toCam(x,y,z){var dx=x-cam[0],dy=y-cam[1],dz=z-cam[2];return[dx*rt[0]+dy*rt[1]+dz*rt[2],dx*up[0]+dy*up[1]+dz*up[2],dx*fw[0]+dy*fw[1]+dz*fw[2]];}grounds.sort(function(a,b){return a[5]-b[5];});for(i=0;i<grounds.length;i++){var g=grounds[i],x1=g[1],z1=g[2],x2=g[3],z2=g[4],gy=g[5];var pts=clipPoly([toCam(x1,gy,z1),toCam(x1,gy,z2),toCam(x2,gy,z2),toCam(x2,gy,z1)],W,H,F);if(pts)fillPoly(pts,g[6]);}var out=[];for(i=0;i<polys.length;i++){var po=polys[i];if(po.c){var p0=po.p;var mx=(p0[0]+p0[3]+p0[6])/3,my=(p0[1]+p0[4]+p0[7])/3,mz=(p0[2]+p0[5]+p0[8])/3;if(po.n[0]*(cam[0]-mx)+po.n[1]*(cam[1]-my)+po.n[2]*(cam[2]-mz)<0)continue;}var p=po.p;var pts=clipPoly([toCam(p[0],p[1],p[2]),toCam(p[3],p[4],p[5]),toCam(p[6],p[7],p[8])],W,H,F);if(!pts)continue;var depth=0;for(var j=0;j<pts.length;j+=2)depth+=Math.sqrt((pts[j]-W/2)*(pts[j]-W/2)+(pts[j+1]-H/2)*(pts[j+1]-H/2));out.push({pts:pts,f:po.f,d:depth/(pts.length/2)});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++)fillPoly(out[i].pts,out[i].f);}\n");
+        sb_add(b, "function drawHud(ops){for(var i=0;i<ops.length;i++){var op=ops[i],k=op[0];if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}}}\n");
+        sb_add(b, "function draw(){render3d(OPS);drawHud(OPS);}\n");
     } else {
         sb_add(b, "function drawOp(op){var k=op[0];if(k==='clear'){ctx.fillStyle=op[1];ctx.fillRect(0,0,cv.width,cv.height);}else if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}}\n");
         sb_add(b, "function draw(){ctx.fillStyle=BG;ctx.fillRect(0,0,cv.width,cv.height);for(var i=0;i<OPS.length;i++)drawOp(OPS[i]);}\n");
@@ -1996,7 +2030,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}\n");
     sb_add(b, "function tick(){OPS.length=0;try{\n");
     if (g_frame) js_emit_stmt(&j, g_frame, 1);
-    sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}draw();PRESS={};CLICK=false;WH=0;}\n");
+    sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}draw();PRESS={};CLICK=false;WH=0;MDX=0;MDY=0;}\n");
     sb_add(b, "function frame(t){if(stopped)return;if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS,n=0;while(acc>=step&&n<5){acc-=step;n++;tick();if(stopped)break;}if(!stopped)requestAnimationFrame(frame);}\n");
     sb_add(b, "if(!stopped)requestAnimationFrame(frame);\n})();\n</script>\n");
     free(gvars);
@@ -2554,7 +2588,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.7.2 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.8.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2586,7 +2620,7 @@ static void cmd_ext_list(const char *argv0) {
         n++;
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
-    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, sphere, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
     printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
@@ -2623,7 +2657,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.7.2 - the easy language that makes pages and games.\n"
+"RealScript 1.8.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -2676,6 +2710,8 @@ static void print_help(void) {
 "  Draw 2D: rect(x,y,w,h,color)  circle(x,y,r,color)  line(x1,y1,x2,y2,color)\n"
 "        pic(image number,x,y,w,h)  label(x,y,\"text\",size,color)  clear(color)\n"
 "  Draw 3D: camera(x,y,z,look x,look y,look z)  box(x,y,z,w,h,d,color)\n"
+"        rbox(x,y,z,w,h,d,turn,color) is a box turned around the up axis.\n"
+"        ground(x1,z1,x2,z2,y,color) is a flat ground or water rectangle.\n"
 "        sphere(x,y,z,r,color)  model(\"name\",x,y,z,size,turn,color)\n"
 "  Input (in a game): key(\"left\") is true while a key is held. Names: left right up\n"
 "        down space enter or a letter like \"w\". keypressed(\"space\") is true only on the\n"
@@ -2684,7 +2720,10 @@ static void print_help(void) {
 "        frame of a click. wheel() gives how far the mouse wheel moved this frame;\n"
 "        it is positive when you scroll down. screenwidth() and screenheight() give\n"
 "        the canvas size in game pixels (the window size in a fullapp live app).\n"
-"        Games that use input run live while the page is open.\n"
+"        lockmouse() locks the mouse to the game after a click. unlockmouse() frees\n"
+"        it. locked() is true while it is locked. movedx() and movedy() give how far\n"
+"        the mouse moved this frame (mouse look). Games that use input run live\n"
+"        while the page is open.\n"
 "  Live page helpers (they work in a live game page):\n"
 "        savefile(name, text) saves text as a file download. asktext(q, start)\n"
 "        shows a text box and gives the answer. openfile() opens a file picker.\n"
@@ -2712,11 +2751,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.7.2\nType: realscript help\n");
+        printf("RealScript 1.8.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.7.2\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.0\n"); return 0; }
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }

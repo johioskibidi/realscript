@@ -1,4 +1,4 @@
-# RealScript 1.7.2
+# RealScript 1.8.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -123,6 +123,15 @@ whole window at its real size (not stretched). Use `screenwidth()` and
 this way, with syntax colors, mouse selection, Open and Save As, undo and redo,
 and Tab autocomplete.
 
+A live 3D game can also draw 2D HUD shapes (`rect`, `circle`, `line`, `label`,
+`mono`, `roundrect`) on top of the 3D view. `rbox(x, y, z, w, h, d, turn, color)`
+is a box turned around the up axis, and `ground(x1, z1, x2, z2, y, color)` is a
+flat ground or water rectangle drawn under everything. `lockmouse()` locks the
+mouse to the game after a click, `locked()` tells you if it is locked, and
+`movedx()` / `movedy()` give the mouse movement this frame for mouse look.
+Try `realscript examples/oceancity.rs run` for a 3D open-world city demo with
+cars, boats, enterable buildings and a map.
+
 Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
 engine.
 
@@ -156,10 +165,12 @@ mode = "2d"  or  mode = "3d"   choose the game drawing mode
 fullapp = true                 show only the game or app (no heading, no badge)
 every frame ... end            draw each frame:
                                 2D: rect, circle, line, pic, label, clear
-                                3D: camera, box, sphere, model, label
+                                3D: camera, box, rbox, sphere, ground, model, label
 input (in a game)              key("left"), keypressed("space"), mousex(), mousey(),
                                 mousedown(), clicked(), wheel()
                                 screenwidth(), screenheight() (canvas or window size)
+                                lockmouse(), unlockmouse(), locked()
+                                movedx(), movedy() (mouse look, in game pixels)
 n = fetchfile("http://...", "file")   download a file (http only)
 ok = fetchaudio("http://...", "song") download and check a sound file
 ok = fetchvideo("http://...", "clip") download and check a video file

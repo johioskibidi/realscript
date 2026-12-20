@@ -611,9 +611,17 @@ from a point in space, toward another point.
 |---|---|
 | `camera(x, y, z, look x, look y, look z)` | Put the camera at `x, y, z` and make it look at the second point. Without this, the camera starts at `0, 4, 12` and looks at `0, 1, 0`. |
 | `box(x, y, z, width, height, depth, color)` | A 3D box. `x, y, z` is the middle of the box. |
+| `rbox(x, y, z, width, height, depth, turn, color)` | A 3D box turned around the up axis by `turn` degrees. Use it for cars, boats and things that face a direction. |
 | `sphere(x, y, z, radius, color)` | A 3D ball. `x, y, z` is the middle of the ball. |
+| `ground(x1, z1, x2, z2, y, color)` | A flat ground or water rectangle from corner `x1, z1` to corner `x2, z2` at height `y`. Grounds are drawn first, so the 3D boxes stand on them. |
 | `model("name", x, y, z, size, turn, color)` | A model imported in RealScript Studio. `size` scales it, `turn` turns it around the up axis in degrees. |
 | `label(x, y, "text", size, color)` | Text on top of the 3D view (a HUD). |
+
+In a live 3D game you can also draw 2D HUD shapes (`rect`, `roundrect`, `circle`,
+`line`, `label`, `mono`) in `every frame`. They are drawn over the 3D view, in the
+order you write them. Use them for a minimap, a speed display and other panels.
+Interior faces of boxes are hidden, and shapes that cross the camera are cut
+cleanly, so you can walk inside the world.
 
 ### Keyboard and mouse input
 
@@ -630,6 +638,10 @@ in 2D games and in 3D games.
 | `clicked()` | `true` only on the frame when the mouse button goes down on the game. |
 | `wheel()` | How far the mouse wheel moved this frame. Positive when you scroll down. It is 0 when the wheel did not move. |
 | `screenwidth()`, `screenheight()` | The canvas size in game pixels. In a `fullapp` live app this is the real window size. |
+| `lockmouse()` | Lock the mouse to the game on the next click. The mouse is then hidden, it can turn forever in every direction, and Esc frees it. Use it for 3D mouse look. |
+| `unlockmouse()` | Free the mouse again. |
+| `locked()` | `true` while the mouse is locked to the game. Use it to show a "Click to play" note. |
+| `movedx()`, `movedy()` | How far the mouse moved this frame, in game pixels. Use it to turn the camera when the mouse is locked. In a game without mouse lock, dragging with the mouse button held also gives movement. |
 
 ```
 # Move a ball with the arrow keys. Move it up and down with the mouse.
@@ -709,11 +721,15 @@ keyboard and mouse. Look at `examples/blockworld.rs`, `examples/citydrive.rs`,
 Be honest about the limits: it is a small engine, not a big studio engine. Games
 without input are recorded animations. Games with input read the keyboard and the
 mouse, but only on the game canvas: there are no built-in buttons, text boxes or
-menus. It has no sound, no physics, no collision detection, no network play and
-no textures on 3D models. It cannot copy Minecraft or GTA V in full. RealScript
-gives you the easy first step: pictures, 3D shapes and playable games made from
-simple words. If you want live questions in a terminal, use `ask(...)` in a
-terminal script (like `examples/guess.rs`).
+menus. It has no sound, no physics, no collision detection built in, no network
+play and no textures on 3D models. 3D drawing is flat-shaded polygons in a
+painter's order, so very close or very large objects can overlap in the wrong
+order. It cannot copy Minecraft or GTA V in full. `examples/oceancity.rs` shows
+how much one RealScript file can do inside these limits: an original 3D city with
+cars, boats, enterable buildings and maps. RealScript gives you the easy first
+step: pictures, 3D shapes and playable games made from simple words. If you want
+live questions in a terminal, use `ask(...)` in a terminal script (like
+`examples/guess.rs`).
 
 ---
 
@@ -800,6 +816,7 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
 | `examples/editor.rs` | A live text editor that fills the window. It has syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
+| `examples/oceancity.rs` | Ocean City: a live 3D open-world city game in one file. It fills the window, locks the mouse on click, and has a big island map, water, cars you can drive, boats you can sail, buildings you can walk into, a minimap, a full map (M), delivery parcels for cash, and a third-person character. Run it with `realscript examples/oceancity.rs run`. |
 
 More commands to try in the REPL (`realscript repl`):
 
