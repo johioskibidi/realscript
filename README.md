@@ -1,4 +1,4 @@
-# RealScript 1.3.0
+# RealScript 1.4.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
