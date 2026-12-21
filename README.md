@@ -1,4 +1,4 @@
-# RealScript 1.8.7
+# RealScript 1.8.8
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -121,6 +121,10 @@ On Windows, games open in their own real window: no browser, no Edge and no
 address bar. RealScript draws the 2D or 3D frames itself. Try
 `realscript examples/pong.rs run` for a complete playable Pong game.
 
+The native game window can be resized by dragging its edge, maximized with
+its maximize button, and made fullscreen with F11 or Alt+Enter. The picture keeps
+its shape and scales to fit the window.
+
 Add `fullapp = true` to a game or app script to show only the canvas. The page
 heading and the "Made with RealScript" badge are removed. A live app fills the
 whole window at its real size (not stretched). Use `screenwidth()` and
@@ -136,6 +140,11 @@ mouse to the game after a click, `locked()` tells you if it is locked, and
 `movedx()` / `movedy()` give the mouse movement this frame for mouse look. Live 3D draws a sky gradient, soft clouds, a glowing sun and distance haze for far shapes. It culls hidden box faces, shades each face by the sun direction, caches colors and draws spheres as smooth shaded circles, so the same scene needs much less drawing work. Only one picture is drawn for each screen refresh, even when the game must run several logic steps on a slow frame.
 Try `realscript examples/oceancity.rs run` for a 3D open-world city demo with
 a 400 by 400 island, downtown towers with banded windows, glass storefronts, colored awnings, wall piers and roof details, sandy beaches with shore foam and moving waves, parks and docks, wide streets with lane lines, stop lines and zebra crossings, sidewalks with lamps, moving traffic, pedestrians with walking and panic animations, a main menu, a pause menu (Ctrl+U) with Resume, Restart and Main Menu, 15 guns with tracers, muzzle flash, reload and explosive rounds, cars that knock people into ragdoll physics and debris, boats, 14 enterable buildings with gold doors, a zoomed minimap and a full map (M) where you click to set a waypoint with a 3D beacon and distance counter. Near objects get more detail than far objects to keep the game smooth.
+
+`renderfps = 200` sets the display frame rate (1 to 500). A live 3D game keeps its
+game steps at `fps` speed, and the engine draws smooth frames at `renderfps` by
+moving the camera a little between game steps. Ocean City uses `fps = 60` and
+`renderfps = 200` for smooth 200 fps drawing.
 
 Read `RealScript-Guide.md` section 5 for Studio, and section 8 for the game
 engine.
@@ -169,6 +178,8 @@ fetchimage(2) https://.../a.png  add an image (number 1-100000 sorts it)
 game = enabled                 make a game canvas
 mode = "2d"  or  mode = "3d"   choose the game drawing mode
 fullapp = true                 show only the game or app (no heading, no badge)
+fps = 60                       game steps per second (1 to 500)
+renderfps = 200                display frames per second (1 to 500)
 every frame ... end            draw each frame:
                                 2D: rect, circle, line, pic, label, clear
                                 3D: camera, box, rbox, sphere, ground, model, label

@@ -152,6 +152,11 @@ In a native game window, `savefile`, `asktext`, `openfile`, `filetext`,
 `filename`, `clipcopy`, `pasted` and `ask` work with normal Windows boxes. `pic`
 images from `fetchimage` are not drawn in the native window.
 
+The native game window can be resized by dragging its edge and maximized with
+its maximize button. Press F11 or Alt+Enter to switch between fullscreen and a
+window. The picture keeps its shape and scales to fit the window; mouse clicks
+still land on the right place.
+
 ### What the page app window is
 
 A page (`gui = enabled`) and RealScript Studio still open in an **Edge app
@@ -586,6 +591,12 @@ page heading and the "Made with RealScript" badge. In a live game the window is
 in game pixels. An animated game without input keeps its `width` and `height`.
 This is good for apps and editors like `examples/editor.rs`.
 
+`fps` sets how many times per second the `every frame` code runs. On Windows, a
+live 3D game can also set `renderfps` for the display frame rate. The engine then
+draws extra frames between the game steps, and moves the camera a little between
+the last two steps, so the view moves smoothly at up to 500 frames per second.
+`examples/oceancity.rs` uses `fps = 60` and `renderfps = 200`.
+
 Use `mode = "2d"` for flat 2D drawing (rectangles, circles, pictures) and
 `mode = "3d"` for 3D drawing (boxes, spheres, models, a camera). If you do not
 write `mode`, 2D is used.
@@ -598,7 +609,8 @@ width = 640
 height = 480
 background = "#101830"
 frames = 600      # how many frames to record (1 to 3600). Default 240.
-fps = 60          # playback speed (1 to 120). Default 60.
+fps = 60          # game steps per second (1 to 500). Default 60.
+renderfps = 200   # display frames per second (1 to 500). Default: same as fps.
 loop = enabled    # play the frames again and again. Default: enabled.
 
 x = 100
@@ -894,8 +906,8 @@ running the script.
 ## 12. Limits and good to know
 
 - Text line and image numbers are from 1 to 100000.
-- `frames` is from 1 to 3600. `fps` is from 1 to 120. `width` and `height` are from
-  100 to 2000.
+- `frames` is from 1 to 3600. `fps` and `renderfps` are from 1 to 500. `width` and
+  `height` are from 100 to 2000.
 - `repeat while` and `repeat forever` stop after 5,000,000 rounds with an error, so
   a mistake cannot freeze your computer. `for` stops after 10,000,000 rounds.
 - `^` needs a whole-number power from 0 to 1000.
@@ -905,7 +917,8 @@ running the script.
   makes `song.html`.
 - On Windows, games are drawn by the RealScript engine in a real native window.
   No browser, Edge or WebView is used. The engine runs your script for each frame
-  and reads the keyboard and mouse itself.
+  and reads the keyboard and mouse itself. Drag the window edge to resize it, use
+  the maximize button, or press F11 or Alt+Enter for fullscreen.
 - Pages (`gui = enabled`) and RealScript Studio are made from a little HTML, CSS,
   and JavaScript. That is only the viewer in your browser. Your RealScript code is
   read and checked by the RealScript engine in C. For a live game page on Linux

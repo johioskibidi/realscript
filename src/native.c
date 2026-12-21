@@ -7,6 +7,10 @@
 #ifndef RS_WASM
 #include <commdlg.h>
 #include <mmsystem.h>
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define RS_SSE2 1
+#endif
 
 typedef struct { double r, g, b, a; } RsCol;
 
@@ -92,6 +96,9 @@ static HBITMAP rs_bmp = 0;
 static unsigned int *rs_fb = 0;
 static int rs_fbw = 0, rs_fbh = 0;
 static int rs_quit = 0;
+static int rs_full = 0;
+static DWORD rs_saved_style = 0;
+static WINDOWPLACEMENT rs_saved_wp;
 
 /* ---- input ---- */
 static unsigned char rs_key[256], rs_press[256];
@@ -115,11 +122,12 @@ static void rs_pixel_blend(int x, int y, RsCol c) {
     p = rs_fb + (size_t)y * rs_fbw + x;
     if (c.a >= 0.998) { *p = rs_pack((int)(c.r + 0.5), (int)(c.g + 0.5), (int)(c.b + 0.5)); return; }
     {
+        int ia = (int)(c.a * 256.0 + 0.5), na = 256 - ia;
         unsigned int o = *p;
-        int rr = (int)(c.r * c.a + (double)((o >> 16) & 255) * (1.0 - c.a) + 0.5);
-        int gg = (int)(c.g * c.a + (double)((o >> 8) & 255) * (1.0 - c.a) + 0.5);
-        int bb = (int)(c.b * c.a + (double)(o & 255) * (1.0 - c.a) + 0.5);
-        *p = rs_pack(rr, gg, bb);
+        int rr = ((int)(c.r * ia + 0.5) + (int)((o >> 16) & 255) * na + 128) >> 8;
+        int gg = ((int)(c.g * ia + 0.5) + (int)((o >> 8) & 255) * na + 128) >> 8;
+        int bb = ((int)(c.b * ia + 0.5) + (int)(o & 255) * na + 128) >> 8;
+        *p = ((unsigned int)rr << 16) | ((unsigned int)gg << 8) | (unsigned int)bb;
     }
 }
 static void rs_span(double xa, double xb, int y, RsCol c) {
@@ -136,12 +144,34 @@ static void rs_span(double xa, double xb, int y, RsCol c) {
         unsigned int p = rs_pack((int)(c.r + 0.5), (int)(c.g + 0.5), (int)(c.b + 0.5));
         for (x = x0; x < x1; x++) row[x] = p;
     } else {
+        int ia = (int)(c.a * 256.0 + 0.5), na = 256 - ia;
+        int pr = (int)(c.r * ia + 0.5), pg = (int)(c.g * ia + 0.5), pb = (int)(c.b * ia + 0.5);
+#ifdef RS_SSE2
+        if (x1 - x0 >= 8) {
+            __m128i na16 = _mm_set1_epi16((short)na);
+            __m128i a128 = _mm_set1_epi16(128);
+            __m128i mask = _mm_set1_epi32(0x00FF00FF);
+            __m128i gmask = _mm_set1_epi32(0xFF);
+            __m128i plo = _mm_set1_epi32((((pr + 128) >> 8) << 16) | ((pb + 128) >> 8));
+            __m128i phi = _mm_set1_epi32((pg + 128) >> 8);
+            for (x = x0; x + 4 <= x1; x += 4) {
+                __m128i o = _mm_loadu_si128((const __m128i *)(row + x));
+                __m128i lo = _mm_mullo_epi16(_mm_and_si128(o, mask), na16);
+                __m128i hi = _mm_mullo_epi16(_mm_and_si128(_mm_srli_epi32(o, 8), mask), na16);
+                lo = _mm_add_epi16(_mm_srli_epi16(_mm_add_epi16(lo, a128), 8), plo);
+                hi = _mm_add_epi16(_mm_srli_epi16(_mm_add_epi16(hi, a128), 8), phi);
+                o = _mm_or_si128(_mm_and_si128(lo, mask), _mm_slli_epi32(_mm_and_si128(hi, gmask), 8));
+                _mm_storeu_si128((__m128i *)(row + x), o);
+            }
+            x0 = x;
+        }
+#endif
         for (x = x0; x < x1; x++) {
             unsigned int o = row[x];
-            int rr = (int)(c.r * c.a + (double)((o >> 16) & 255) * (1.0 - c.a) + 0.5);
-            int gg = (int)(c.g * c.a + (double)((o >> 8) & 255) * (1.0 - c.a) + 0.5);
-            int bb = (int)(c.b * c.a + (double)(o & 255) * (1.0 - c.a) + 0.5);
-            row[x] = rs_pack(rr, gg, bb);
+            int rr = (pr + (int)((o >> 16) & 255) * na + 128) >> 8;
+            int gg = (pg + (int)((o >> 8) & 255) * na + 128) >> 8;
+            int bb = (pb + (int)(o & 255) * na + 128) >> 8;
+            row[x] = ((unsigned int)rr << 16) | ((unsigned int)gg << 8) | (unsigned int)bb;
         }
     }
 }
@@ -191,7 +221,8 @@ static void rs_fill_ellipse(double cx, double cy, double rx, double ry, RsCol c,
 static void rs_fill_poly(const double *pts, int n, RsCol c) {
     int i, y, y0, y1;
     double miny = 1e18, maxy = -1e18;
-    if (n < 3 || c.a <= 0.002) return;
+    double ey0[64], ey1[64], ex0[64], edx[64];
+    if (n < 3 || n > 64 || c.a <= 0.002) return;
     for (i = 0; i < n; i++) {
         double yy = pts[i * 2 + 1];
         if (yy < miny) miny = yy;
@@ -199,17 +230,26 @@ static void rs_fill_poly(const double *pts, int n, RsCol c) {
     }
     y0 = (int)floor(miny); y1 = (int)ceil(maxy);
     if (y0 < 0) y0 = 0; if (y1 > rs_fbh) y1 = rs_fbh;
+    if (y1 <= y0) return;
+    for (i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+        double ax = pts[i * 2], ay = pts[i * 2 + 1], bx = pts[j * 2], by = pts[j * 2 + 1];
+        if (ay == by) { ey0[i] = 1.0; ey1[i] = 0.0; ex0[i] = 0.0; edx[i] = 0.0; }
+        else {
+            double dy = by - ay;
+            ey0[i] = ay < by ? ay : by;
+            ey1[i] = ay < by ? by : ay;
+            ex0[i] = ay < by ? ax : bx;
+            edx[i] = (bx - ax) / dy;
+        }
+    }
     for (y = y0; y < y1; y++) {
         double sy = (double)y + 0.5;
         double xs[64];
         int nx = 0, a, b;
         for (i = 0; i < n; i++) {
-            double ax = pts[i * 2], ay = pts[i * 2 + 1];
-            int j = (i + 1) % n;
-            double bx = pts[j * 2], by = pts[j * 2 + 1];
-            if ((ay <= sy && by > sy) || (by <= sy && ay > sy)) {
-                double t = (sy - ay) / (by - ay);
-                if (nx < 64) xs[nx++] = ax + (bx - ax) * t;
+            if (sy >= ey0[i] && sy < ey1[i]) {
+                if (nx < 64) xs[nx++] = ex0[i] + (sy - ey0[i]) * edx[i];
             }
         }
         for (a = 1; a < nx; a++) {
@@ -511,22 +551,34 @@ static void rs_sky(const char *bghex) {
     hy = hdz > 0.05 ? (double)rs_vh / 2.0 - hdy / hdz * rs_vf : (double)rs_vh * 0.5;
     if (hy < rs_vh * 0.1) hy = rs_vh * 0.1;
     if (hy > rs_vh * 0.98) hy = rs_vh * 0.98;
-    rs_fill_rect(0, 0, rs_vw, rs_vh, (RsCol){hzc[0], hzc[1], hzc[2], 1.0});
-    for (y = 0; y <= (int)hy && y < rs_vh; y++) {
-        double t = hy > 0 ? (double)y / hy : 0;
-        int rr, gg, bb;
-        if (t <= 0.58) {
-            double q = t / 0.58;
-            rr = (int)(topc[0] + (bcg.r - topc[0]) * q);
-            gg = (int)(topc[1] + (bcg.g - topc[1]) * q);
-            bb = (int)(topc[2] + (bcg.b - topc[2]) * q);
-        } else {
-            double q = (t - 0.58) / 0.42;
-            rr = (int)(bcg.r + (hzc[0] - bcg.r) * q);
-            gg = (int)(bcg.g + (hzc[1] - bcg.g) * q);
-            bb = (int)(bcg.b + (hzc[2] - bcg.b) * q);
+    {
+        int lim = (int)hy + 1;
+        unsigned int hzp = ((unsigned int)hzc[0] << 16) | ((unsigned int)hzc[1] << 8) | (unsigned int)hzc[2];
+        if (lim > rs_vh) lim = rs_vh;
+        for (y = 0; y < lim; y++) {
+            double t = hy > 0 ? (double)y / hy : 0;
+            int rr, gg, bb, xx;
+            unsigned int p;
+            unsigned int *row = rs_fb + (size_t)y * rs_fbw;
+            if (t <= 0.58) {
+                double q = t / 0.58;
+                rr = (int)(topc[0] + (bcg.r - topc[0]) * q);
+                gg = (int)(topc[1] + (bcg.g - topc[1]) * q);
+                bb = (int)(topc[2] + (bcg.b - topc[2]) * q);
+            } else {
+                double q = (t - 0.58) / 0.42;
+                rr = (int)(bcg.r + (hzc[0] - bcg.r) * q);
+                gg = (int)(bcg.g + (hzc[1] - bcg.g) * q);
+                bb = (int)(bcg.b + (hzc[2] - bcg.b) * q);
+            }
+            p = ((unsigned int)rr << 16) | ((unsigned int)gg << 8) | (unsigned int)bb;
+            for (xx = 0; xx < rs_vw; xx++) row[xx] = p;
         }
-        rs_span(0, rs_vw, y, (RsCol){(double)rr, (double)gg, (double)bb, 1.0});
+        for (y = lim; y < rs_vh; y++) {
+            unsigned int *row = rs_fb + (size_t)y * rs_fbw;
+            int xx;
+            for (xx = 0; xx < rs_vw; xx++) row[xx] = hzp;
+        }
     }
     {
         static const double cl[8][5] = {
@@ -828,13 +880,17 @@ static void rs_center_cursor(void) {
     ClientToScreen(rs_hwnd, &p);
     SetCursorPos(p.x, p.y);
 }
-static void rs_do_lock(void) {
+static void rs_reclip(void) {
     RECT r;
-    if (rs_locked || !rs_hwnd) return;
-    rs_locked = 1;
+    if (!rs_locked || !rs_hwnd) return;
     GetClientRect(rs_hwnd, &r);
     MapWindowPoints(rs_hwnd, 0, (LPPOINT)&r, 2);
     ClipCursor(&r);
+}
+static void rs_do_lock(void) {
+    if (rs_locked || !rs_hwnd) return;
+    rs_locked = 1;
+    rs_reclip();
     ShowCursor(FALSE);
     rs_center_cursor();
     rs_mdx = 0; rs_mdy = 0;
@@ -851,16 +907,113 @@ static unsigned rs_norm_vk(unsigned vk) {
     if (vk == VK_LMENU || vk == VK_RMENU) return VK_MENU;
     return vk;
 }
+/* The framebuffer keeps the game size. The window can be resized, maximized
+   or made fullscreen; the picture is scaled to fit and stays centered. */
+static int rs_fb_rect(RECT *out) {
+    RECT rc;
+    int cw, ch, sw, sh;
+    if (!rs_hwnd || !rs_fbw || !rs_fbh) return 0;
+    GetClientRect(rs_hwnd, &rc);
+    cw = rc.right - rc.left; ch = rc.bottom - rc.top;
+    if (cw <= 0 || ch <= 0) return 0;
+    if (cw * rs_fbh <= ch * rs_fbw) { sw = cw; sh = (int)((double)rs_fbh * cw / rs_fbw + 0.5); }
+    else { sh = ch; sw = (int)((double)rs_fbw * ch / rs_fbh + 0.5); }
+    if (sw < 1) sw = 1; if (sh < 1) sh = 1;
+    out->left = (cw - sw) / 2; out->top = (ch - sh) / 2;
+    out->right = out->left + sw; out->bottom = out->top + sh;
+    return 1;
+}
+static double rs_mouse_scale(void) {
+    RECT d;
+    if (!rs_fb_rect(&d) || d.right <= d.left) return 1.0;
+    return (double)rs_fbw / (double)(d.right - d.left);
+}
+static void rs_set_mouse(int x, int y) {
+    RECT d;
+    int w, h;
+    if (!rs_fb_rect(&d)) { rs_mx = x; rs_my = y; return; }
+    w = d.right - d.left; h = d.bottom - d.top;
+    rs_mx = (double)(x - d.left) * rs_fbw / w;
+    rs_my = (double)(y - d.top) * rs_fbh / h;
+    if (rs_mx < 0) rs_mx = 0; if (rs_mx > rs_fbw) rs_mx = rs_fbw;
+    if (rs_my < 0) rs_my = 0; if (rs_my > rs_fbh) rs_my = rs_fbh;
+}
+static void rs_toggle_full(void) {
+    if (!rs_hwnd) return;
+    if (!rs_full) {
+        HMONITOR mon = MonitorFromWindow(rs_hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO mi;
+        RECT wr;
+        ZeroMemory(&mi, sizeof(mi));
+        mi.cbSize = sizeof(mi);
+        if (!GetMonitorInfoA(mon, &mi)) return;
+        ZeroMemory(&rs_saved_wp, sizeof(rs_saved_wp));
+        rs_saved_wp.length = sizeof(rs_saved_wp);
+        GetWindowPlacement(rs_hwnd, &rs_saved_wp);
+        GetWindowRect(rs_hwnd, &wr);
+        rs_saved_wp.rcNormalPosition = wr;
+        rs_saved_style = (DWORD)GetWindowLongPtrA(rs_hwnd, GWL_STYLE);
+        rs_full = 1;
+        SetWindowLongPtrA(rs_hwnd, GWL_STYLE, (LONG_PTR)(WS_POPUP | WS_VISIBLE));
+        SetWindowPos(rs_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top,
+            mi.rcMonitor.right - mi.rcMonitor.left, mi.rcMonitor.bottom - mi.rcMonitor.top,
+            SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+    } else {
+        rs_full = 0;
+        SetWindowLongPtrA(rs_hwnd, GWL_STYLE, (LONG_PTR)rs_saved_style);
+        SetWindowPlacement(rs_hwnd, &rs_saved_wp);
+        SetWindowPos(rs_hwnd, 0, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    if (rs_locked) rs_reclip();
+    SetForegroundWindow(rs_hwnd);
+    SetFocus(rs_hwnd);
+}
+static int rs_find_cam(const GOp *ops, int n, double *cam) {
+    int i, k;
+    for (i = 0; i < n; i++) {
+        if (seq(ops[i].kind, "camera") == 0) {
+            for (k = 0; k < 6; k++) cam[k] = ops[i].n[k];
+            return 1;
+        }
+    }
+    return 0;
+}
+/* Draw the latest game frame. Extra frames between two game ticks are drawn
+   with the camera moved a little between the last two ticks, so the view
+   moves smoothly on high refresh screens while the game logic checks stay
+   at the game's own speed. */
+static void rs_show_interp(double alpha, const double *prevcam, const double *curcam, int blend) {
+    GOp *camop = 0;
+    double saved[6];
+    int i, k;
+    if (blend) {
+        for (i = 0; i < cur_nops; i++) if (seq(cur_ops[i].kind, "camera") == 0) { camop = &cur_ops[i]; break; }
+        if (camop) {
+            for (k = 0; k < 6; k++) {
+                saved[k] = camop->n[k];
+                camop->n[k] = prevcam[k] + (curcam[k] - prevcam[k]) * alpha;
+            }
+        }
+    }
+    rs_render_ops(cur_ops, cur_nops);
+    if (camop) for (k = 0; k < 6; k++) camop->n[k] = saved[k];
+}
 static LRESULT CALLBACK rs_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
     case WM_CLOSE: rs_quit = 1; return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     case WM_ERASEBKGND: return 1;
+    case WM_SIZE:
+        if (rs_locked) rs_reclip();
+        InvalidateRect(h, 0, FALSE);
+        return 0;
     case WM_PAINT: { PAINTSTRUCT ps; BeginPaint(h, &ps); EndPaint(h, &ps); return 0; }
     case WM_KEYDOWN: case WM_SYSKEYDOWN: {
-        unsigned vk;
+        unsigned vk, raw = (unsigned)w & 255;
+        if (raw == VK_F11) { if (!(l & 0x40000000)) rs_toggle_full(); return 0; }
+        if (raw == VK_RETURN && (GetKeyState(VK_MENU) & 0x8000)) { if (!(l & 0x40000000)) rs_toggle_full(); return 0; }
         if (m == WM_SYSKEYDOWN && (l & (1 << 29)) && w != VK_MENU) { /* Alt+F4 etc. */ }
-        vk = rs_norm_vk((unsigned)w & 255);
+        vk = rs_norm_vk(raw);
         if (!(l & 0x40000000)) rs_press[vk] = 1;
         rs_key[vk] = 1;
         if (vk == VK_SPACE || vk == VK_TAB || vk == VK_BACK || vk == VK_LEFT || vk == VK_RIGHT || vk == VK_UP || vk == VK_DOWN) return 0;
@@ -885,15 +1038,18 @@ static LRESULT CALLBACK rs_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
             RECT rc; int cx, cy;
             GetClientRect(rs_hwnd, &rc);
             cx = (rc.right - rc.left) / 2; cy = (rc.bottom - rc.top) / 2;
-            rs_mdx += x - cx; rs_mdy += y - cy;
-            if (x != cx || y != cy) rs_center_cursor();
+            if (x != cx || y != cy) {
+                double sc = rs_mouse_scale();
+                rs_mdx += (double)(x - cx) * sc; rs_mdy += (double)(y - cy) * sc;
+                rs_center_cursor();
+            }
         } else {
-            rs_mx = x; rs_my = y;
+            rs_set_mouse(x, y);
         }
         return 0;
     }
     case WM_LBUTTONDOWN: {
-        rs_mx = (short)LOWORD(l); rs_my = (short)HIWORD(l);
+        rs_set_mouse((short)LOWORD(l), (short)HIWORD(l));
         rs_md = 1; rs_click = 1;
         SetFocus(h);
         SetCapture(h);
@@ -912,15 +1068,33 @@ static LRESULT CALLBACK rs_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
 }
 static void rs_present(void) {
     HDC dc;
-    if (!rs_hwnd || !rs_memdc) return;
+    RECT d, rc;
+    if (!rs_hwnd || !rs_memdc || !rs_fb) return;
     GdiFlush();
     dc = GetDC(rs_hwnd);
-    if (dc) { BitBlt(dc, 0, 0, rs_fbw, rs_fbh, rs_memdc, 0, 0, SRCCOPY); ReleaseDC(rs_hwnd, dc); }
+    if (!dc) return;
+    if (rs_fb_rect(&d)) {
+        GetClientRect(rs_hwnd, &rc);
+        if (d.left > 0 || d.top > 0 || d.right < rc.right || d.bottom < rc.bottom) {
+            HBRUSH br = (HBRUSH)GetStockObject(BLACK_BRUSH);
+            if (d.left > 0) { RECT b = { 0, 0, d.left, rc.bottom }; FillRect(dc, &b, br); }
+            if (d.right < rc.right) { RECT b = { d.right, 0, rc.right, rc.bottom }; FillRect(dc, &b, br); }
+            if (d.top > 0) { RECT b = { 0, 0, rc.right, d.top }; FillRect(dc, &b, br); }
+            if (d.bottom < rc.bottom) { RECT b = { 0, d.bottom, rc.right, rc.bottom }; FillRect(dc, &b, br); }
+        }
+        if (d.right - d.left == rs_fbw && d.bottom - d.top == rs_fbh) {
+            BitBlt(dc, d.left, d.top, rs_fbw, rs_fbh, rs_memdc, 0, 0, SRCCOPY);
+        } else {
+            SetStretchBltMode(dc, COLORONCOLOR);
+            StretchBlt(dc, d.left, d.top, d.right - d.left, d.bottom - d.top, rs_memdc, 0, 0, rs_fbw, rs_fbh, SRCCOPY);
+        }
+    }
+    ReleaseDC(rs_hwnd, dc);
 }
 static int rs_create_window(const char *title) {
     WNDCLASSA wc;
     RECT r;
-    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME;
     HINSTANCE hi = GetModuleHandleA(0);
     BITMAPINFO bi;
     unsigned char *bits = 0;
@@ -976,9 +1150,11 @@ static void rs_destroy_window(void) {
 
 static int native_run_game(void) {
     int live = g_live;
-    double step, acc = 0;
-    LARGE_INTEGER freq, prev, now;
+    double step, acc = 0, rstep, ts = 0, next_present = -1.0;
+    LARGE_INTEGER freq, prev, now, start;
     int stopped = 0, f = 0;
+    int have_cam = 0, ticks = 0;
+    double prevcam[6], curcam[6], newcam[6];
     if (g_width < 160) g_width = 160;
     if (g_height < 100) g_height = 100;
     if (!rs_create_window(g_title ? g_title : "RealScript App")) return 0;
@@ -987,8 +1163,10 @@ static int native_run_game(void) {
     g_native = 1;
     rs_reset_ops();
     step = 1000.0 / (double)(g_fps > 0 ? g_fps : 60);
+    rstep = 1000.0 / (double)(g_renderfps > 0 ? g_renderfps : (g_fps > 0 ? g_fps : 60));
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&prev);
+    start = prev;
     if (!live && g_nmovie > 0) { rs_render_ops(g_movie[0].ops, g_movie[0].n); rs_present(); }
     while (!rs_quit) {
         MSG msg;
@@ -999,13 +1177,14 @@ static int native_run_game(void) {
         }
         if (rs_quit) break;
         QueryPerformanceCounter(&now);
+        ts = (double)(now.QuadPart - start.QuadPart) * 1000.0 / (double)freq.QuadPart;
         {
             double dt = (double)(now.QuadPart - prev.QuadPart) * 1000.0 / (double)freq.QuadPart;
             prev = now;
             if (dt > 250.0) dt = 250.0;
             if (!stopped) {
                 if (live) {
-                    int n = 0, drew = 0;
+                    int n = 0, ticked = 0;
                     acc += dt;
                     while (acc >= step && n < 5) {
                         int st;
@@ -1016,10 +1195,45 @@ static int native_run_game(void) {
                         if (had_error) { stopped = 1; break; }
                         rs_press_reset();
                         gc_collect();
-                        drew = 1;
+                        /* remember the camera so extra frames can move smoothly between ticks */
+                        if (rs_find_cam(cur_ops, cur_nops, newcam)) {
+                            if (ticks > 0) memcpy(prevcam, curcam, sizeof(prevcam));
+                            else memcpy(prevcam, newcam, sizeof(prevcam));
+                            memcpy(curcam, newcam, sizeof(curcam));
+                            ticks++;
+                            have_cam = 1;
+                        } else {
+                            have_cam = 0;
+                            ticks = 0;
+                        }
+                        ticked = 1;
                         if (stopped) break;
+                        if (n >= 5 && acc >= step) acc = 0;
                     }
-                    if (drew) { rs_render_ops(cur_ops, cur_nops); rs_present(); }
+                    {
+                        int want = 0, blend = 0;
+                        double alpha = 1.0;
+                        if (have_cam && ticks > 1 && !stopped) {
+                            /* fixed display grid at renderfps: even frame times, camera moves smoothly */
+                            if (next_present < 0) next_present = ts;
+                            if (ts >= next_present) {
+                                want = 1; blend = 1;
+                                if (step > 0) {
+                                    alpha = acc / step;
+                                    if (alpha < 0) alpha = 0; if (alpha > 1) alpha = 1;
+                                }
+                                next_present += rstep;
+                                if (next_present < ts - rstep) next_present = ts + rstep;
+                            }
+                        } else if (ticked) {
+                            want = 1;
+                            next_present = ts + rstep;
+                        }
+                        if (want) {
+                            rs_show_interp(alpha, prevcam, curcam, blend);
+                            rs_present();
+                        }
+                    }
                 } else if (g_nmovie > 0) {
                     acc += dt;
                     if (g_nmovie > 1) {
@@ -1033,7 +1247,11 @@ static int native_run_game(void) {
                 }
             }
         }
-        Sleep(1);
+        {
+            int close = 0;
+            if (live && !stopped && have_cam && ticks > 1 && next_present > ts && next_present - ts < 1.5) close = 1;
+            if (close) Sleep(0); else Sleep(1);
+        }
     }
     timeEndPeriod(1);
     g_native = 0;

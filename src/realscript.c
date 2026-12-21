@@ -261,11 +261,11 @@ enum {
     N_START, N_FRAME, N_EXTNAME
 };
 typedef struct Node Node;
-struct Node { int kind; int line; double num; char *str; Node *a, *b, *c, *d; Node **v; int nv; };
+struct Node { int kind; int line; double num; char *str; Node *a, *b, *c, *d; Node **v; int nv; int cst; void *p; };
 
 static Node *nn(int kind, int line) {
     Node *n = (Node *)malloc(sizeof(Node));
-    n->kind = kind; n->line = line; n->num = 0; n->str = 0; n->a = n->b = n->c = n->d = 0; n->v = 0; n->nv = 0;
+    n->kind = kind; n->line = line; n->num = 0; n->str = 0; n->a = n->b = n->c = n->d = 0; n->v = 0; n->nv = 0; n->cst = 0; n->p = 0;
     return n;
 }
 static void nadd(Node *parent, Node *child) {
@@ -365,9 +365,30 @@ static Node *parse_guiitem(void) {
     return n;
 }
 
+static int bin_code(const char *op) {
+    if (op[1] == 0) {
+        switch (op[0]) {
+        case '+': return 1;
+        case '-': return 2;
+        case '*': return 3;
+        case '/': return 4;
+        case '%': return 5;
+        case '^': return 6;
+        case '<': return 11;
+        case '>': return 12;
+        default: break;
+        }
+    } else if (op[0] == '=' && op[1] == '=') return 9;
+    else if (op[0] == '!' && op[1] == '=') return 10;
+    else if (op[0] == '<' && op[1] == '=') return 13;
+    else if (op[0] == '>' && op[1] == '=') return 14;
+    else if (seq(op, "and") == 0) return 7;
+    else if (seq(op, "or") == 0) return 8;
+    return 0;
+}
 static Node *mkbin(const char *op, Node *a, Node *b, int line) {
     Node *n = nn(N_BIN, line);
-    n->str = sdup(op); n->a = a; n->b = b;
+    n->str = sdup(op); n->num = (double)bin_code(op); n->a = a; n->b = b;
     return n;
 }
 
@@ -679,30 +700,68 @@ static int val_equal(Value a, Value b) {
     return 0;
 }
 
-typedef struct Var { char *name; Value v; struct Var *next; } Var;
-typedef struct Env { Var *vars; struct Env *parent; } Env;
+typedef struct Var { char *name; unsigned hash; Value v; struct Var *next; struct Var *hnext; } Var;
+typedef struct Env { Var *vars; Var **tab; int tabcap, count; struct Env *parent; } Env;
 static Env *genv = 0;
-static Env *env_new(Env *parent) { Env *e = (Env *)malloc(sizeof(Env)); e->vars = 0; e->parent = parent; return e; }
+static unsigned name_hash(const char *s) {
+    unsigned h = 2166136261u;
+    while (*s) { h ^= (unsigned char)*s++; h *= 16777619u; }
+    return h;
+}
+static Env *env_new(Env *parent) { Env *e = (Env *)malloc(sizeof(Env)); e->vars = 0; e->tab = 0; e->tabcap = 0; e->count = 0; e->parent = parent; return e; }
+static void env_make_tab(Env *e, int cap) {
+    Var *v;
+    free(e->tab);
+    e->tab = (Var **)calloc((size_t)cap, sizeof(Var *));
+    e->tabcap = cap;
+    for (v = e->vars; v; v = v->next) {
+        unsigned b = v->hash & (unsigned)(cap - 1);
+        v->hnext = e->tab[b]; e->tab[b] = v;
+    }
+}
 static Var *env_find(Env *e, const char *name) {
-    for (; e; e = e->parent) { Var *v; for (v = e->vars; v; v = v->next) if (seq(v->name, name) == 0) return v; }
+    unsigned h = name_hash(name);
+    for (; e; e = e->parent) {
+        Var *v;
+        if (e->tab) {
+            for (v = e->tab[h & (unsigned)(e->tabcap - 1)]; v; v = v->hnext) if (v->hash == h && seq(v->name, name) == 0) return v;
+        } else {
+            for (v = e->vars; v; v = v->next) if (v->hash == h && seq(v->name, name) == 0) return v;
+        }
+    }
     return 0;
 }
 static Value *env_ref(Env *e, const char *name) {
     Var *v = env_find(e, name);
     if (v) return &v->v;
-    v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->v = v_null(); v->next = e->vars; e->vars = v;
+    v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->hash = name_hash(name); v->v = v_null(); v->hnext = 0; v->next = e->vars; e->vars = v;
+    if (e->tab) { unsigned b = v->hash & (unsigned)(e->tabcap - 1); v->hnext = e->tab[b]; e->tab[b] = v; }
+    e->count++;
+    if (!e->tab && e->count >= 16) env_make_tab(e, 128);
     return &v->v;
 }
 static void env_set(Env *e, const char *name, Value val) {
     /* Set the name in this scope only. A command gets its own variables and
        does not change a global with the same name (same as the game page). */
     Var *v;
+    if (e->tab) {
+        unsigned h = name_hash(name), b;
+        for (v = e->tab[h & (unsigned)(e->tabcap - 1)]; v; v = v->hnext) if (v->hash == h && seq(v->name, name) == 0) { v->v = val; return; }
+        v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->hash = h; v->v = val; v->next = e->vars; e->vars = v;
+        b = h & (unsigned)(e->tabcap - 1); v->hnext = e->tab[b]; e->tab[b] = v;
+        e->count++;
+        if (e->count > e->tabcap * 2) env_make_tab(e, e->tabcap * 2);
+        return;
+    }
     for (v = e->vars; v; v = v->next) if (seq(v->name, name) == 0) { v->v = val; return; }
-    v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->v = val; v->next = e->vars; e->vars = v;
+    v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->hash = name_hash(name); v->v = val; v->next = e->vars; v->hnext = 0; e->vars = v;
+    e->count++;
+    if (e->count >= 16) env_make_tab(e, 128);
 }
 static void env_free(Env *e) {
     Var *v = e->vars;
     while (v) { Var *nx = v->next; free(v->name); free(v); v = nx; }
+    free(e->tab);
     free(e);
 }
 
@@ -710,7 +769,7 @@ static void env_free(Env *e) {
 typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 1 = image, 2 = video */
 typedef struct { char *kind; double n[7]; char *s; char *s2; } GOp;
 typedef struct { GOp *ops; int n; } GFrame;
-static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_width = 800, g_height = 600;
+static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_renderfps = 0, g_width = 800, g_height = 600;
 static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
 static int g_fullapp = 0; /* 1 = show only the app canvas, with no page heading or badge */
 /* 3D scene and models from a RealScript Studio project (.rsp) */
@@ -721,7 +780,7 @@ static ModelDef *g_models = 0; static int g_nmodels = 0;
 static int g_mode3d = 0;
 static GItem *g_items = 0; static int g_nitems = 0;
 static GFrame *g_movie = 0; static int g_nmovie = 0;
-static GOp *cur_ops = 0; static int cur_nops = 0;
+static GOp *cur_ops = 0; static int cur_nops = 0, cur_cap = 0;
 static int g_finished = 0;
 static int g_live = 0; /* 1 = game uses live keyboard/mouse input; code runs in the page */
 static int g_native = 0; /* 1 = live game runs in its own native window, no browser */
@@ -760,21 +819,26 @@ static double rand01(void) { rs_rng = rs_rng * 1664525u + 1013904223u; return (d
 static double rand01(void) { return (double)rand() / ((double)RAND_MAX + 1.0); }
 #endif
 
+static void op_push(GOp o) {
+    if (cur_nops >= cur_cap) {
+        cur_cap = cur_cap ? cur_cap * 2 : 512;
+        cur_ops = (GOp *)realloc(cur_ops, (size_t)cur_cap * sizeof(GOp));
+    }
+    cur_ops[cur_nops++] = o;
+}
 static void op_add(const char *kind, double a, double b, double c, double d, const char *s1, const char *s2) {
     GOp o;
     if (cur_nops >= 4000) return;
     o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = 0; o.n[5] = 0; o.n[6] = 0;
     o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
-    cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
-    cur_ops[cur_nops++] = o;
+    op_push(o);
 }
 static void op6(const char *kind, double a, double b, double c, double d, double e, double f, const char *s1, const char *s2) {
     GOp o;
     if (cur_nops >= 4000) return;
     o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = e; o.n[5] = f; o.n[6] = 0;
     o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
-    cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
-    cur_ops[cur_nops++] = o;
+    op_push(o);
 }
 
 static const char *color_names[][2] = {
@@ -816,7 +880,8 @@ static void apply_setting(const char *name, Value v) {
     else if (seq(name, "width") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_width = (int)x; }
     else if (seq(name, "height") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_height = (int)x; }
     else if (seq(name, "frames") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 3600) x = 3600; g_set_frames = (int)x; }
-    else if (seq(name, "fps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 120) x = 120; g_fps = (int)x; }
+    else if (seq(name, "fps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 500) x = 500; g_fps = (int)x; }
+    else if (seq(name, "renderfps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 500) x = 500; g_renderfps = (int)x; }
     else if (seq(name, "fullapp") == 0) g_fullapp = truthy(v);
     else if (seq(name, "mode") == 0) {
         if (v.type == V_STR) g_mode3d = (seq(v.str, "3d") == 0 || seq(v.str, "3D") == 0 || seq(v.str, "3") == 0);
@@ -827,7 +892,7 @@ static void apply_setting(const char *name, Value v) {
 static void reset_run(void) {
     int i;
     genv = env_new(0);
-    g_gui = 0; g_game = 0; g_loop = 1; g_set_frames = 240; g_fps = 60; g_width = 800; g_height = 600;
+    g_gui = 0; g_game = 0; g_loop = 1; g_set_frames = 240; g_fps = 60; g_renderfps = 0; g_width = 800; g_height = 600;
     g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0;
     g_nscene = 0; g_nmodels = 0; g_mode3d = 0;
     g_nitems = 0; g_nmovie = 0; cur_nops = 0; g_finished = 0; g_live = 0;
@@ -1125,9 +1190,10 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         List *l; int i;
         if (!need_args(name, n, 2, line)) return nul;
         if (a[0].type != V_LIST) { fail_at(line, "put needs a list first, like put(my list, 5)."); return nul; }
-        l = (List *)malloc(sizeof(List)); l->n = 0; l->cap = 0; l->it = 0;
-        for (i = 0; i < a[0].list->n; i++) list_push(l, a[0].list->it[i]);
-        list_push(l, a[1]);
+        l = (List *)malloc(sizeof(List)); l->n = 0; l->cap = a[0].list->n + 1;
+        l->it = (Value *)malloc((size_t)l->cap * sizeof(Value));
+        for (i = 0; i < a[0].list->n; i++) l->it[l->n++] = a[0].list->it[i];
+        l->it[l->n++] = a[1];
         return v_list(l);
     }
     if (seq(name, "contains") == 0) {
@@ -1337,7 +1403,7 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         txt = val_str(a[2]);
         if (!anum(a[3], &size)) { fail_at(line, "label needs a number for the text size."); return nul; }
         c = n == 5 ? color_of(a[4]) : "#ffffff";
-        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "label"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp)); cur_ops[cur_nops++] = o; }
+        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "label"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); op_push(o); }
         return nul;
     }
     if (seq(name, "mono") == 0) {
@@ -1348,7 +1414,7 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         txt = val_str(a[2]);
         if (!anum(a[3], &size)) { fail_at(line, "mono needs a number for the text size."); return nul; }
         c = n == 5 ? color_of(a[4]) : "#ffffff";
-        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "mono"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp)); cur_ops[cur_nops++] = o; }
+        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "mono"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); op_push(o); }
         return nul;
     }
     if (seq(name, "monowidth") == 0) {
@@ -1395,8 +1461,7 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
             o.kind = "rbox";
             for (k = 0; k < 7; k++) o.n[k] = v[k];
             o.s = sdup(color_norm(c)); o.s2 = 0;
-            cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
-            cur_ops[cur_nops++] = o;
+            op_push(o);
         }
         return nul;
     }
@@ -1472,63 +1537,84 @@ static Value eval(Node *e, Env *env) {
     case N_BOOL: return v_bool(e->num != 0);
     case N_VAR: {
         Var *v;
-        Value c;
-        /* Built-in words like pi and the color names win over variables,
-           the same as in the game page. */
-        if (v_const(e->str, &c)) return c;
-        v = env_find(env, e->str);
-        if (v) return v->v;
+        if (!e->cst) {
+            Value c;
+            /* Built-in words like pi and the color names win over variables,
+               the same as in the game page. Check each name once. */
+            if (v_const(e->str, &c)) {
+                e->cst = 2;
+                if (c.type == V_NUM) { e->kind = N_NUM; e->num = c.num; return c; }
+                if (c.type == V_BOOL) { e->kind = N_BOOL; e->num = c.num; return c; }
+                e->kind = N_STR; e->str = c.str; return c;
+            }
+            e->cst = 1;
+        }
+        if (env == genv) {
+            v = (Var *)e->p;
+            if (v) return v->v;
+            v = env_find(env, e->str);
+            if (v) { e->p = v; return v->v; }
+        } else {
+            v = env_find(env, e->str);
+            if (v) return v->v;
+        }
         fail_msg(e->line, "I do not know the name '", e->str, "'. Put text in quotes, like \"hello\".");
         return nul;
     }
     case N_LIST: {
         List *l = (List *)malloc(sizeof(List)); int i;
-        l->n = 0; l->cap = 0; l->it = 0;
-        for (i = 0; i < e->nv; i++) list_push(l, eval(e->v[i], env));
+        l->n = 0; l->cap = e->nv > 0 ? e->nv : 1;
+        l->it = (Value *)malloc((size_t)l->cap * sizeof(Value));
+        for (i = 0; i < e->nv; i++) l->it[l->n++] = eval(e->v[i], env);
         return v_list(l);
     }
     case N_BIN: {
         Value a, b;
-        if (seq(e->str, "and") == 0) { a = eval(e->a, env); if (!truthy(a)) return v_bool(0); return v_bool(truthy(eval(e->b, env))); }
-        if (seq(e->str, "or") == 0) { a = eval(e->a, env); if (truthy(a)) return v_bool(1); return v_bool(truthy(eval(e->b, env))); }
+        int op = (int)e->num;
+        if (op == 7) { a = eval(e->a, env); if (!truthy(a)) return v_bool(0); return v_bool(truthy(eval(e->b, env))); }
+        if (op == 8) { a = eval(e->a, env); if (truthy(a)) return v_bool(1); return v_bool(truthy(eval(e->b, env))); }
         a = eval(e->a, env); b = eval(e->b, env);
         if (had_error) return nul;
-        if (seq(e->str, "+") == 0) {
+        if (op == 1) {
             double x, y;
+            if (a.type == V_NUM && b.type == V_NUM) return v_num(a.num + b.num);
             if (a.type == V_STR || b.type == V_STR) {
                 char *r = scat(val_str(a), val_str(b));
                 Value v = v_null(); gc_register(r, 0); v.type = V_STR; v.str = r; return v;
             }
             if (a.type == V_LIST && b.type == V_LIST) {
-                List *l = (List *)malloc(sizeof(List)); int i;
-                l->n = 0; l->cap = 0; l->it = 0;
-                for (i = 0; i < a.list->n; i++) list_push(l, a.list->it[i]);
-                for (i = 0; i < b.list->n; i++) list_push(l, b.list->it[i]);
+                List *l = (List *)malloc(sizeof(List)); int i, tn = a.list->n + b.list->n;
+                l->n = 0; l->cap = tn > 0 ? tn : 1; l->it = (Value *)malloc((size_t)l->cap * sizeof(Value));
+                for (i = 0; i < a.list->n; i++) l->it[l->n++] = a.list->it[i];
+                for (i = 0; i < b.list->n; i++) l->it[l->n++] = b.list->it[i];
                 return v_list(l);
             }
             if (anum(a, &x) && anum(b, &y)) return v_num(x + y);
             fail_at(e->line, "I can only add numbers, or join text with +.");
             return nul;
         }
-        if (seq(e->str, "==") == 0) return v_bool(val_equal(a, b));
-        if (seq(e->str, "!=") == 0) return v_bool(!val_equal(a, b));
-        if (seq(e->str, "<") == 0 || seq(e->str, ">") == 0 || seq(e->str, "<=") == 0 || seq(e->str, ">=") == 0) {
+        if (op == 9) return v_bool(val_equal(a, b));
+        if (op == 10) return v_bool(!val_equal(a, b));
+        if (op >= 11 && op <= 14) {
             int c;
-            if (a.type == V_STR && b.type == V_STR) c = seq(a.str, b.str) < 0 ? -1 : (seq(a.str, b.str) > 0 ? 1 : 0);
+            if (a.type == V_NUM && b.type == V_NUM) c = a.num < b.num ? -1 : (a.num > b.num ? 1 : 0);
+            else if (a.type == V_STR && b.type == V_STR) c = seq(a.str, b.str) < 0 ? -1 : (seq(a.str, b.str) > 0 ? 1 : 0);
             else { double x, y; if (!anum(a, &x) || !anum(b, &y)) { fail_at(e->line, "I can only compare two numbers, or two pieces of text."); return nul; } c = x < y ? -1 : (x > y ? 1 : 0); }
-            if (seq(e->str, "<") == 0) return v_bool(c < 0);
-            if (seq(e->str, ">") == 0) return v_bool(c > 0);
-            if (seq(e->str, "<=") == 0) return v_bool(c <= 0);
+            if (op == 11) return v_bool(c < 0);
+            if (op == 12) return v_bool(c > 0);
+            if (op == 13) return v_bool(c <= 0);
             return v_bool(c >= 0);
         }
         {
             double x, y, r = 0;
-            if (!anum(a, &x) || !anum(b, &y)) { fail_at(e->line, "I can only do math with numbers."); return nul; }
-            if (seq(e->str, "-") == 0) r = x - y;
-            else if (seq(e->str, "*") == 0) r = x * y;
-            else if (seq(e->str, "/") == 0) { if (y == 0) { fail_at(e->line, "I can not divide by zero."); return nul; } r = x / y; }
-            else if (seq(e->str, "%") == 0) { long long ix = (long long)x, iy = (long long)y; if (iy == 0) { fail_at(e->line, "I can not divide by zero."); return nul; } r = (double)(ix % iy); }
-            else if (seq(e->str, "^") == 0) {
+            if (a.type != V_NUM && a.type != V_BOOL) { fail_at(e->line, "I can only do math with numbers."); return nul; }
+            if (b.type != V_NUM && b.type != V_BOOL) { fail_at(e->line, "I can only do math with numbers."); return nul; }
+            x = a.num; y = b.num;
+            if (op == 2) r = x - y;
+            else if (op == 3) r = x * y;
+            else if (op == 4) { if (y == 0) { fail_at(e->line, "I can not divide by zero."); return nul; } r = x / y; }
+            else if (op == 5) { long long ix = (long long)x, iy = (long long)y; if (iy == 0) { fail_at(e->line, "I can not divide by zero."); return nul; } r = (double)(ix % iy); }
+            else if (op == 6) {
                 long long k, ex = (long long)y;
                 if ((double)ex != y || ex < 0 || ex > 1000) { fail_at(e->line, "For ^ use a whole number from 0 to 1000."); return nul; }
                 r = 1; for (k = 0; k < ex; k++) r *= x;
@@ -1545,19 +1631,23 @@ static Value eval(Node *e, Env *env) {
     }
     case N_CALL: {
         Value out = nul;
-        Value *args = e->nv ? (Value *)malloc((size_t)e->nv * sizeof(Value)) : 0;
-        int i; Cmd *c;
-        for (i = 0; i < e->nv; i++) { args[i] = eval(e->v[i], env); if (had_error) { free(args); return nul; } }
-        c = find_cmd(e->str);
+        Value small[8];
+        Value *args = e->nv <= 8 ? small : (Value *)malloc((size_t)e->nv * sizeof(Value));
+        int i; Cmd *c = (Cmd *)e->p;
+        for (i = 0; i < e->nv; i++) { args[i] = eval(e->v[i], env); if (had_error) { if (args != small) free(args); return nul; } }
+        if (!c) {
+            c = find_cmd(e->str);
+            if (c) e->p = c;
+        }
         if (c) {
             int st = call_command(c, args, e->nv, &out);
-            free(args);
+            if (args != small) free(args);
             if (st == FLOW_ERR) return nul;
             if (st == FLOW_FINISH) g_finished = 1;
             return out;
         }
         out = call_builtin(e->str, args, e->nv, e->line);
-        free(args);
+        if (args != small) free(args);
         return out;
     }
     case N_INDEX: {
@@ -1584,7 +1674,7 @@ static Value eval(Node *e, Env *env) {
 static int is_setting_name(const char *n) {
     return seq(n, "gui") == 0 || seq(n, "game") == 0 || seq(n, "title") == 0 || seq(n, "theme") == 0 ||
            seq(n, "background") == 0 || seq(n, "color") == 0 || seq(n, "loop") == 0 || seq(n, "width") == 0 ||
-           seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "mode") == 0 ||
+           seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "renderfps") == 0 || seq(n, "mode") == 0 ||
            seq(n, "fullapp") == 0;
 }
 
@@ -1618,8 +1708,19 @@ static int exec_stmt(Node *s, Env *env) {
     case N_SET: {
         Value v = eval(s->a, env);
         if (had_error) return FLOW_ERR;
-        if (env == genv && is_setting_name(s->str)) apply_setting(s->str, v);
-        else env_set(env, s->str, v);
+        if (env == genv) {
+            Var *fv;
+            if (is_setting_name(s->str)) { apply_setting(s->str, v); return FLOW_OK; }
+            fv = (Var *)s->p;
+            if (!fv) {
+                fv = env_find(genv, s->str);
+                if (!fv) { env_set(genv, s->str, v); s->p = env_find(genv, s->str); return FLOW_OK; }
+                s->p = fv;
+            }
+            fv->v = v;
+            return FLOW_OK;
+        }
+        env_set(env, s->str, v);
         return FLOW_OK;
     }
     case N_SAY: {
@@ -1809,7 +1910,7 @@ static void run_program(Node *prog) {
             if (had_error) return;
             g_movie = (GFrame *)realloc(g_movie, (size_t)(g_nmovie + 1) * sizeof(GFrame));
             g_movie[g_nmovie].ops = cur_ops; g_movie[g_nmovie].n = cur_nops; g_nmovie++;
-            cur_ops = 0; cur_nops = 0;
+            cur_ops = 0; cur_nops = 0; cur_cap = 0;
         }
     }
 }
@@ -2830,7 +2931,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.8.7 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.8.8 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2863,7 +2964,7 @@ static void cmd_ext_list(const char *argv0) {
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
     printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
-    printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, loop, mode, fullapp\n");
+    printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, renderfps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
     char *base = sdup(name);
@@ -2901,7 +3002,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.8.7 - the easy language that makes pages and games.\n"
+"RealScript 1.8.8 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -2996,11 +3097,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.8.7\nType: realscript help\n");
+        printf("RealScript 1.8.8\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.7\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.8\n"); return 0; }
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }

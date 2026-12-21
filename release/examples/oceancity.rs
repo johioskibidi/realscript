@@ -2,6 +2,7 @@
 # An original game, not a GTA game. Explore a big island on foot, drive cars,
 # sail boats, walk into buildings, deliver parcels, and set your own waypoints.
 # Click the game to lock the mouse. Ctrl+U pauses the game and frees the mouse.
+# F11 or Alt+Enter toggles fullscreen. Drag the window edge or maximize it to resize.
 # Keys: WASD move or drive. Shift run or brake. Space jump.
 #       F enter or leave a car or boat. M map (click the map to set a waypoint).
 #       C clear waypoint. Ctrl+U pause menu. LMB shoot. R reload. 1-0 / Q E / wheel pick gun.
@@ -13,6 +14,7 @@ width = 1280
 height = 720
 background = "#7fc4ef"
 fps = 60
+renderfps = 200
 fullapp = true
 
 # ------------------------------- game state -------------------------------
