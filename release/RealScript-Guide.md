@@ -5,8 +5,10 @@ plain words. You write a script in a file that ends with `.rs`. Then you run it 
 your terminal with one short command.
 
 RealScript has its own engine, written in C. No Python, JavaScript, Ruby or other
-language runs your scripts. Only the page that RealScript makes uses a little
-HTML and JavaScript so your browser can show it.
+language runs your scripts. On Windows, games open in their own real window and
+need no browser: the engine draws the 2D and 3D frames itself and reads the
+keyboard and mouse itself. Pages (`gui = enabled`) and RealScript Studio still
+open in an app window that shows a little HTML and JavaScript.
 
 ---
 
@@ -68,13 +70,16 @@ You see `Hello, world!` in the terminal. A page opens in an app window (Edge or
 Chrome, with no tabs and no address bar) with the
 title and the text line. The page is also saved as `hello.html` next to your script.
 
+A game is different. On Windows, a game opens in its own native RealScript
+window with no browser. See section 8.
+
 ---
 
 ## 3. Terminal commands
 
 | Command | What it does |
 |---|---|
-| `realscript filename.rs run` | Run a `.rs` script. Makes and opens the page when `gui` or `game` is on. |
+| `realscript filename.rs run` | Run a `.rs` script. A game opens in its own window on Windows (no browser). A page opens in an app window. |
 | `realscript run filename.rs` | The same as above. |
 | `realscript check filename.rs` | Only check for mistakes. Does not run the script. |
 | `realscript repl` | Chat mode. Type one line of code and see the result at once. |
@@ -90,8 +95,9 @@ title and the text line. The page is also saved as `hello.html` next to your scr
 | `realscript ext new boom` | Make a new extension file `extensions/boom.rsx`. |
 | `realscript ext install myext.rsx` | Install an extension so it works in every folder. |
 
-Tip: set the environment variable `REALSCRIPT_NO_OPEN=1` to stop RealScript from
-opening the app window or browser. The page is still saved as a `.html` file.
+Tip: set the environment variable `REALSCRIPT_NO_OPEN=1` to stop a page from
+opening its app window or browser. The page is still saved as a `.html` file.
+Games on Windows ignore this and open their own native window.
 
 ---
 
@@ -110,7 +116,7 @@ It makes a folder `hello_app` next to `hello.rs` with these files:
 
 | File | What it is |
 |---|---|
-| `hello.exe` | Windows app. Double-click it. It shows your page in an app window (no tabs, no address bar). |
+| `hello.exe` | Windows app. Double-click it. A game runs in its own window with no browser. A page shows in an app window (no tabs, no address bar). |
 | `hello_Setup.exe` | Windows installer for the app. It copies the app to `%LOCALAPPDATA%\Programs\hello` and makes a Desktop shortcut and a Start Menu shortcut. |
 | `hello-linux.tar.gz` | Linux app. Unpack it with `tar xzf hello-linux.tar.gz`, then run `sh install.sh`. Start it from the app menu or type `hello`. |
 | `hello.apk` | Android app. Copy it to your phone and open it. It shows your page full screen. |
@@ -131,35 +137,60 @@ Android package name [com.example.hello]: com.example.myapp
 The file names come from the script name: `mygame.rs` (or `mygame.rsp`) makes
 `mygame.exe`, `mygame_Setup.exe`, `mygame-linux.tar.gz` and `mygame.apk`.
 
-### What the app window is
+### What the game app is
 
-The Windows app starts an **Edge app window** (or Chrome, if Edge is not there).
-It has no tabs, no bookmarks and no address bar. It looks and acts like a
-program window. Windows 10 and Windows 11 already have Edge, so this works
-without an install. The same app window opens when you run
-`realscript filename.rs run` with `gui = enabled` or `game = enabled`.
+A game (`game = enabled`), or a Studio project with 3D scene objects, is a
+native Windows app. Double-click `mygame.exe`: it opens its own real window and
+runs your game there. The RealScript engine draws the 2D or 3D frames in the
+window itself. It reads the keyboard and mouse itself. No browser, no Edge and
+no WebView is used, so it works on a PC without Edge.
+
+The same native window opens when you run `realscript mygame.rs run` or
+`realscript mygame.rsp run` for a game.
+
+In a native game window, `savefile`, `asktext`, `openfile`, `filetext`,
+`filename`, `clipcopy`, `pasted` and `ask` work with normal Windows boxes. `pic`
+images from `fetchimage` are not drawn in the native window.
+
+### What the page app window is
+
+A page (`gui = enabled`) and RealScript Studio still open in an **Edge app
+window** (or Chrome, if Edge is not there). It has no tabs, no bookmarks and no
+address bar. Windows 10 and Windows 11 already have Edge, so this works without
+an install.
 
 The Linux app tries Chromium, Chrome, and Microsoft Edge as an app window. If
-none is found, it opens the page in the normal browser.
+none is found, it opens the page in the normal browser. Games on Linux use the
+page in a browser window. The Android app uses a WebView.
 
 ### What is inside the .exe and the .apk
 
-- The `.exe` is a small native GUI start program with your finished page added
-  to the end of the file. It does not run any other language engine.
+- A game's `.exe` is a small native Windows program. It holds the RealScript
+  engine, the native window renderer and your game script (or `.rsp` project)
+  at the end of the file. It runs your script live in its own window and starts
+  no browser.
+- A page's `.exe` is the same host program with your finished HTML page added
+  to the end of the file. It shows the page in an Edge or Chrome app window.
 - The `.apk` is a small Android WebView app with your finished page in
   `assets/app.html`. It opens the page directly when you start it. The WebView
   is the only browser part; the rest is a normal Android app.
 - The `.tar.gz` holds the RealScript engine with your page added to the end,
-  plus `install.sh` and `README.txt`.
+  plus `install.sh` and `README.txt`. On Linux, games and pages open in a
+  browser window.
 
 ### Limits of compiled apps
 
-- The page is recorded when you compile. The app shows the same page every
-  time. It does not run `say` or `ask` again; those are terminal things.
-- A game that does not use input commands plays the frames that were recorded at
-  compile time. A game that uses keyboard or mouse input (see section 8) keeps
-  its game code in the page and runs it live, so the app still reads the
-  keyboard and mouse.
+- A page (`gui = enabled`) is recorded when you compile. The app shows the same
+  page every time. It does not run `say` or `ask` again; those are terminal
+  things.
+- On Windows, a game app carries your game script and runs it in its own
+  native window. A game that uses keyboard or mouse input (see section 8) runs
+  live, so the app reads the keyboard and mouse. A game without input plays
+  the frames that were recorded at compile time.
+- Inside a game app, `say` has no terminal to print in, and `ask` shows a
+  Windows dialog box.
+- The Linux package and the Android app play the finished page. Live input
+  games keep their game code in the page and run it in the browser or WebView.
 - `hello_Setup.exe` works for the current user only. It does not ask for
   administrator rights.
 - Images that start with `https://` need the internet. The app itself works
@@ -215,8 +246,8 @@ run by the RealScript engine in C.
 realscript mygame.rsp run
 ```
 
-  The game opens in an app window and the page is saved as `mygame.html` next
-  to the `.rsp` file. The same project also makes real apps:
+  On Windows, the game opens in its own native window with no browser. The same
+  project also makes real apps:
 
 ```
 realscript compile mygame.rsp
@@ -296,10 +327,12 @@ the mouse. Run it with `realscript examples/pong.rs run`.
 ### Limits of the game engine
 
 - A game that does not use input commands records its frames when you run or
-  compile it. The app plays those frames.
+  compile it. On Windows, the app plays those frames in its own native window.
+  In a browser page it plays them as an animation.
 - A game that uses `key`, `keypressed`, `mousex`, `mousey`, `mousedown` or
-  `clicked` runs its game code live in the page, so it reads the keyboard and
-  mouse while it plays. See "Keyboard and mouse input" below.
+  `clicked` runs its game code live: in the native window on Windows, and in
+  the page in a browser elsewhere. It reads the keyboard and mouse while it
+  plays. See "Keyboard and mouse input" below.
 - There is no sound, no physics, and no collision detection built in. You write
   the game rules in code with numbers, lists, commands and `if`.
 - 3D drawing uses flat-shaded triangles in a painter's order. It has no
@@ -430,9 +463,9 @@ A command without `return` gives `nothing`.
 | `fetchaudio(url, path)` | true if an audio file was saved | `fetchaudio("http://example.com/song.mp3", "song.mp3")` |
 | `fetchvideo(url, path)` | true if a video file was saved | `fetchvideo("http://example.com/clip.mp4", "clip.mp4")` |
 | `fetchvideo(n) url` | adds a video player to the page | `fetchvideo(2) http://example.com/clip.mp4` |
-| `savefile(name, text)` | save text as a file download (live page) | `savefile("notes.txt", "Hello")` |
-| `asktext(question, start)` | show a text box and give the answer (live page) | `name = asktext("File name?", "notes.txt")` |
-| `openfile()` | open the file picker (live page) | `openfile()` |
+| `savefile(name, text)` | save text as a file (live game) | `savefile("notes.txt", "Hello")` |
+| `asktext(question, start)` | show a text box and give the answer (live game) | `name = asktext("File name?", "notes.txt")` |
+| `openfile()` | open the file picker (live game) | `openfile()` |
 | `filedone()` | `true` one time after a chosen file loads | `if filedone() ... end` |
 | `filetext()` | the text of the loaded file | `t = filetext()` |
 | `filename()` | the name of the loaded file | `n = filename()` |
@@ -440,12 +473,14 @@ A command without `return` gives `nothing`.
 | `pasted()` | the text the user pasted, one time | `t = pasted()` |
 
 `savefile`, `asktext`, `openfile`, `filedone`, `filetext`, `filename`, `clipcopy`
-and `pasted` work in a live page (a game that uses keyboard or mouse input).
-`openfile()` opens the file picker. Then check `filedone()` in `every frame`:
-it is `true` one time when the file is ready. Read its text with `filetext()` and
-its name with `filename()`. `asktext` shows a small text box in the browser.
-`savefile` downloads the text as a file. `pasted()` gives the text from the last
-Ctrl+V in the page. See `examples/editor.rs` for a full example.
+and `pasted` work in a live game (a game that uses keyboard or mouse input).
+In the native Windows game window they open normal Windows boxes: `savefile` opens
+a Save As box, `openfile` opens a file picker, `asktext` opens a small text box,
+and `clipcopy` / `pasted` use the clipboard. `openfile()` opens the file picker.
+Then check `filedone()` in `every frame`: it is `true` one time when the file is
+ready. Read its text with `filetext()` and its name with `filename()`. In a live
+page these helpers use the browser instead (file download, text box in the page,
+Ctrl+V in the page). See `examples/editor.rs` for a full example.
 
 `fetchfile`, `fetchaudio` and `fetchvideo` download from `http://` links only (there
 is no https). If you leave the path empty, the file name comes from the link.
@@ -538,18 +573,18 @@ text(5, "Days: " + 2 + "  Rating: " + "*****")
 
 ## 8. The built-in game engine
 
-Set `game = enabled` to make a game canvas. RealScript runs your `every frame`
-block again and again and records a drawing for each frame. Then it saves a page
-with an HTML canvas player and opens it. The player shows the frames in your
-app window at `fps` frames per second.
+Set `game = enabled` to make a game. On Windows, RealScript opens its own
+native window and draws your `every frame` block in it at `fps` frames per
+second. No browser and no Edge is used. On Linux, and for pages, RealScript saves
+a page with an HTML canvas player and opens it in a browser window. A game
+without input records its frames first. A live game runs each frame while the
+window is open.
 
-Add `fullapp = true` to show only the canvas. The page heading and the "Made with
-RealScript" badge are removed. In a live game (one that uses keyboard or mouse
-input), the canvas fills the whole window and draws at the real window size, so
-nothing is stretched. `screenwidth()` and `screenheight()` give that size in game
-pixels. An animated game without input keeps its `width` and `height` and is
-centered in the window. This is good for apps and editors like
-`examples/editor.rs`.
+Add `fullapp = true` for an app that fills the window. On a page it removes the
+page heading and the "Made with RealScript" badge. In a live game the window is
+`width` by `height` pixels; `screenwidth()` and `screenheight()` give that size
+in game pixels. An animated game without input keeps its `width` and `height`.
+This is good for apps and editors like `examples/editor.rs`.
 
 Use `mode = "2d"` for flat 2D drawing (rectangles, circles, pictures) and
 `mode = "3d"` for 3D drawing (boxes, spheres, models, a camera). If you do not
@@ -676,9 +711,12 @@ end
 ```
 
 When a game uses any of these commands, RealScript does not record a fixed
-number of frames. The page runs your game code for each new frame while the
-page is open. The engine in C writes the code into the page as JavaScript for
-this. `frames` and `loop` are not used in a live game. Use `finish` to stop it.
+number of frames. On Windows, the RealScript engine runs your game code itself
+for each new frame in its own window while the window is open. No JavaScript and
+no browser are used there. On Linux and Android, and for a page with
+`gui = enabled`, the engine in C writes the code into the page as JavaScript so
+the page can run it. `frames` and `loop` are not used in a live game. Use
+`finish` to stop it.
 
 A game that does not use these commands still records its frames and plays them
 as before. Keyboard keys work when the game window is the active window. Click
@@ -711,7 +749,8 @@ then your `every frame` code runs on top of them. See section 5.
 ### What the game engine can and cannot do
 
 RealScript's engine draws **2D shapes and images and 3D boxes, balls and models
-in a canvas, frame by frame**, with numbers, commands, loops, and lists. With it
+frame by frame**: in its own native window on Windows, and in a canvas in a
+browser page elsewhere. With it
 you can build: bouncing balls, pong-like scenes, top-down driving scenes,
 platform scenes, block worlds, simple 3D worlds with imported models, story
 scenes with pictures, simple animations, and playable games that read the
@@ -861,15 +900,20 @@ running the script.
   a mistake cannot freeze your computer. `for` stops after 10,000,000 rounds.
 - `^` needs a whole-number power from 0 to 1000.
 - Lists start at number 1. `list[0]` is an error.
-- The page is saved next to the `.rs` file with the same name and the ending
-  `.html`. Running `realscript song.rs run` makes `song.html`.
-- The GUI and game pages are made from a little HTML, CSS, and JavaScript. That is
-  only the viewer in your browser. Your RealScript code is read and checked by the
-  RealScript engine in C. For a game that uses keyboard or mouse input, the engine
-  writes the same game code into the page as JavaScript, so the page can run it
-  for each frame and read the keyboard and mouse. RealScript Studio (the game
-  editor) is also an HTML page with JavaScript for its buttons and 3D view. The
-  game code saved in a `.rsp` project is still read and checked by the engine in C.
+- For a page (`gui = enabled`) or on Linux, the page is saved next to the `.rs`
+  file with the same name and the ending `.html`. Running `realscript song.rs run`
+  makes `song.html`.
+- On Windows, games are drawn by the RealScript engine in a real native window.
+  No browser, Edge or WebView is used. The engine runs your script for each frame
+  and reads the keyboard and mouse itself.
+- Pages (`gui = enabled`) and RealScript Studio are made from a little HTML, CSS,
+  and JavaScript. That is only the viewer in your browser. Your RealScript code is
+  read and checked by the RealScript engine in C. For a live game page on Linux
+  or Android, the engine writes the same game code into the page as JavaScript,
+  so the page can run it for each frame and read the keyboard and mouse.
+- RealScript Studio (the game editor) is also an HTML page with JavaScript for its
+  buttons and 3D view. The game code saved in a `.rsp` project is still read and
+  checked by the engine in C.
 - The Android app runs single `.rs` files without `ask(...)` and without opening a
   browser page. Use `say`, variables, loops, commands, math, text commands, and
   lists. `gui` and `game` pages are skipped on Android.

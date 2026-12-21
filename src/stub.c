@@ -1,23 +1,22 @@
-/* RealScript GUI stub. This is the start of every compiled RealScript app
-   for Windows. The compiler appends the page (HTML) to the end of this file.
-   The stub shows the page in an Edge/Chrome app window (no tabs, no address bar).
+/* RealScript app host. This is the start of every compiled RealScript app
+   for Windows. The compiler appends the app source (or page) to the end of
+   this program. Games run in their own real window with the RealScript
+   engine inside this file. No browser is needed.
    The same stub is also the installer when the payload kind is 'I'. */
-#include <windows.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-
-static const char MAGIC[8] = { 'R','S','A','P','P','1',0,0 };
+#define RS_APP 1
+#include "realscript.c"
 
 typedef struct {
     char kind;
     char name[64];
-    unsigned char *html;
-    unsigned htmllen;
+    unsigned char *body;
+    unsigned bodylen;
     unsigned short w, h;
     unsigned char *engine;
     unsigned engine_len;
 } Payload;
+
+static const char MAGIC[8] = { 'R','S','A','P','P','1', 0, 0 };
 
 static void join(char *out, size_t cap, const char *a, const char *b) {
     size_t la = strlen(a);
@@ -68,8 +67,16 @@ static int cut_payload(unsigned char *buf, size_t size, Payload *p) {
     if (nl >= sizeof(p->name) || o + nl + hl > paylen) return 0;
     memcpy(p->name, start + o, nl); p->name[nl] = 0;
     o += nl;
-    p->html = start + o; p->htmllen = hl;
+    p->body = start + o; p->bodylen = hl;
     return 1;
+}
+
+static char *body_text(const unsigned char *body, unsigned len) {
+    char *s = (char *)malloc((size_t)len + 1);
+    if (!s) return 0;
+    if (len) memcpy(s, body, len);
+    s[len] = 0;
+    return s;
 }
 
 static void make_url(const char *file, char *out, size_t cap) {
@@ -101,6 +108,7 @@ static int write_html_file(const char *name, const unsigned char *html, unsigned
     return 1;
 }
 
+/* Only used for old page apps (gui = enabled). Games never call this. */
 static void launch_browser(const char *file, unsigned short w, unsigned short h) {
     char url[MAX_PATH * 3], args[MAX_PATH * 4];
     HINSTANCE r;
@@ -111,9 +119,13 @@ static void launch_browser(const char *file, unsigned short w, unsigned short h)
     if ((INT_PTR)r <= 32) ShellExecuteA(0, "open", file, 0, 0, SW_SHOWNORMAL);
 }
 
-static void run_app(Payload *p) {
+static void show_error(void) {
+    MessageBoxA(0, rs_cap_buf[0] ? rs_cap_buf : "The app stopped.", "RealScript", MB_ICONERROR);
+}
+
+static void run_page_app(const Payload *p) {
     char file[MAX_PATH];
-    if (!write_html_file(p->name, p->html, p->htmllen, file, sizeof(file))) {
+    if (!write_html_file(p->name, p->body, p->bodylen, file, sizeof(file))) {
         MessageBoxA(0, "I could not write the app page to the temp folder.", "RealScript", MB_ICONERROR);
         return;
     }
@@ -121,19 +133,61 @@ static void run_app(Payload *p) {
     launch_browser(file, p->w, p->h);
 }
 
-static unsigned char *make_app_payload(const Payload *p, unsigned *out_n) {
+static void run_app(Payload *p) {
+    char *text;
+    Node *prog;
+    if (p->kind == 'A') { run_page_app(p); return; }
+    text = body_text(p->body, p->bodylen);
+    if (!text) { MessageBoxA(0, "Not enough memory.", "RealScript", MB_ICONERROR); return; }
+    rs_cap_on = 1; rs_cap_len = 0; rs_cap_buf[0] = 0;
+    reset_run();
+    {
+        char exe[MAX_PATH];
+        GetModuleFileNameA(0, exe, MAX_PATH);
+        load_all_extensions(exe);
+    }
+    reset_run();
+    if (s_startswith(text, "RealScriptProject")) {
+        char *code = rsp_to_code(text);
+        if (code) text = code;
+    }
+    had_error = 0;
+    prog = compile_text(text);
+    if (!had_error && prog) run_program(prog);
+    if (had_error) { show_error(); return; }
+    if (g_game && (g_live || g_nmovie > 0)) {
+        if (!native_run_game()) {
+            MessageBoxA(0, "I could not open the app window.", "RealScript", MB_ICONERROR);
+        } else if (had_error) show_error();
+        return;
+    }
+    if (g_gui) {
+        char *html = build_page();
+        char file[MAX_PATH];
+        rs_cap_on = 0;
+        if (html && write_html_file(p->name, (const unsigned char *)html, (unsigned)strlen(html), file, sizeof(file))) {
+            if (!getenv("REALSCRIPT_NO_OPEN")) launch_browser(file, p->w, p->h);
+        } else {
+            MessageBoxA(0, "I could not write the app page to the temp folder.", "RealScript", MB_ICONERROR);
+        }
+        return;
+    }
+    MessageBoxA(0, "This app has no game or page. Add 'game = enabled' and run 'realscript compile' again.", "RealScript", MB_ICONERROR);
+}
+
+static unsigned char *make_app_payload(const Payload *p, char kind, unsigned *out_n) {
     unsigned nl = (unsigned)strlen(p->name);
-    unsigned hl = p->htmllen;
-    unsigned paylen = 18 + nl + hl;
+    unsigned bl = p->bodylen;
+    unsigned paylen = 18 + nl + bl;
     unsigned char *b = (unsigned char *)malloc(paylen + 16);
     if (!b) return 0;
     memcpy(b, MAGIC, 8);
-    b[8] = 'A'; b[9] = (unsigned char)nl;
-    wr32(b + 10, hl);
+    b[8] = (unsigned char)kind; b[9] = (unsigned char)nl;
+    wr32(b + 10, bl);
     b[14] = (unsigned char)(p->w & 255); b[15] = (unsigned char)(p->w >> 8);
     b[16] = (unsigned char)(p->h & 255); b[17] = (unsigned char)(p->h >> 8);
     memcpy(b + 18, p->name, nl);
-    memcpy(b + 18 + nl, p->html, hl);
+    memcpy(b + 18 + nl, p->body, bl);
     wr32(b + paylen, paylen); wr32(b + paylen + 4, paylen);
     memcpy(b + paylen + 8, MAGIC, 8);
     *out_n = paylen + 16;
@@ -150,10 +204,10 @@ static void run_installer(Payload *p) {
     STARTUPINFOA si;
     PROCESS_INFORMATION pi;
     char cmd[MAX_PATH * 7];
-    DWORD waited;
+    char nested = (p->bodylen >= 9 && memcmp(p->body, "<!DOCTYPE", 9) == 0) ? 'A' : 'N';
     if (!e || !e[0]) e = getenv("USERPROFILE");
     if (!e || !e[0]) { MessageBoxA(0, "I can not find your user folder.", "RealScript", MB_ICONERROR); return; }
-    ap = make_app_payload(p, &apn);
+    ap = make_app_payload(p, nested, &apn);
     if (!ap) { MessageBoxA(0, "Not enough memory.", "RealScript", MB_ICONERROR); return; }
     snprintf(lad, sizeof(lad), "%s", e);
     join(dir, sizeof(dir), lad, "Programs");
@@ -199,7 +253,6 @@ static void run_installer(Payload *p) {
         WaitForSingleObject(pi.hProcess, 30000);
         CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
     }
-    (void)waited;
     DeleteFileA(psfile);
     {
         char msg[MAX_PATH * 2];
@@ -216,7 +269,7 @@ int WINAPI WinMain(HINSTANCE hi, HINSTANCE hp, LPSTR lp, int show) {
     (void)hi; (void)hp; (void)lp; (void)show;
     GetModuleFileNameA(0, exe, MAX_PATH);
     if (!read_self(exe, &buf, &n) || !cut_payload(buf, n, &p)) {
-        MessageBoxA(0, "This is a RealScript app, but its page is missing.", "RealScript", MB_ICONERROR);
+        MessageBoxA(0, "This is a RealScript app, but its program is missing.", "RealScript", MB_ICONERROR);
         return 1;
     }
     if (p.kind == 'I') run_installer(&p);

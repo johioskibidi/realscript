@@ -93,7 +93,21 @@ int rs_out_len(void) { return (int)out_n; }
 void rs_out_reset(void) { out_n = 0; if (out_buf) out_buf[0] = 0; }
 static char *input_line(void) { return sdup(""); }
 #else
-static void emit(const char *s) { fputs(s, stdout); }
+static char rs_cap_buf[32768];
+static int rs_cap_len = 0, rs_cap_on = 0;
+static void emit(const char *s) {
+    if (rs_cap_on) {
+        size_t l = slen(s);
+        if (rs_cap_len + (int)l < (int)sizeof(rs_cap_buf)) {
+            memcpy(rs_cap_buf + rs_cap_len, s, l);
+            rs_cap_len += (int)l;
+            rs_cap_buf[rs_cap_len] = 0;
+        }
+        return;
+    }
+    fputs(s, stdout);
+    fflush(stdout);
+}
 static char *input_line(void) {
     char buf[4096];
     size_t n;
@@ -572,11 +586,62 @@ typedef struct Value Value;
 typedef struct List List;
 struct List { int n, cap; Value *it; };
 struct Value { int type; double num; char *str; List *list; };
+
+/* Garbage list for text and lists made by running code. The native game
+   window frees everything that a frame no longer uses, so long games keep
+   a steady memory size. */
+typedef struct { void *p; int kind; int mark; } GcEnt;
+static GcEnt *gc_ent = 0;
+static int gc_n = 0, gc_cap = 0;
+static int *gc_hash = 0, gc_hash_cap = 0;
+static void gc_rehash(void) {
+    int cap = 1024, i;
+    while (cap < gc_n * 3 + 16) cap *= 2;
+    free(gc_hash);
+    gc_hash = (int *)calloc((size_t)cap, sizeof(int));
+    gc_hash_cap = cap;
+    for (i = 0; i < gc_n; i++) {
+        unsigned h = (unsigned)((((size_t)gc_ent[i].p) >> 4) * 2654435761u) & (unsigned)(cap - 1);
+        while (gc_hash[h]) h = (h + 1) & (unsigned)(cap - 1);
+        gc_hash[h] = i + 1;
+    }
+}
+static void gc_register(void *p, int kind) {
+    int idx;
+    if (!p) return;
+    if (gc_n >= gc_cap) {
+        gc_cap = gc_cap ? gc_cap * 2 : 4096;
+        gc_ent = (GcEnt *)realloc(gc_ent, (size_t)gc_cap * sizeof(GcEnt));
+    }
+    idx = gc_n++;
+    gc_ent[idx].p = p; gc_ent[idx].kind = kind; gc_ent[idx].mark = 0;
+    if (!gc_hash || gc_hash_cap < gc_n * 3 + 16) gc_rehash();
+    else {
+        unsigned h = (unsigned)((((size_t)p) >> 4) * 2654435761u) & (unsigned)(gc_hash_cap - 1);
+        while (gc_hash[h]) h = (h + 1) & (unsigned)(gc_hash_cap - 1);
+        gc_hash[h] = idx + 1;
+    }
+}
+static int gc_find(void *p) {
+    unsigned h;
+    int tries = 0;
+    if (!gc_hash || !gc_hash_cap) return -1;
+    h = (unsigned)((((size_t)p) >> 4) * 2654435761u) & (unsigned)(gc_hash_cap - 1);
+    while (gc_hash[h] && tries < gc_hash_cap) {
+        int idx = gc_hash[h] - 1;
+        if (idx < gc_n && gc_ent[idx].p == p) return idx;
+        h = (h + 1) & (unsigned)(gc_hash_cap - 1);
+        tries++;
+    }
+    return -1;
+}
+static char *gc_sdup(const char *s) { char *r = sdup(s); gc_register(r, 0); return r; }
+
 static Value v_null(void) { Value v; v.type = V_NULL; v.num = 0; v.str = 0; v.list = 0; return v; }
 static Value v_num(double x) { Value v = v_null(); v.type = V_NUM; v.num = x; return v; }
 static Value v_bool(int b) { Value v = v_null(); v.type = V_BOOL; v.num = b ? 1 : 0; return v; }
-static Value v_str(const char *s) { Value v = v_null(); v.type = V_STR; v.str = sdup(s); return v; }
-static Value v_list(List *l) { Value v = v_null(); v.type = V_LIST; v.list = l; return v; }
+static Value v_str(const char *s) { Value v = v_null(); v.type = V_STR; v.str = sdup(s); gc_register(v.str, 0); return v; }
+static Value v_list(List *l) { Value v = v_null(); v.type = V_LIST; v.list = l; gc_register(l, 1); return v; }
 static void list_push(List *l, Value v) {
     if (l->n >= l->cap) { l->cap = l->cap ? l->cap * 2 : 4; l->it = (Value *)realloc(l->it, (size_t)l->cap * sizeof(Value)); }
     l->it[l->n++] = v;
@@ -591,15 +656,15 @@ static int truthy(Value v) {
 }
 static char *val_str(Value v) {
     switch (v.type) {
-        case V_NUM: { char buf[48]; num_to_buf(v.num, buf); return sdup(buf); }
+        case V_NUM: { char buf[48]; num_to_buf(v.num, buf); return gc_sdup(buf); }
         case V_STR: return v.str;
-        case V_BOOL: return sdup(v.num != 0 ? "true" : "false");
+        case V_BOOL: return gc_sdup(v.num != 0 ? "true" : "false");
         case V_LIST: {
-            SB b; int i; sb_init(&b); sb_ch(&b, '[');
+            SB b; char *r; int i; sb_init(&b); sb_ch(&b, '[');
             for (i = 0; i < v.list->n; i++) { char *s; if (i) sb_add(&b, ", "); s = val_str(v.list->it[i]); sb_add(&b, s); }
-            sb_ch(&b, ']'); return sb_take(&b);
+            sb_ch(&b, ']'); r = sb_take(&b); gc_register(r, 0); return r;
         }
-        default: return sdup("nothing");
+        default: return gc_sdup("nothing");
     }
 }
 static int val_equal(Value a, Value b) {
@@ -629,14 +694,21 @@ static Value *env_ref(Env *e, const char *name) {
     return &v->v;
 }
 static void env_set(Env *e, const char *name, Value val) {
-    Var *v = env_find(e, name);
-    if (v) { v->v = val; return; }
+    /* Set the name in this scope only. A command gets its own variables and
+       does not change a global with the same name (same as the game page). */
+    Var *v;
+    for (v = e->vars; v; v = v->next) if (seq(v->name, name) == 0) { v->v = val; return; }
     v = (Var *)malloc(sizeof(Var)); v->name = sdup(name); v->v = val; v->next = e->vars; e->vars = v;
+}
+static void env_free(Env *e) {
+    Var *v = e->vars;
+    while (v) { Var *nx = v->next; free(v->name); free(v); v = nx; }
+    free(e);
 }
 
 /* ============================ runtime state ============================ */
 typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 1 = image, 2 = video */
-typedef struct { char *kind; double n[6]; char *s; char *s2; } GOp;
+typedef struct { char *kind; double n[7]; char *s; char *s2; } GOp;
 typedef struct { GOp *ops; int n; } GFrame;
 static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_width = 800, g_height = 600;
 static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
@@ -652,7 +724,30 @@ static GFrame *g_movie = 0; static int g_nmovie = 0;
 static GOp *cur_ops = 0; static int cur_nops = 0;
 static int g_finished = 0;
 static int g_live = 0; /* 1 = game uses live keyboard/mouse input; code runs in the page */
+static int g_native = 0; /* 1 = live game runs in its own native window, no browser */
 static Node *g_start = 0, *g_frame = 0, *g_prog = 0;
+#if defined(_WIN32) && !defined(RS_WASM)
+static int native_run_game(void);
+static int native_key(const char *name, int pressed);
+static double native_mousex(void);
+static double native_mousey(void);
+static int native_mousedown(void);
+static int native_clicked(void);
+static double native_wheel(void);
+static void native_lockmouse(void);
+static void native_unlockmouse(void);
+static int native_locked(void);
+static double native_movedx(void);
+static double native_movedy(void);
+static int native_savefile(const char *name, const char *text);
+static char *native_asktext(const char *msg, const char *def);
+static int native_openfile(void);
+static int native_filedone(void);
+static char *native_filetext(void);
+static char *native_filename(void);
+static int native_clipcopy(const char *text);
+static char *native_pasted(void);
+#endif
 
 typedef struct Cmd { char *name; char **params; int nparams; Node *body; struct Cmd *next; } Cmd;
 static Cmd *cmds = 0;
@@ -668,7 +763,7 @@ static double rand01(void) { return (double)rand() / ((double)RAND_MAX + 1.0); }
 static void op_add(const char *kind, double a, double b, double c, double d, const char *s1, const char *s2) {
     GOp o;
     if (cur_nops >= 4000) return;
-    o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = 0; o.n[5] = 0;
+    o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = 0; o.n[5] = 0; o.n[6] = 0;
     o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
     cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
     cur_ops[cur_nops++] = o;
@@ -676,7 +771,7 @@ static void op_add(const char *kind, double a, double b, double c, double d, con
 static void op6(const char *kind, double a, double b, double c, double d, double e, double f, const char *s1, const char *s2) {
     GOp o;
     if (cur_nops >= 4000) return;
-    o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = e; o.n[5] = f;
+    o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = e; o.n[5] = f; o.n[6] = 0;
     o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
     cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
     cur_ops[cur_nops++] = o;
@@ -713,10 +808,10 @@ static int v_const(const char *name, Value *out) {
 static void apply_setting(const char *name, Value v) {
     if (seq(name, "gui") == 0) g_gui = truthy(v);
     else if (seq(name, "game") == 0) g_game = truthy(v);
-    else if (seq(name, "title") == 0) g_title = val_str(v);
-    else if (seq(name, "theme") == 0) g_theme = val_str(v);
-    else if (seq(name, "background") == 0) g_bg = val_str(v);
-    else if (seq(name, "color") == 0) g_color = val_str(v);
+    else if (seq(name, "title") == 0) g_title = sdup(val_str(v));
+    else if (seq(name, "theme") == 0) g_theme = sdup(val_str(v));
+    else if (seq(name, "background") == 0) g_bg = sdup(val_str(v));
+    else if (seq(name, "color") == 0) g_color = sdup(val_str(v));
     else if (seq(name, "loop") == 0) g_loop = truthy(v);
     else if (seq(name, "width") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_width = (int)x; }
     else if (seq(name, "height") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_height = (int)x; }
@@ -736,7 +831,7 @@ static void reset_run(void) {
     g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0;
     g_nscene = 0; g_nmodels = 0; g_mode3d = 0;
     g_nitems = 0; g_nmovie = 0; cur_nops = 0; g_finished = 0; g_live = 0;
-    g_start = 0; g_frame = 0; g_prog = 0; had_error = 0;
+    g_start = 0; g_frame = 0; g_prog = 0; had_error = 0; g_native = 0;
     (void)i;
 }
 
@@ -972,6 +1067,9 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
     }
     if (seq(name, "ask") == 0) {
         char *ans;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_str(native_asktext(n >= 1 ? val_str(a[0]) : "", ""));
+#endif
         if (n >= 1) { char *q = val_str(a[0]); emit(q); emit(" "); }
         ans = input_line();
         return v_str(ans);
@@ -1006,13 +1104,20 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         l->n = 0; l->cap = 0; l->it = 0;
         if (!need_args(name, n, 2, line)) return nul;
         s = val_str(a[0]); sep = val_str(a[1]); sl = slen(sep);
-        if (sl == 0) { list_push(l, v_str(s)); return v_list(l); }
-        for (;;) {
-            char *p = s; size_t k = 0;
-            while (p[k] && !(p[k] == sep[0] && seq(p + k, sep) == 0 && k + sl <= slen(p))) k++;
-            if (p[k] == 0) { list_push(l, v_str(p)); break; }
-            list_push(l, v_str(sdup_n(p, k)));
-            s = p + k + sl;
+        if (sl == 0) {
+            size_t k, ln = slen(s);
+            for (k = 0; k < ln; k++) list_push(l, v_str(sdup_n(s + k, 1)));
+            return v_list(l);
+        }
+        {
+            size_t plen = slen(s);
+            for (;;) {
+                char *p = s; size_t k = 0;
+                while (k < plen && !(p[k] == sep[0] && k + sl <= plen && memcmp(p + k, sep, sl) == 0)) k++;
+                if (k >= plen) { list_push(l, v_str(p)); break; }
+                list_push(l, v_str(sdup_n(p, k)));
+                s = p + k + sl; plen = plen - k - sl;
+            }
         }
         return v_list(l);
     }
@@ -1046,6 +1151,22 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         fail_at(line, "I can not read that as a number."); return nul;
     }
     if (seq(name, "str") == 0) { if (!need_args(name, n, 1, line)) return nul; return v_str(val_str(a[0])); }
+    if (seq(name, "idx") == 0) {
+        double ix;
+        if (!need_args(name, n, 2, line)) return nul;
+        if (!anum(a[1], &ix)) { fail_at(line, "idx needs a position number."); return nul; }
+        ix = (double)(long long)ix;
+        if (a[0].type == V_STR) {
+            size_t ln = slen(a[0].str);
+            if (ix >= 1 && (size_t)ix <= ln) return v_str(sdup_n(a[0].str + (size_t)ix - 1, 1));
+            return v_str("");
+        }
+        if (a[0].type == V_LIST) {
+            if (ix >= 1 && (int)ix <= a[0].list->n) return a[0].list->it[(int)ix - 1];
+            return nul;
+        }
+        return nul;
+    }
     if (seq(name, "now") == 0) {
 #ifdef RS_WASM
         return v_num(0);
@@ -1084,18 +1205,30 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
     /* ---- live keyboard and mouse input (true/false when a page plays) ---- */
     if (seq(name, "key") == 0 || seq(name, "keypressed") == 0) {
         if (!need_args(name, n, 1, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(native_key(val_str(a[0]), seq(name, "keypressed") == 0));
+#endif
         return v_bool(0);
     }
     if (seq(name, "mousex") == 0 || seq(name, "mousey") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_num(seq(name, "mousex") == 0 ? native_mousex() : native_mousey());
+#endif
         return v_num(0);
     }
     if (seq(name, "mousedown") == 0 || seq(name, "clicked") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(seq(name, "mousedown") == 0 ? native_mousedown() : native_clicked());
+#endif
         return v_bool(0);
     }
     if (seq(name, "wheel") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_num(native_wheel());
+#endif
         return v_num(0);
     }
     if (seq(name, "screenwidth") == 0 || seq(name, "screenheight") == 0) {
@@ -1104,38 +1237,66 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
     }
     if (seq(name, "lockmouse") == 0 || seq(name, "unlockmouse") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) { if (seq(name, "lockmouse") == 0) native_lockmouse(); else native_unlockmouse(); }
+#endif
         return nul;
     }
     if (seq(name, "locked") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(native_locked());
+#endif
         return v_bool(0);
     }
     if (seq(name, "movedx") == 0 || seq(name, "movedy") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_num(seq(name, "movedx") == 0 ? native_movedx() : native_movedy());
+#endif
         return v_num(0);
     }
     /* ---- page file, clipboard and text box helpers (they run in the live page) ---- */
     if (seq(name, "savefile") == 0) {
         if (!need_args(name, n, 2, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(native_savefile(val_str(a[0]), val_str(a[1])));
+#endif
         return v_bool(0);
     }
     if (seq(name, "asktext") == 0) {
         char *ans;
         if (n < 1 || n > 2) { fail_at(line, "Use: asktext(\"Question\", \"start text\")"); return nul; }
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_str(native_asktext(val_str(a[0]), n >= 2 ? val_str(a[1]) : ""));
+#endif
         { char *q = val_str(a[0]); emit(q); emit(" "); }
         ans = input_line();
         return v_str(ans);
     }
     if (seq(name, "openfile") == 0 || seq(name, "filedone") == 0 || seq(name, "pasted") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) {
+            if (seq(name, "openfile") == 0) return v_bool(native_openfile());
+            if (seq(name, "filedone") == 0) return v_bool(native_filedone());
+            return v_str(native_pasted());
+        }
+#endif
         return v_bool(0);
     }
     if (seq(name, "filetext") == 0 || seq(name, "filename") == 0) {
         if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_str(seq(name, "filetext") == 0 ? native_filetext() : native_filename());
+#endif
         return v_str("");
     }
     if (seq(name, "clipcopy") == 0) {
         if (!need_args(name, n, 1, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(native_clipcopy(val_str(a[0])));
+#endif
         return v_bool(0);
     }
     /* ---- game engine drawing ---- */
@@ -1225,13 +1386,26 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         return nul;
     }
     if (seq(name, "rbox") == 0) {
-        /* rotated box: it is live-only, the page draws it in 3D */
+        double v[7]; int k; char *c;
         if (!need_args(name, n, 8, line)) return nul;
+        for (k = 0; k < 7; k++) if (!anum(a[k], &v[k])) { fail_at(line, "rbox needs: rbox(x, y, z, width, height, depth, turn, color)."); return nul; }
+        c = color_of(a[7]);
+        if (cur_nops < 4000) {
+            GOp o;
+            o.kind = "rbox";
+            for (k = 0; k < 7; k++) o.n[k] = v[k];
+            o.s = sdup(color_norm(c)); o.s2 = 0;
+            cur_ops = (GOp *)realloc(cur_ops, (size_t)(cur_nops + 1) * sizeof(GOp));
+            cur_ops[cur_nops++] = o;
+        }
         return nul;
     }
     if (seq(name, "ground") == 0) {
-        /* flat ground rectangle: it is live-only, the page draws it in 3D */
+        double v[5]; int k; char *c;
         if (!need_args(name, n, 6, line)) return nul;
+        for (k = 0; k < 5; k++) if (!anum(a[k], &v[k])) { fail_at(line, "ground needs: ground(x1, z1, x2, z2, y, color)."); return nul; }
+        c = color_of(a[5]);
+        op6("ground", v[0], v[1], v[2], v[3], v[4], 0, color_norm(c), 0);
         return nul;
     }
     if (seq(name, "sphere") == 0) {
@@ -1256,6 +1430,35 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
 /* ============================ evaluator ============================ */
 enum { FLOW_OK = 0, FLOW_RETURN = 1, FLOW_BREAK = 2, FLOW_CONTINUE = 3, FLOW_FINISH = 4, FLOW_ERR = 5 };
 static Value ret_val;
+static void gc_mark_val(Value v);
+static void gc_mark_idx(int idx) {
+    if (idx < 0 || idx >= gc_n || gc_ent[idx].mark) return;
+    gc_ent[idx].mark = 1;
+    if (gc_ent[idx].kind == 1) {
+        List *l = (List *)gc_ent[idx].p;
+        int i;
+        for (i = 0; i < l->n; i++) gc_mark_val(l->it[i]);
+    }
+}
+static void gc_mark_val(Value v) {
+    int idx;
+    if (v.type == V_STR && v.str) { idx = gc_find(v.str); if (idx >= 0) gc_mark_idx(idx); }
+    else if (v.type == V_LIST && v.list) { idx = gc_find(v.list); if (idx >= 0) gc_mark_idx(idx); }
+}
+static void gc_collect(void) {
+    int i, w = 0;
+    Var *v;
+    if (!gc_n) return;
+    for (v = genv ? genv->vars : 0; v; v = v->next) gc_mark_val(v->v);
+    gc_mark_val(ret_val);
+    for (i = 0; i < gc_n; i++) {
+        if (gc_ent[i].mark) { gc_ent[w] = gc_ent[i]; gc_ent[w].mark = 0; w++; }
+        else if (gc_ent[i].kind == 0) free(gc_ent[i].p);
+        else { List *l = (List *)gc_ent[i].p; free(l->it); free(l); }
+    }
+    gc_n = w;
+    gc_rehash();
+}
 static int exec_stmt(Node *s, Env *env);
 static int call_command(Cmd *c, Value *args, int argc, Value *out);
 static int exec_block(Node *blk, Env *env);
@@ -1268,10 +1471,13 @@ static Value eval(Node *e, Env *env) {
     case N_STR: return v_str(e->str);
     case N_BOOL: return v_bool(e->num != 0);
     case N_VAR: {
-        Var *v = env_find(env, e->str);
+        Var *v;
         Value c;
-        if (v) return v->v;
+        /* Built-in words like pi and the color names win over variables,
+           the same as in the game page. */
         if (v_const(e->str, &c)) return c;
+        v = env_find(env, e->str);
+        if (v) return v->v;
         fail_msg(e->line, "I do not know the name '", e->str, "'. Put text in quotes, like \"hello\".");
         return nul;
     }
@@ -1289,7 +1495,10 @@ static Value eval(Node *e, Env *env) {
         if (had_error) return nul;
         if (seq(e->str, "+") == 0) {
             double x, y;
-            if (a.type == V_STR || b.type == V_STR) return v_str(scat(val_str(a), val_str(b)));
+            if (a.type == V_STR || b.type == V_STR) {
+                char *r = scat(val_str(a), val_str(b));
+                Value v = v_null(); gc_register(r, 0); v.type = V_STR; v.str = r; return v;
+            }
             if (a.type == V_LIST && b.type == V_LIST) {
                 List *l = (List *)malloc(sizeof(List)); int i;
                 l->n = 0; l->cap = 0; l->it = 0;
@@ -1338,15 +1547,18 @@ static Value eval(Node *e, Env *env) {
         Value out = nul;
         Value *args = e->nv ? (Value *)malloc((size_t)e->nv * sizeof(Value)) : 0;
         int i; Cmd *c;
-        for (i = 0; i < e->nv; i++) { args[i] = eval(e->v[i], env); if (had_error) return nul; }
+        for (i = 0; i < e->nv; i++) { args[i] = eval(e->v[i], env); if (had_error) { free(args); return nul; } }
         c = find_cmd(e->str);
         if (c) {
             int st = call_command(c, args, e->nv, &out);
+            free(args);
             if (st == FLOW_ERR) return nul;
             if (st == FLOW_FINISH) g_finished = 1;
             return out;
         }
-        return call_builtin(e->str, args, e->nv, e->line);
+        out = call_builtin(e->str, args, e->nv, e->line);
+        free(args);
+        return out;
     }
     case N_INDEX: {
         Value a = eval(e->a, env), b = eval(e->b, env); double ix;
@@ -1392,6 +1604,7 @@ static int call_command(Cmd *c, Value *args, int argc, Value *out) {
     st = exec_block(c->body, fe);
     if (st == FLOW_RETURN) *out = ret_val;
     ret_val = saved;
+    env_free(fe);
     if (st == FLOW_ERR) return FLOW_ERR;
     if (st == FLOW_FINISH) return FLOW_FINISH;
     return FLOW_OK;
@@ -1550,6 +1763,10 @@ static int exec_block(Node *blk, Env *env) {
     }
     return FLOW_OK;
 }
+
+#if defined(_WIN32) && !defined(RS_WASM)
+#include "native.c"
+#endif
 
 static int name_is_input(const char *n) {
     return seq(n, "key") == 0 || seq(n, "keypressed") == 0 || seq(n, "mousex") == 0 ||
@@ -2573,6 +2790,15 @@ static int cmd_run_file(const char *path, const char *argv0) {
     if (had_error) return 1;
     run_program(prog);
     if (had_error) ok = 0;
+    else if (g_game && (g_nmovie > 0 || g_live) && !g_gui) {
+#if defined(_WIN32) && !defined(RS_WASM)
+        /* Games run in their own real window. No browser is used. */
+        if (native_run_game()) ok = had_error ? 0 : 1;
+        else write_outputs(path);
+#else
+        write_outputs(path);
+#endif
+    }
     else if (g_gui || (g_game && (g_nmovie > 0 || g_live))) write_outputs(path);
     return ok ? 0 : 1;
 }
@@ -2604,7 +2830,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.8.6 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.8.7 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2669,11 +2895,13 @@ static int cmd_ext_install(const char *path) {
     return 0;
 }
 
+#ifndef RS_APP
 #include "compiler.c"
+#endif
 
 static void print_help(void) {
     fputs(
-"RealScript 1.8.6 - the easy language that makes pages and games.\n"
+"RealScript 1.8.7 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -2696,7 +2924,7 @@ static void print_help(void) {
 "SCRIPT COMMANDS (write these in a .rs file)\n"
 "  say \"Hello\"                    Print a line in the terminal\n"
 "  name = ask(\"Your name?\")       Ask a question and save the answer\n"
-"  gui = enabled                  Make a page and open it in your browser\n"
+"  gui = enabled                  Make a page and open it in an app window\n"
 "  text(1) Hello                  Add a text line. The number 1-100000 sets the order\n"
 "  fetchimage(2) https://...      Add an image. The number 1-100000 sets the order\n"
 "  fetchfile(\"http://...\", \"file\")  Download a file from the internet and save it\n"
@@ -2708,7 +2936,7 @@ static void print_help(void) {
 "  theme = dark   (or light)      Page colors\n"
 "  background = \"#101830\"         Game background color\n"
 "  color = \"#e8edf4\"              Default text color\n"
-"  game = enabled                 Make a game canvas\n"
+"  game = enabled                 Make a game. On Windows it opens in its own window.\n"
 "  mode = \"3d\"                    Draw a 3D game (or mode = \"2d\" for flat 2D)\n"
 "  when game starts ... end       Run once before the game frames\n"
 "  every frame ... end            Draw one frame with the drawing commands\n"
@@ -2739,9 +2967,9 @@ static void print_help(void) {
 "        lockmouse() locks the mouse to the game after a click. unlockmouse() frees\n"
 "        it. locked() is true while it is locked. movedx() and movedy() give how far\n"
 "        the mouse moved this frame (mouse look). Games that use input run live\n"
-"        while the page is open.\n"
-"  Live page helpers (they work in a live game page):\n"
-"        savefile(name, text) saves text as a file download. asktext(q, start)\n"
+"        while the window is open.\n"
+"  Live game helpers (they work in a live game window or page):\n"
+"        savefile(name, text) saves text to a file. asktext(q, start)\n"
 "        shows a text box and gives the answer. openfile() opens a file picker.\n"
 "        filedone() is true once after a file loads. filetext() gives its text.\n"
 "        filename() gives its name. clipcopy(text) copies text. pasted() gives\n"
@@ -2761,17 +2989,18 @@ static void print_help(void) {
 "Full guide: RealScript-Guide.md\n", stdout);
 }
 
+#ifndef RS_APP
 int main(int argc, char **argv) {
 #ifndef _WIN32
     srand((unsigned)time(0));
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.8.6\nType: realscript help\n");
+        printf("RealScript 1.8.7\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.6\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.7\n"); return 0; }
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }
@@ -2803,6 +3032,7 @@ int main(int argc, char **argv) {
     printf("I do not know '%s'. Type: realscript help\n", argv[1]);
     return 1;
 }
+#endif /* RS_APP */
 #else /* RS_WASM */
 int rs_run(const char *code) {
     Node *p;

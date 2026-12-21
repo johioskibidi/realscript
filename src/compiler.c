@@ -694,17 +694,20 @@ static int cmd_compile(const char *path, const char *argv0) {
     char base[128], dir[1024], outdir[1200], *html;
     char appname[80], pkgname[128], defpkg[160], slug[80];
     char *f_app, *f_setup, *f_tar, *f_apk, *f_html;
-    char *stub_path, *linux_path, *compiler_dir;
+    char *stub_path, *linux_path, *compiler_dir, *rawtext;
     unsigned char *stub = 0, *lnx = 0;
-    size_t stub_n = 0, lnx_n = 0, pay_n = 0, pay_n2 = 0;
-    unsigned char *pay, *pay2;
+    size_t stub_n = 0, lnx_n = 0, pay_n = 0, pay_n2 = 0, payw_n = 0, payi_n = 0;
+    unsigned char *pay, *pay2, *payw = 0, *payi = 0;
+    int native_game = 0;
     int ok = 1;
     if (!file_exists(path)) { printf("I can not find the file: %s\n", path); return 1; }
     reset_run();
     load_all_extensions(argv0);
     reset_run();
+    rawtext = read_file_text(path);
     text = source_for_file(path);
     if (!text) { printf("I can not find the file: %s\n", path); return 1; }
+    if (!rawtext) rawtext = text;
     prog = compile_text(text);
     if (had_error) return 1;
     run_program(prog);
@@ -765,7 +768,16 @@ static int cmd_compile(const char *path, const char *argv0) {
     make_dirs_for(outdir);
 
     pay = make_payload('A', base, html, g_width, g_height, &pay_n);
-    pay2 = make_payload('I', base, html, g_width, g_height, &pay_n2);
+    native_game = (g_game && (g_live || g_nmovie > 0));
+    if (native_game) {
+        /* Windows apps carry the RealScript source and run in their own window. */
+        payw = make_payload('N', base, rawtext, g_width, g_height, &payw_n);
+        payi = make_payload('I', base, rawtext, g_width, g_height, &payi_n);
+    } else {
+        payw = pay; payw_n = pay_n;
+        payi = make_payload('I', base, html, g_width, g_height, &payi_n);
+    }
+    pay2 = payi; pay_n2 = payi_n;
 
     f_html = path_join(outdir, scat(base, ".html"));
     f_app = path_join(outdir, scat(base, ".exe"));
@@ -777,11 +789,11 @@ static int cmd_compile(const char *path, const char *argv0) {
 
     /* Windows app */
     {
-        unsigned char *all = (unsigned char *)malloc(stub_n + pay_n);
+        unsigned char *all = (unsigned char *)malloc(stub_n + payw_n);
         int w;
         for (size_t i = 0; i < stub_n; i++) all[i] = stub[i];
-        for (size_t i = 0; i < pay_n; i++) all[stub_n + i] = pay[i];
-        w = write_bin(f_app, all, stub_n + pay_n);
+        for (size_t i = 0; i < payw_n; i++) all[stub_n + i] = payw[i];
+        w = write_bin(f_app, all, stub_n + payw_n);
         free(all);
         printf(w ? "  OK   Windows app:        %s\n" : "  FAIL Windows app:        %s\n", f_app);
         if (!w) ok = 0;
@@ -845,7 +857,8 @@ static int cmd_compile(const char *path, const char *argv0) {
 
     printf("\n%s\n", ok ? "Done. The app files are in:" : "Done, with some problems. Look above. Folder:");
     printf("  %s\n", outdir);
-    printf("\nWindows: open the .exe, or run the _Setup.exe to install it with shortcuts.\n");
+    if (native_game) printf("\nWindows: open the .exe. It runs on its own in its own window. No browser is needed.\n");
+    else printf("\nWindows: open the .exe, or run the _Setup.exe to install it with shortcuts.\n");
     printf("Linux:   tar xzf the tar.gz file, then run: sh install.sh\n");
     printf("Android: copy the .apk file to your phone and open it.\n");
     return ok ? 0 : 1;
