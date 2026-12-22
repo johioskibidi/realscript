@@ -795,6 +795,8 @@ static double native_mousex(void);
 static double native_mousey(void);
 static int native_mousedown(void);
 static int native_clicked(void);
+static int native_rightclicked(void);
+static int native_rightdown(void);
 static double native_wheel(void);
 static void native_lockmouse(void);
 static void native_unlockmouse(void);
@@ -811,6 +813,8 @@ static int native_clipcopy(const char *text);
 static char *native_pasted(void);
 static int native_playsound(const char *src);
 static void native_stopsound(void);
+static int native_webview(const char *src, double x, double y, double w, double h);
+static void native_webviewclose(void);
 #endif
 
 typedef struct Cmd { char *name; char **params; int nparams; Node *body; struct Cmd *next; } Cmd;
@@ -833,14 +837,14 @@ static void op_push(GOp o) {
 }
 static void op_add(const char *kind, double a, double b, double c, double d, const char *s1, const char *s2) {
     GOp o;
-    if (cur_nops >= 4000) return;
+    if (cur_nops >= 20000) return;
     o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = 0; o.n[5] = 0; o.n[6] = 0;
     o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
     op_push(o);
 }
 static void op6(const char *kind, double a, double b, double c, double d, double e, double f, const char *s1, const char *s2) {
     GOp o;
-    if (cur_nops >= 4000) return;
+    if (cur_nops >= 20000) return;
     o.kind = (char *)kind; o.n[0] = a; o.n[1] = b; o.n[2] = c; o.n[3] = d; o.n[4] = e; o.n[5] = f; o.n[6] = 0;
     o.s = s1 ? sdup(s1) : 0; o.s2 = s2 ? sdup(s2) : 0;
     op_push(o);
@@ -1104,8 +1108,8 @@ static char *rs_http_win_get(const char *url, size_t *out_len) {
     if (slen(path) >= 2000) return 0;
     MultiByteToWideChar(CP_UTF8, 0, host, -1, whost, 256);
     MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 2048);
-    ses = WinHttpOpen(L"RealScript/1.10", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!ses) ses = WinHttpOpen(L"RealScript/1.10", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    ses = WinHttpOpen(L"RealScript/1.11", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) ses = WinHttpOpen(L"RealScript/1.11", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!ses) return 0;
     WinHttpSetTimeouts(ses, 15000, 15000, 60000, 120000);
     { DWORD pol = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS; WinHttpSetOption(ses, WINHTTP_OPTION_REDIRECT_POLICY, &pol, sizeof(pol)); }
@@ -1113,7 +1117,7 @@ static char *rs_http_win_get(const char *url, size_t *out_len) {
     if (!con) goto done;
     req = WinHttpOpenRequest(con, L"GET", wpath, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
     if (!req) goto done;
-    WinHttpAddRequestHeaders(req, L"User-Agent: RealScript/1.10\r\nAccept: */*\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    WinHttpAddRequestHeaders(req, L"User-Agent: RealScript/1.11\r\nAccept: */*\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     if (!WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
     if (!WinHttpReceiveResponse(req, 0)) goto done;
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
@@ -1149,7 +1153,7 @@ static char *rs_http_win_get(const char *url, size_t *out_len) {
     }
     qurl[o] = 0;
     sb_init(&cmd);
-    sb_add(&cmd, "curl -fsSL --max-time 60 -A 'RealScript/1.10' '");
+    sb_add(&cmd, "curl -fsSL --max-time 60 -A 'RealScript/1.11' '");
     sb_add(&cmd, qurl);
     sb_add(&cmd, "' 2>/dev/null");
     p = popen(cmd.s, "r");
@@ -1183,6 +1187,37 @@ static char *rs_read_all_text(const char *path, size_t *out_len) {
     }
 }
 #endif
+
+static double rs_hash01(double x, double y, double z, double s) {
+    unsigned int h = (unsigned int)(long long)floor(x) * 374761393u;
+    h += (unsigned int)(long long)floor(y) * 668265263u;
+    h += (unsigned int)(long long)floor(z) * 3266489917u;
+    h += (unsigned int)(long long)floor(s) * 2246822519u;
+    h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+    return (double)h / 4294967296.0;
+}
+static double rs_sm(double t) { return t * t * (3.0 - 2.0 * t); }
+static double rs_noise2(double x, double z, double s) {
+    double ix = floor(x), iz = floor(z), fx = x - ix, fz = z - iz;
+    double u = rs_sm(fx), v = rs_sm(fz);
+    double a = rs_hash01(ix, iz, 0, s), b = rs_hash01(ix + 1, iz, 0, s);
+    double c = rs_hash01(ix, iz + 1, 0, s), d = rs_hash01(ix + 1, iz + 1, 0, s);
+    double val = (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+    return val * 2 - 1;
+}
+static double rs_noise3(double x, double y, double z, double s) {
+    double ix = floor(x), iy = floor(y), iz = floor(z);
+    double fx = x - ix, fy = y - iy, fz = z - iz;
+    double u = rs_sm(fx), v = rs_sm(fy), w = rs_sm(fz);
+    double c000 = rs_hash01(ix, iy, iz, s), c100 = rs_hash01(ix + 1, iy, iz, s);
+    double c010 = rs_hash01(ix, iy + 1, iz, s), c110 = rs_hash01(ix + 1, iy + 1, iz, s);
+    double c001 = rs_hash01(ix, iy, iz + 1, s), c101 = rs_hash01(ix + 1, iy, iz + 1, s);
+    double c011 = rs_hash01(ix, iy + 1, iz + 1, s), c111 = rs_hash01(ix + 1, iy + 1, iz + 1, s);
+    double x00 = c000 + (c100 - c000) * u, x10 = c010 + (c110 - c010) * u;
+    double x01 = c001 + (c101 - c001) * u, x11 = c011 + (c111 - c011) * u;
+    double y0 = x00 + (x10 - x00) * v, y1 = x01 + (x11 - x01) * v;
+    return (y0 + (y1 - y0) * w) * 2 - 1;
+}
 
 static Value call_builtin(const char *name, Value *a, int n, int line) {
     Value nul = v_null();
@@ -1448,6 +1483,42 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         if (!anum(a[0], &x) || !anum(a[1], &y)) { fail_at(line, "min and max need two numbers."); return nul; }
         return v_num(seq(name, "min") == 0 ? (x < y ? x : y) : (x > y ? x : y));
     }
+    if (seq(name, "clamp") == 0) {
+        double lo = 0, hi = 0;
+        if (!need_args(name, n, 3, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &lo) || !anum(a[2], &hi)) { fail_at(line, "clamp needs three numbers: clamp(value, low, high)."); return nul; }
+        return v_num(x < lo ? lo : (x > hi ? hi : x));
+    }
+    if (seq(name, "lerp") == 0) {
+        double b2 = 0, t2 = 0;
+        if (!need_args(name, n, 3, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &b2) || !anum(a[2], &t2)) { fail_at(line, "lerp needs three numbers: lerp(a, b, t)."); return nul; }
+        return v_num(x + (b2 - x) * t2);
+    }
+    if (seq(name, "dist") == 0) {
+        double p[6]; int k;
+        if (n != 6) { fail_at(line, "dist needs six numbers: dist(x1, y1, z1, x2, y2, z2)."); return nul; }
+        for (k = 0; k < 6; k++) if (!anum(a[k], &p[k])) { fail_at(line, "dist needs six numbers: dist(x1, y1, z1, x2, y2, z2)."); return nul; }
+        { double dx = p[0] - p[3], dy = p[1] - p[4], dz = p[2] - p[5]; return v_num(sqrt(dx * dx + dy * dy + dz * dz)); }
+    }
+    if (seq(name, "hash") == 0) {
+        double zz = 0;
+        if (!need_args(name, n, 3, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y) || !anum(a[2], &zz)) { fail_at(line, "hash needs three numbers: hash(x, y, seed)."); return nul; }
+        return v_num(rs_hash01(x, y, 0, zz));
+    }
+    if (seq(name, "noise2") == 0) {
+        double zz = 0;
+        if (!need_args(name, n, 3, line)) return nul;
+        if (!anum(a[0], &x) || !anum(a[1], &y) || !anum(a[2], &zz)) { fail_at(line, "noise2 needs three numbers: noise2(x, z, seed)."); return nul; }
+        return v_num(rs_noise2(x, y, zz));
+    }
+    if (seq(name, "noise3") == 0) {
+        double yy = 0, zz = 0, ss = 0;
+        if (n != 4) { fail_at(line, "noise3 needs four numbers: noise3(x, y, z, seed)."); return nul; }
+        if (!anum(a[0], &x) || !anum(a[1], &yy) || !anum(a[2], &zz) || !anum(a[3], &ss)) { fail_at(line, "noise3 needs four numbers: noise3(x, y, z, seed)."); return nul; }
+        return v_num(rs_noise3(x, yy, zz, ss));
+    }
     /* ---- live keyboard and mouse input (true/false when a page plays) ---- */
     if (seq(name, "key") == 0 || seq(name, "keypressed") == 0) {
         if (!need_args(name, n, 1, line)) return nul;
@@ -1467,6 +1538,13 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         if (!need_args(name, n, 0, line)) return nul;
 #if defined(_WIN32) && !defined(RS_WASM)
         if (g_native) return v_bool(seq(name, "mousedown") == 0 ? native_mousedown() : native_clicked());
+#endif
+        return v_bool(0);
+    }
+    if (seq(name, "rightclicked") == 0 || seq(name, "rightdown") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(seq(name, "rightclicked") == 0 ? native_rightclicked() : native_rightdown());
 #endif
         return v_bool(0);
     }
@@ -1564,6 +1642,24 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
 #endif
         return v_bool(1);
     }
+    if (seq(name, "webview") == 0) {
+        double wx = 0, wy = 0, ww = g_width, wh = g_height;
+        if (n != 1 && n != 5) { fail_at(line, "Use: webview(\"page.html\", x, y, width, height) or webview(\"page.html\")."); return nul; }
+        if (n == 5) {
+            if (!anum(a[1], &wx) || !anum(a[2], &wy) || !anum(a[3], &ww) || !anum(a[4], &wh)) { fail_at(line, "webview needs numbers: webview(url, x, y, width, height)."); return nul; }
+        }
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) return v_bool(native_webview(val_str(a[0]), wx, wy, ww, wh));
+#endif
+        return v_bool(0);
+    }
+    if (seq(name, "webviewclose") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) native_webviewclose();
+#endif
+        return v_bool(1);
+    }
     /* ---- game engine drawing ---- */
     if (seq(name, "rect") == 0) {
         if (!need_args(name, n, 5, line)) return nul;
@@ -1650,12 +1746,20 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         c = color_of(a[6]); op6("box", v[0], v[1], v[2], v[3], v[4], v[5], color_norm(c), 0);
         return nul;
     }
+    if (seq(name, "block") == 0) {
+        double v[6]; int k; char *tc, *sc;
+        if (!need_args(name, n, 8, line)) return nul;
+        for (k = 0; k < 6; k++) if (!anum(a[k], &v[k])) { fail_at(line, "block needs numbers: block(x, y, z, width, height, depth, top color, side color)."); return nul; }
+        tc = color_of(a[6]); sc = color_of(a[7]);
+        op6("block", v[0], v[1], v[2], v[3], v[4], v[5], color_norm(tc), color_norm(sc));
+        return nul;
+    }
     if (seq(name, "rbox") == 0) {
         double v[7]; int k; char *c;
         if (!need_args(name, n, 8, line)) return nul;
         for (k = 0; k < 7; k++) if (!anum(a[k], &v[k])) { fail_at(line, "rbox needs: rbox(x, y, z, width, height, depth, turn, color)."); return nul; }
         c = color_of(a[7]);
-        if (cur_nops < 4000) {
+        if (cur_nops < 20000) {
             GOp o;
             o.kind = "rbox";
             for (k = 0; k < 7; k++) o.n[k] = v[k];
@@ -2077,7 +2181,9 @@ static int name_is_input(const char *n) {
            seq(n, "savefile") == 0 || seq(n, "asktext") == 0 || seq(n, "openfile") == 0 ||
            seq(n, "filedone") == 0 || seq(n, "filetext") == 0 || seq(n, "filename") == 0 ||
            seq(n, "clipcopy") == 0 || seq(n, "pasted") == 0 ||
-           seq(n, "playsound") == 0 || seq(n, "stopsound") == 0;
+           seq(n, "playsound") == 0 || seq(n, "stopsound") == 0 ||
+           seq(n, "rightclicked") == 0 || seq(n, "rightdown") == 0 ||
+           seq(n, "webview") == 0 || seq(n, "webviewclose") == 0;
 }
 static int node_uses_input(Node *n) {
     int i;
@@ -2418,7 +2524,7 @@ static void emit_live3d_js(SB *b) {
     sb_add(b, "var VC=[0,0,0],VR=[1,0,0],VU=[0,1,0],VFW=[0,0,1],VW=0,VH=0,VHW=0,VHH=0,VF=0,BW=new Array(24);\n");
     sb_add(b, "var BXC=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]];\n");
     sb_add(b, "var BXF=[[1,0,0,1,2,6,5],[-1,0,0,0,4,7,3],[0,1,0,3,7,6,2],[0,-1,0,0,1,5,4],[0,0,1,4,5,6,7],[0,0,-1,0,3,2,1]];\n");
-    sb_add(b, "function addBoxLive(polys,x,y,z,sx,sy,sz,rot,col){var ca=1,sa=0;if(rot){var ra=rot*Math.PI/180;ca=Math.cos(ra);sa=Math.sin(ra);}var hx=sx/2,hy=sy/2,hz=sz/2,w=BW,k,k3;for(k=0;k<8;k++){var b=BXC[k],lx=b[0]*hx,lz=b[2]*hz;k3=k*3;w[k3]=lx*ca+lz*sa+x;w[k3+1]=b[1]*hy+y;w[k3+2]=-lx*sa+lz*ca+z;}var cam=VC;for(k=0;k<6;k++){var f=BXF[k],nx=f[0]*ca+f[2]*sa,ny=f[1],nz=-f[0]*sa+f[2]*ca,i0=f[3]*3;if(nx*(cam[0]-w[i0])+ny*(cam[1]-w[i0+1])+nz*(cam[2]-w[i0+2])<=0)continue;var i1=f[4]*3,i2=f[5]*3,i3=f[6]*3;var ax=w[i0],ay=w[i0+1],az=w[i0+2],bx=w[i1],by=w[i1+1],bz=w[i1+2],cx=w[i2],cy=w[i2+1],cz=w[i2+2],dx=w[i3],dy=w[i3+1],dz=w[i3+2];var lam=nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2];if(lam<0)lam=0;var fx=(ax+bx+cx+dx)*0.25,fy=(ay+by+cy+dy)*0.25,fz=(az+bz+cz+dz)*0.25;var dep=(fx-cam[0])*VFW[0]+(fy-cam[1])*VFW[1]+(fz-cam[2])*VFW[2];polys.push({p:[ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz],f:shadeFace(col,lam),d:dep});}}\n");
+    sb_add(b, "function addBoxLive(polys,x,y,z,sx,sy,sz,rot,col,colTop){var ca=1,sa=0;if(rot){var ra=rot*Math.PI/180;ca=Math.cos(ra);sa=Math.sin(ra);}var hx=sx/2,hy=sy/2,hz=sz/2,w=BW,k,k3;for(k=0;k<8;k++){var b=BXC[k],lx=b[0]*hx,lz=b[2]*hz;k3=k*3;w[k3]=lx*ca+lz*sa+x;w[k3+1]=b[1]*hy+y;w[k3+2]=-lx*sa+lz*ca+z;}var cam=VC;for(k=0;k<6;k++){var f=BXF[k],nx=f[0]*ca+f[2]*sa,ny=f[1],nz=-f[0]*sa+f[2]*ca,i0=f[3]*3;if(nx*(cam[0]-w[i0])+ny*(cam[1]-w[i0+1])+nz*(cam[2]-w[i0+2])<=0)continue;var i1=f[4]*3,i2=f[5]*3,i3=f[6]*3;var ax=w[i0],ay=w[i0+1],az=w[i0+2],bx=w[i1],by=w[i1+1],bz=w[i1+2],cx=w[i2],cy=w[i2+1],cz=w[i2+2],dx=w[i3],dy=w[i3+1],dz=w[i3+2];var lam=nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2];if(lam<0)lam=0;var useCol=(k===2&&colTop)?colTop:col;var fx=(ax+bx+cx+dx)*0.25,fy=(ay+by+cy+dy)*0.25,fz=(az+bz+cz+dz)*0.25;var dep=(fx-cam[0])*VFW[0]+(fy-cam[1])*VFW[1]+(fz-cam[2])*VFW[2];polys.push({p:[ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz],f:shadeFace(useCol,lam),d:dep});}}\n");
     sb_add(b, "function addSphereLive(polys,x,y,z,r,col){var dx=x-VC[0],dy=y-VC[1],dz=z-VC[2];var cx=dx*VR[0]+dy*VR[1]+dz*VR[2],cy=dx*VU[0]+dy*VU[1]+dz*VU[2],cz=dx*VFW[0]+dy*VFW[1]+dz*VFW[2];if(cz<0.3)return;var px=VHW+cx/cz*VF,py=VHH-cy/cz*VF,rad=r*VF/cz;if(rad<0.4||px+rad<0||px-rad>VW||py+rad<0||py-rad>VH)return;var sc=SGC[col];if(!sc){var c=hexRGB(col);sc=[shade(c,1.32),shade(c,0.95),shade(c,0.56)];SGC[col]=sc;}polys.push({s:1,x:px,y:py,r:rad,d:cz,cl:sc[0],cm:sc[1],cd:sc[2]});}\n");
     sb_add(b, "function addModelLive(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;var ca=Math.cos(rot*Math.PI/180),sa=Math.sin(rot*Math.PI/180),gv=m.v,gt=m.f,w=[],i;for(i=0;i<gv.length;i+=3){var lx=gv[i]*size,lz=gv[i+2]*size;w.push(lx*ca+lz*sa+x,gv[i+1]*size+y,-lx*sa+lz*ca+z);}for(i=0;i<gt.length;i+=3){var ia=gt[i]*3,ib=gt[i+1]*3,id=gt[i+2]*3;var ax=w[ia],ay=w[ia+1],az=w[ia+2],bx=w[ib],by=w[ib+1],bz=w[ib+2],dx=w[id],dy=w[id+1],dz=w[id+2];var ux=bx-ax,uy=by-ay,uz=bz-az,vx=dx-ax,vy=dy-ay,vz=dz-az;var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;var nl=Math.sqrt(nx*nx+ny*ny+nz*nz);if(nl<1e-9)continue;var lam=Math.abs((nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2])/nl);var fx=(ax+bx+dx)/3,fy=(ay+by+dy)/3,fz=(az+bz+dz)/3;polys.push({p:[ax,ay,az,bx,by,bz,dx,dy,dz],f:shadeFace(col,lam),d:(fx-VC[0])*VFW[0]+(fy-VC[1])*VFW[1]+(fz-VC[2])*VFW[2]});}}\n");
     sb_add(b, "function clipCam(cs){var cl=[],j;for(j=0;j<cs.length;j++){var A=cs[j],B=cs[(j+1)%cs.length];var inA=A[2]>=0.2,inB=B[2]>=0.2;if(inA)cl.push(A);if(inA!==inB){var t=(0.2-A[2])/(B[2]-A[2]);cl.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,0.2]);}}if(cl.length<3)return null;var pts=[],x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(j=0;j<cl.length;j++){var c=cl[j],x=VHW+c[0]/c[2]*VF,y=VHH-c[1]/c[2]*VF;pts.push(x,y);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}if(x1<0||x0>VW||y1<0||y0>VH)return null;return pts;}\n");
@@ -2429,7 +2535,7 @@ static void emit_live3d_js(SB *b) {
     sb_add(b, "function drawClouds(W,H,F,hy,fw,rt,up){ctx.save();ctx.beginPath();ctx.rect(0,0,W,Math.min(H,hy+1));ctx.clip();for(var i=0;i<CLOUDS.length;i++){var c=CLOUDS[i],v=nrm([c[0],c[1],c[2]]),z=v[0]*fw[0]+v[1]*fw[1]+v[2]*fw[2];if(z<0.08)continue;var sx=W/2+(v[0]*rt[0]+v[1]*rt[1]+v[2]*rt[2])/z*F,sy=H/2-(v[0]*up[0]+v[1]*up[1]+v[2]*up[2])/z*F,rx=c[3]*H,ry=c[4]*H;if(sx+rx*2<0||sx-rx*2>W||sy+ry*2<0||sy-ry*2>hy)continue;ctx.fillStyle='rgba(255,255,255,0.13)';ctx.beginPath();ctx.ellipse(sx,sy,rx,ry,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.19)';ctx.beginPath();ctx.ellipse(sx+rx*0.34,sy-ry*0.32,rx*0.62,ry*0.82,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.15)';ctx.beginPath();ctx.ellipse(sx-rx*0.46,sy+ry*0.08,rx*0.5,ry*0.65,0,0,Math.PI*2);ctx.fill();}ctx.restore();}\n");
     sb_add(b, "function drawBall(it){var g=ctx.createRadialGradient(it.x-it.r*0.32,it.y-it.r*0.36,it.r*0.08,it.x,it.y,it.r);g.addColorStop(0,it.cl);g.addColorStop(0.55,it.cm);g.addColorStop(1,it.cd);ctx.fillStyle=g;ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fill();}\n");
     sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,bgc=BG,polys=[],grounds=[],i,o,cam=VC;cam[0]=0;cam[1]=4;cam[2]=12;cam[3]=0;cam[4]=1;cam[5]=0;for(i=0;i<ops.length;i++){o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}}VW=W;VH=H;VHW=W/2;VHH=H/2;VF=H*0.866;var F=VF,fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];VR=rt;VU=up;VFW=fw;var bcg=hexRGB(bgc);var topc=[bcg[0]*0.4|0,bcg[1]*0.55|0,bcg[2]*0.95|0];var hzc=[Math.min(255,bcg[0]*1.22+42)|0,Math.min(255,bcg[1]*1.12+28)|0,Math.min(255,bcg[2]*1.05+12)|0];FOG=[hzc[0],hzc[1],hzc[2]];var hfw=nrm([fw[0],0,fw[2]])||[0,0,1],hdz=hfw[0]*fw[0]+hfw[2]*fw[2],hdy=hfw[0]*up[0]+hfw[1]*up[1]+hfw[2]*up[2],hy=hdz>0.05?H/2-hdy/hdz*F:H*0.5;if(hy<H*0.1)hy=H*0.1;if(hy>H*0.98)hy=H*0.98;var hzcs='rgb('+hzc[0]+','+hzc[1]+','+hzc[2]+')';ctx.fillStyle=hzcs;ctx.fillRect(0,0,W,H);var grd=ctx.createLinearGradient(0,0,0,hy);grd.addColorStop(0,'rgb('+topc[0]+','+topc[1]+','+topc[2]+')');grd.addColorStop(0.58,'rgb('+bcg[0]+','+bcg[1]+','+bcg[2]+')');grd.addColorStop(1,hzcs);ctx.fillStyle=grd;ctx.fillRect(0,0,W,hy+1);drawClouds(W,H,F,hy,fw,rt,up);var SD=nrm([0.35,0.5,0.72]),sx2=SD[0]*rt[0]+SD[1]*rt[1]+SD[2]*rt[2],sy2=SD[0]*up[0]+SD[1]*up[1]+SD[2]*up[2],sz2=SD[0]*fw[0]+SD[1]*fw[1]+SD[2]*fw[2];if(sz2>0.05){var spx=W/2+sx2/sz2*F,spy=H/2-sy2/sz2*F,sr=H*0.42;var sg=ctx.createRadialGradient(spx,spy,0,spx,spy,sr);sg.addColorStop(0,'rgba(255,250,225,0.95)');sg.addColorStop(0.16,'rgba(255,245,205,0.7)');sg.addColorStop(0.45,'rgba(255,236,190,0.2)');sg.addColorStop(1,'rgba(255,236,190,0)');ctx.fillStyle=sg;ctx.beginPath();ctx.arc(spx,spy,sr,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fffbe8';ctx.beginPath();ctx.arc(spx,spy,Math.max(6,H*0.028),0,Math.PI*2);ctx.fill();}\n");
-    sb_add(b, "for(i=0;i<ops.length;i++){o=ops[i];var t=o[0];if(t==='ground')grounds.push(o);else if(t==='rbox')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(t==='box')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(t==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(t==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}for(i=0;i<SCENE.length;i++){o=SCENE[i];if(o[0]==='cube')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}\n");
+    sb_add(b, "for(i=0;i<ops.length;i++){o=ops[i];var t=o[0];if(t==='ground')grounds.push(o);else if(t==='rbox')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(t==='box')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(t==='block')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8],o[7]);else if(t==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(t==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}for(i=0;i<SCENE.length;i++){o=SCENE[i];if(o[0]==='cube')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}\n");
     sb_add(b, "grounds.sort(function(a,b){return a[5]-b[5];});for(i=0;i<grounds.length;i++){var g=grounds[i],gp=projGround(g[1],g[2],g[3],g[4],g[5]);if(gp)fillPoly(gp,g[6]);}\n");
     sb_add(b, "var out=[];for(i=0;i<polys.length;i++){var po=polys[i];if(po.s){out.push({s:1,x:po.x,y:po.y,r:po.r,d:po.d,cl:fogc(po.cl,po.d),cm:fogc(po.cm,po.d),cd:fogc(po.cd,po.d)});continue;}var pts=projPoly(po.p);if(!pts)continue;out.push({pts:pts,f:fogc(po.f,po.d),d:po.d});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var it=out[i];if(it.s)drawBall(it);else fillPoly(it.pts,it.f);}}\n");
     sb_add(b, "function drawHud(ops){for(var i=0;i<ops.length;i++){var op=ops[i],k=op[0];if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}}}\n");
@@ -2458,23 +2564,23 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function rmod(a,b){return Math.trunc(a)%Math.trunc(b);}\n");
     sb_add(b, "function idx(a,i){i=Math.trunc(i);if(typeof a==='string')return a.charAt(i-1);return a?a[i-1]:undefined;}\n");
     sb_add(b, "function B_idx(a,i){return idx(a,i);}\n");
-    sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,WH=0,MDX=0,MDY=0,LOCKW=false,last=0,acc=0,stopped=false;\n");
+    sb_add(b, "var KEY={},PRESS={},MX=cv.width/2,MY=cv.height/2,MD=false,CLICK=false,RC=false,RCLICK=false,WH=0,MDX=0,MDY=0,LOCKW=false,last=0,acc=0,stopped=false;\n");
     sb_add(b, "function KN(k){k=String(k).toLowerCase();if(k===' '||k==='space'||k==='spacebar')return 'space';if(k==='arrowleft'||k==='leftarrow')return 'left';if(k==='arrowright'||k==='rightarrow')return 'right';if(k==='arrowup'||k==='uparrow')return 'up';if(k==='arrowdown'||k==='downarrow')return 'down';if(k==='esc')return 'escape';if(k==='return')return 'enter';if(k==='ctrl')return 'control';return k;}\n");
     sb_add(b, "function EK(e){var k=e.key;if(!k||k==='Unidentified'){k=e.code||'';if(k.indexOf('Key')===0)k=k.slice(3);else if(k.indexOf('Digit')===0)k=k.slice(5);}return KN(k);}\n");
     sb_add(b, "var KF=null;function ensureKeyFocus(){try{if(!KF){KF=document.createElement('textarea');KF.setAttribute('autocapitalize','off');KF.setAttribute('autocorrect','off');KF.setAttribute('autocomplete','off');KF.setAttribute('spellcheck','false');KF.setAttribute('aria-hidden','true');KF.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;border:0;padding:0;margin:0;resize:none;overflow:hidden;z-index:-1';KF.addEventListener('input',function(){KF.value='';});document.body.appendChild(KF);}KF.focus({preventScroll:true});}catch(e){try{if(KF)KF.focus();}catch(_){}}}\n");
     sb_add(b, "function onKey(e){var k=EK(e);if(!KEY[k])PRESS[k]=true;KEY[k]=true;if(k==='space'||k==='tab'||k==='backspace'||k==='left'||k==='right'||k==='up'||k==='down'||((e.ctrlKey||e.metaKey)&&k==='u'))e.preventDefault();}\n");
     sb_add(b, "window.addEventListener('keydown',onKey);document.addEventListener('keydown',onKey);\n");
     sb_add(b, "window.addEventListener('keyup',function(e){KEY[EK(e)]=false;});\n");
-    sb_add(b, "window.addEventListener('blur',function(){KEY={};MD=false;});\n");
-    sb_add(b, "document.addEventListener('visibilitychange',function(){KEY={};MD=false;});\n");
+    sb_add(b, "window.addEventListener('blur',function(){KEY={};MD=false;RC=false;});\n");
+    sb_add(b, "document.addEventListener('visibilitychange',function(){KEY={};MD=false;RC=false;});\n");
     sb_add(b, "window.addEventListener('error',function(ev){try{var d=document.getElementById('rserr');if(!d){d=document.createElement('div');d.id='rserr';d.style.cssText='position:fixed;left:8px;bottom:8px;z-index:9999;max-width:90vw;background:#3a0d12;color:#ffd7d7;font:12px monospace;padding:8px 12px;border-radius:8px;white-space:pre-wrap';document.body.appendChild(d);}d.textContent='RealScript error: '+(ev.message||'unknown');}catch(_){}});\n");
     sb_add(b, "function setm(e){var r=cv.getBoundingClientRect();MX=(e.clientX-r.left)*cv.width/(r.width||1);MY=(e.clientY-r.top)*cv.height/(r.height||1);}\n");
     sb_add(b, "cv.style.touchAction='none';cv.style.outline='none';\n");
-    sb_add(b, "cv.addEventListener('pointerdown',function(e){setm(e);MD=true;CLICK=true;if(e.preventDefault)e.preventDefault();ensureKeyFocus();if(LOCKW&&document.pointerLockElement!==cv){try{var pr=cv.requestPointerLock&&cv.requestPointerLock();if(pr&&pr.catch)pr.catch(function(){});}catch(_){}}});\n");
+    sb_add(b, "cv.addEventListener('contextmenu',function(e){if(e.preventDefault)e.preventDefault();});cv.addEventListener('pointerdown',function(e){setm(e);if(e.button===2){RC=true;RCLICK=true;}else{MD=true;CLICK=true;}if(e.preventDefault)e.preventDefault();ensureKeyFocus();if(LOCKW&&document.pointerLockElement!==cv){try{var pr=cv.requestPointerLock&&cv.requestPointerLock();if(pr&&pr.catch)pr.catch(function(){});}catch(_){}}});\n");
     sb_add(b, "window.addEventListener('mousemove',function(e){if(document.pointerLockElement===cv||MD){MDX+=e.movementX||0;MDY+=e.movementY||0;}});\n");
     sb_add(b, "window.addEventListener('pointermove',function(e){setm(e);});\n");
-    sb_add(b, "window.addEventListener('pointerup',function(){MD=false;});\n");
-    sb_add(b, "window.addEventListener('pointercancel',function(){MD=false;});\n");
+    sb_add(b, "window.addEventListener('pointerup',function(){MD=false;RC=false;});\n");
+    sb_add(b, "window.addEventListener('pointercancel',function(){MD=false;RC=false;});\n");
     sb_add(b, "window.addEventListener('wheel',function(e){WH+=(e.deltaY||0);},{passive:true});\n");
     sb_add(b, "var IMGS={};\n");
     for (i = 0; i < g_nitems; i++) if (g_items[i].kind == 1) {
@@ -2487,6 +2593,8 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_mousey(){return MY;}\n");
     sb_add(b, "function B_mousedown(){return MD;}\n");
     sb_add(b, "function B_clicked(){return CLICK;}\n");
+    sb_add(b, "function B_rightclicked(){return RCLICK;}\n");
+    sb_add(b, "function B_rightdown(){return RC;}\n");
     sb_add(b, "function B_wheel(){return WH;}\n");
     sb_add(b, "function B_screenwidth(){return cv.width;}\n");
     sb_add(b, "function B_screenheight(){return cv.height;}\n");
@@ -2506,6 +2614,8 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_pasted(){if(PASTED){var s=PASTED;PASTED='';return s;}return '';}\n");
     sb_add(b, "var SNDS=[];function B_playsound(src){try{var a=new Audio(S(src));SNDS.push(a);if(SNDS.length>16)SNDS.shift();var pr=a.play();if(pr&&pr.catch)pr.catch(function(){});return true;}catch(e){return false;}}\n");
     sb_add(b, "function B_stopsound(){try{for(var i=0;i<SNDS.length;i++){try{SNDS[i].pause();SNDS[i].currentTime=0;}catch(_){}}SNDS=[];}catch(e){}return true;}\n");
+    sb_add(b, "function B_webview(u,x,y,w,h){try{u=S(u);x=+x||0;y=+y||0;if(w===undefined)w=cv.width;if(h===undefined)h=cv.height;w=+w;h=+h;var f=document.getElementById('rsweb');if(!f){f=document.createElement('iframe');f.id='rsweb';f.style.cssText='position:fixed;border:2px solid #5aa9e6;border-radius:8px;background:#fff;z-index:80;box-shadow:0 8px 30px rgba(0,0,0,.45)';document.body.appendChild(f);}var r=cv.getBoundingClientRect(),sx=r.width/(cv.width||1),sy=r.height/(cv.height||1);f.style.left=(r.left+x*sx)+'px';f.style.top=(r.top+y*sy)+'px';f.style.width=(w*sx)+'px';f.style.height=(h*sy)+'px';f.src=u;f.style.display='block';return true;}catch(e){return false;}}\n");
+    sb_add(b, "function B_webviewclose(){try{var f=document.getElementById('rsweb');if(f)f.style.display='none';return true;}catch(e){return false;}}\n");
     sb_add(b, "document.addEventListener('paste',function(e){try{var t=(e.clipboardData||window.clipboardData).getData('text');if(t)PASTED=PASTED+t;}catch(_){}});\n");
     sb_add(b, "setTimeout(function(){try{ensureKeyFocus();}catch(e){}},60);\n");
     sb_add(b, "function B_random(a,b){a=+a;b=+b;if(b<a){var t=a;a=b;b=t;}return Math.floor(a+Math.random()*(b-a+1));}\n");
@@ -2529,6 +2639,14 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_sqrt(x){return Math.sqrt(+x);}\n");
     sb_add(b, "function B_min(a,b){return a<b?a:b;}\n");
     sb_add(b, "function B_max(a,b){return a>b?a:b;}\n");
+    sb_add(b, "function B_clamp(v,a,b2){v=+v;a=+a;b2=+b2;return v<a?a:v>b2?b2:v;}\n");
+    sb_add(b, "function B_lerp(a,b2,t){a=+a;b2=+b2;t=+t;return a+(b2-a)*t;}\n");
+    sb_add(b, "function B_dist(a,b2,c,d,e,f){var x=+a-+d,y=+b2-+e,z=+c-+f;return Math.sqrt(x*x+y*y+z*z);}\n");
+    sb_add(b, "function H4(x,y,z,s){var h=Math.imul(Math.floor(x)>>>0,374761393);h=(h+Math.imul(Math.floor(y)>>>0,668265263))>>>0;h=(h+Math.imul(Math.floor(z)>>>0,3266489917))>>>0;h=(h+Math.imul(Math.floor(s)>>>0,2246822519))>>>0;h^=h>>>13;h=Math.imul(h,1274126177)>>>0;h^=h>>>16;return (h>>>0)/4294967296;}\n");
+    sb_add(b, "function SM(t){return t*t*(3-2*t);}\n");
+    sb_add(b, "function B_hash(x,y,s){return H4(x,y,0,s);}\n");
+    sb_add(b, "function B_noise2(x,z,s){x=+x;z=+z;var ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz,u=SM(fx),v=SM(fz);var a=H4(ix,iz,0,s),b2=H4(ix+1,iz,0,s),c=H4(ix,iz+1,0,s),d=H4(ix+1,iz+1,0,s);return ((a+(b2-a)*u)*(1-v)+(c+(d-c)*u)*v)*2-1;}\n");
+    sb_add(b, "function B_noise3(x,y,z,s){x=+x;y=+y;z=+z;var ix=Math.floor(x),iy=Math.floor(y),iz=Math.floor(z),fx=x-ix,fy=y-iy,fz=z-iz,u=SM(fx),v=SM(fy),w=SM(fz);function C3(a,b2,c){return H4(ix+a,iy+b2,iz+c,s);}var x00=C3(0,0,0)+(C3(1,0,0)-C3(0,0,0))*u,x10=C3(0,1,0)+(C3(1,1,0)-C3(0,1,0))*u,x01=C3(0,0,1)+(C3(1,0,1)-C3(0,0,1))*u,x11=C3(0,1,1)+(C3(1,1,1)-C3(0,1,1))*u;var y0=x00+(x10-x00)*v,y1=x01+(x11-x01)*v;return (y0+(y1-y0)*w)*2-1;}\n");
     sb_add(b, "function B_rect(x,y,w,h,c){OPS.push(['rect',+x,+y,+w,+h,C(c)]);return null;}\n");
     sb_add(b, "function B_roundrect(x,y,w,h,r,c){OPS.push(['roundrect',+x,+y,+w,+h,+r,C(c)]);return null;}\n");
     sb_add(b, "function B_mono(x,y,t,s,c){if(s===undefined)s=18;if(c===undefined)c='#ffffff';OPS.push(['mono',+x,+y,S(t),+s,C(c)]);return null;}\n");
@@ -2540,6 +2658,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_clear(c){if(c===undefined)c=BG;OPS.push(['clear',C(c)]);return null;}\n");
     sb_add(b, "function B_camera(a,b2,c,d,e,f){OPS.push(['camera',+a,+b2,+c,+d,+e,+f]);return null;}\n");
     sb_add(b, "function B_box(x,y,z,w,h,d,c){OPS.push(['box',+x,+y,+z,+w,+h,+d,C(c)]);return null;}\n");
+    sb_add(b, "function B_block(x,y,z,w,h,d,tc,sc){OPS.push(['block',+x,+y,+z,+w,+h,+d,C(tc),C(sc)]);return null;}\n");
     sb_add(b, "function B_rbox(x,y,z,w,h,d,r,c){OPS.push(['rbox',+x,+y,+z,+w,+h,+d,+r,C(c)]);return null;}\n");
     sb_add(b, "function B_ground(x1,z1,x2,z2,y,c){OPS.push(['ground',+x1,+z1,+x2,+z2,+y,C(c)]);return null;}\n");
     sb_add(b, "function B_sphere(x,y,z,r,c){OPS.push(['sphere',+x,+y,+z,+r,C(c)]);return null;}\n");
@@ -2566,7 +2685,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}\n");
     sb_add(b, "function tick(){OPS.length=0;try{\n");
     if (g_frame) js_emit_stmt(&j, g_frame, 1);
-    sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}PRESS={};CLICK=false;WH=0;MDX=0;MDY=0;}\n");
+    sb_add(b, "}catch(e){if(e==='RS_FINISH')stopped=true;else throw e;}PRESS={};CLICK=false;RCLICK=false;WH=0;MDX=0;MDY=0;}\n");
     sb_add(b, "function frame(t){if(stopped)return;if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS,n=0,drew=false;while(acc>=step&&n<5){acc-=step;n++;tick();drew=true;if(stopped)break;}if(drew&&!stopped)draw();if(!stopped)requestAnimationFrame(frame);}\n");
     sb_add(b, "if(!stopped)requestAnimationFrame(frame);\n})();\n</script>\n");
     free(gvars);
@@ -3203,7 +3322,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.10.0 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.11.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3235,7 +3354,7 @@ static void cmd_ext_list(const char *argv0) {
         n++;
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
-    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n  playsound, stopsound (live game sound)\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, clamp, lerp, dist, hash, noise2, noise3,\n  fetchfile, fetchaudio, fetchvideo, readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, block, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, rightclicked, rightdown, wheel,\n  screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n  playsound, stopsound (live game sound)\n  webview, webviewclose (small browser view)\n");
     printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, renderfps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
@@ -3274,7 +3393,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.10.0 - the easy language that makes pages and games.\n"
+"RealScript 1.11.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -3354,6 +3473,11 @@ static void print_help(void) {
 "        text the user pasted.\n"
 "        playsound(\"sound.wav\") plays a sound in the game. Give a local file\n"
 "        path or an http/https link (WAV or MP3). stopsound() stops it.\n"
+"        webview(\"page.html\", x, y, w, h) opens a small browser view over the\n"
+"        game. webviewclose() closes it.\n"
+"        block(x,y,z,w,h,d,top,side) is a box with a top color and side colors.\n"
+"        hash(x,y,seed), noise2(x,z,seed) and noise3(x,y,z,seed) help make\n"
+"        procedural worlds. clamp(v,lo,hi), lerp(a,b,t), dist(x1,y1,z1,x2,y2,z2).\n"
 "  Built-in commands: random(a,b) length(x) upper(s) lower(s) join(list,sep)\n"
 "        split(s,sep) put(list,x) contains(x,y) number(s) str(x) abs(x) round(x)\n"
 "        floor(x) ceil(x) sqrt(x) sin(x) cos(x) min(a,b) max(a,b) now() ask(prompt)\n"
@@ -3376,11 +3500,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.10.0\nType: realscript help\n");
+        printf("RealScript 1.11.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.10.0\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.11.0\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);

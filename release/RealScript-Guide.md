@@ -467,6 +467,12 @@ A command without `return` gives `nothing`.
 | `sqrt(x)` | square root | `sqrt(9)` is 3 |
 | `sin(x)`, `cos(x)` | sine and cosine (radians) | `sin(0)` is 0 |
 | `min(a, b)`, `max(a, b)` | the smaller or larger number | `max(2, 9)` is 9 |
+| `clamp(x, a, b)` | x kept between a and b | `clamp(12, 0, 10)` is 10 |
+| `lerp(a, b, t)` | a blend from a to b; t is a number, 0 gives a and 1 gives b | `lerp(0, 10, 0.5)` is 5 |
+| `dist(x1, y1, x2, y2)` | the distance between two 2D points | `dist(0, 0, 3, 4)` is 5 |
+| `hash(x, y, seed)` | a steady number from 0 to 1 from the inputs | `hash(4, 7, 1)` gives the same result every time |
+| `noise2(x, z, seed)` | smooth steady noise from -0.5 to 0.5 for a 2D point | `noise2(2.5, 1.0, 7)` |
+| `noise3(x, y, z, seed)` | smooth steady noise from -0.5 to 0.5 for a 3D point | `noise3(x, y, z, 9)` |
 | `now()` | seconds since 1970 | `now()` |
 | `readfile(path)` | the text of a local file or an `http://` / `https://` link; `""` on error | `readfile("C:/Users/me/Test.txt")`, `readfile("https://example.com/")` |
 | `writefile(path, text)` | write or replace a file. Makes folders if needed. Gives the byte count, or -1 on error. Add `"append"` as a third part to add to the end of the file. | `writefile("out/notes.txt", "Hello")`, `writefile("out/log.txt", line, "append")` |
@@ -485,6 +491,8 @@ A command without `return` gives `nothing`.
 | `pasted()` | the text the user pasted, one time | `t = pasted()` |
 | `playsound(source)` | play a sound in a live game. `source` is a file path or an `http://` / `https://` link to a WAV or MP3 file. Gives `true` or `false`. | `playsound("examples/sounds/coin.wav")` |
 | `stopsound()` | stop the sound that is playing | `stopsound()` |
+| `webview(source, x, y, w, h)` | open a small browser view over the game (new in 1.11.0). `source` is a file path or an `http://` / `https://` / `file://` link. Give `x, y, w, h` in game pixels. Without numbers the view fills the canvas. Gives `true` or `false`. | `webview("examples/web/metro_phone.html", 60, 60, 560, 420)` |
+| `webviewclose()` | close the small browser view | `webviewclose()` |
 
 `savefile`, `asktext`, `openfile`, `filedone`, `filetext`, `filename`, `clipcopy`,
 `pasted`, `playsound` and `stopsound` work in a live game (a game that uses
@@ -498,6 +506,15 @@ Then check `filedone()` in `every frame`: it is `true` one time when the file is
 ready. Read its text with `filetext()` and its name with `filename()`. In a live
 page these helpers use the browser instead (file download, text box in the page,
 Ctrl+V in the page). See `examples/editor.rs` for a full example.
+
+`webview` and `webviewclose` work in live games. On Windows, `webview` opens a
+small **Edge or Chrome app window** (no tabs, no address bar) at the game
+position and size. It is a separate browser window on top of the game, not a
+control inside the game window. The game keeps running behind it. `webviewclose`
+closes that window, and the window also closes when the game exits. On a live
+page, `webview` shows an iframe over the game canvas instead. `clamp`, `lerp`,
+`dist`, `hash`, `noise2` and `noise3` work everywhere; the same inputs always
+give the same result, so worlds built with noise stay the same.
 
 `fetchfile`, `fetchaudio` and `fetchvideo` download from `http://` links only (there
 is no https). If you leave the path empty, the file name comes from the link.
@@ -670,6 +687,7 @@ from a point in space, toward another point.
 |---|---|
 | `camera(x, y, z, look x, look y, look z)` | Put the camera at `x, y, z` and make it look at the second point. Without this, the camera starts at `0, 4, 12` and looks at `0, 1, 0`. |
 | `box(x, y, z, width, height, depth, color)` | A 3D box. `x, y, z` is the middle of the box. |
+| `block(x, y, z, width, height, depth, top color, side color)` | A 3D box with one color on the top face and another color on its side faces. `y` is the bottom of the block. Use it for grass blocks, crates and roofs. |
 | `rbox(x, y, z, width, height, depth, turn, color)` | A 3D box turned around the up axis by `turn` degrees. Use it for cars, boats and things that face a direction. |
 | `sphere(x, y, z, radius, color)` | A 3D ball. `x, y, z` is the middle of the ball. |
 | `ground(x1, z1, x2, z2, y, color)` | A flat ground or water rectangle from corner `x1, z1` to corner `x2, z2` at height `y`. Grounds are drawn first, so the 3D boxes stand on them. |
@@ -694,7 +712,9 @@ in 2D games and in 3D games.
 | `mousex()` | The mouse point across the game, from the left. The number is in game pixels. It starts in the middle. |
 | `mousey()` | The mouse point down the game, from the top. The number is in game pixels. It starts in the middle. |
 | `mousedown()` | `true` while the mouse button is held down after a press on the game. |
-| `clicked()` | `true` only on the frame when the mouse button goes down on the game. |
+| `clicked()` | `true` only on the frame when the left mouse button goes down on the game. |
+| `rightclicked()` | `true` only on the frame when the right mouse button goes down on the game. |
+| `rightdown()` | `true` while the right mouse button is held down on the game. |
 | `wheel()` | How far the mouse wheel moved this frame. Positive when you scroll down. It is 0 when the wheel did not move. |
 | `screenwidth()`, `screenheight()` | The canvas size in game pixels. In a `fullapp` live app this is the real window size. |
 | `lockmouse()` | Lock the mouse to the game on the next click. The mouse is then hidden, it can turn forever in every direction, and Esc frees it. Use it for 3D mouse look. |
@@ -788,10 +808,16 @@ menus. It has simple sound (`playsound` and `stopsound` for WAV/MP3 files or
 links in live games), but no physics, no built-in collision detection, no network
 play and no textures on 3D models. 3D drawing is flat-shaded polygons in a
 painter's order, so very close or very large objects can overlap in the wrong
-order. It cannot copy Minecraft or GTA V in full. `examples/oceancity.rs` shows
-how much one RealScript file can do inside these limits: an original 400 by 400
-island city with downtown towers, beaches, docks, cars, boats, enterable
-buildings, waypoints, maps, menus, guns and ragdoll physics written in script. RealScript gives you the easy first
+order. It cannot copy Minecraft or GTA V in full, and it does not try to.
+`examples/oceancity.rs` shows how much one RealScript file can do inside these
+limits: an original 400 by 400 island city with downtown towers, beaches,
+docks, cars, boats, enterable buildings, waypoints, maps, menus, guns and
+ragdoll physics written in script. `examples/blockverse.rs` and
+`examples/metro.rs` are original RealScript games in the same spirit: a voxel
+sandbox with endless noise terrain, and a small open city with cars, people,
+jobs and police. They are not exact copies of Minecraft or GTA V and they do not
+have every mechanic of those games (no online play, no textured blocks, no
+story, no full physics). RealScript gives you the easy first
 step: pictures, 3D shapes and playable games made from simple words. If you want
 live questions in a terminal, use `ask(...)` in a terminal script (like
 `examples/guess.rs`).
@@ -882,9 +908,11 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
 | `examples/editor.rs` | A live text editor that fills the window. It has syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
 | `examples/soundboard.rs` | Soundboard (new in 1.10.0): click a box or press 1-4 to play WAV sounds with `playsound`. Offline files are in `examples/sounds/`. Run it with `realscript examples/soundboard.rs run`. |
+| `examples/blockverse.rs` | Blockverse (new in 1.11.0): an original endless voxel sandbox in one file. Seeded heightmap terrain made with noise grows forever around you, with grass, dirt, stone, sand, water, trees and flowers. First person mouse look, walking, jumping, flying (F), creative mode (C), mining (left click), building (right click), block reach and radius (`[` and `]`), 8 hotbar blocks with counts, an inventory panel, target outline, sky with sun and clouds, and day and night. Run it with `realscript examples/blockverse.rs run`. |
+| `examples/metro.rs` | Neon Metro (new in 1.11.0): an original open-world city game in one file. Endless grid city made with noise, tall buildings with roofs and signs, parks, roads with lane lines and crossings, street lamps, traffic cars, pedestrians, the red car you can drive, carjacking of traffic cars (F near a car), wanted level and police cars that chase you, shooting (left click, R reload), health, armor and cash, delivery jobs with a yellow marker, minimap, and CityNet (`web/metro_phone.html`) opened with B using `webview`. Run it with `realscript examples/metro.rs run`. |
 | `examples/oceancity.rs` | Ocean City: a live 3D open-world city game in one file. It fills the window, locks the mouse on click, and has a 400 by 400 island with downtown towers with banded windows, glass storefronts, colored awnings, wall piers and roof details, sandy beaches with shore foam and moving waves, parks and three docks, wide streets with double yellow lines, dashed lane lines, stop lines, zebra crossings, sidewalks and street lamps, moving traffic, pedestrians with walking, panic and ragdoll physics animations, detailed cars with glass, mirrors, lights and soft shadows, boats you can sail, 14 enterable buildings with gold doors, ceiling lights and door mats, a main menu with a controls panel, a pause menu (Ctrl+U) with Resume, Restart and Main Menu, 15 guns with tracers, muzzle flash, reload, recoil and explosive rounds, cars that run people over and send them flying with physics, a zoomed minimap that tracks your car and waypoint, a full map (M) where you click to set a waypoint, a 3D waypoint beacon with a distance counter (C clears it), delivery parcels for cash, a weapon and speed display, and a third-person character holding the chosen gun. Near objects get more detail than far objects. Run it with `realscript examples/oceancity.rs run`. |
 
-New in 1.9.0 - more example scripts in `examples/` (also `examples/soundboard.rs` in 1.10.0):
+New in 1.9.0 - more example scripts in `examples/` (also `examples/soundboard.rs` in 1.10.0, `examples/blockverse.rs` and `examples/metro.rs` in 1.11.0):
 
 | File | What it shows |
 |---|---|
@@ -1218,3 +1246,98 @@ RealUSB.exe --copy --source C:/myfiles --dest C:/backup
   not.
 - ISO reading supports ISO 9660 and Joliet names. Rock Ridge names are read
   from Joliet when the ISO has it; otherwise names are short 8.3 names.
+
+---
+
+## 16. Blockverse, Neon Metro and new engine commands in 1.11.0
+
+Version 1.11.0 adds tools for bigger 3D games and two full example games.
+Both games are **original** RealScript games. They are not one-to-one copies of
+Minecraft or GTA V, and they do not contain every mechanic of those games.
+
+### Run them
+
+```
+realscript examples/blockverse.rs run
+realscript examples/metro.rs run
+```
+
+Or start `realscript.exe examples/blockverse.rs run` from the folder that holds
+the examples. A live page version also works in the browser or in a compiled
+app; the CityNet page for Metro is `examples/web/metro_phone.html`.
+
+### Blockverse (`examples/blockverse.rs`)
+
+An original voxel sandbox. The world is a seeded heightmap built with `noise2`:
+it has no edge, so terrain, trees, flowers and water keep coming as you walk.
+
+- **Controls:** click the window to lock the mouse. WASD walks, mouse looks,
+  Space jumps, F toggles fly, C toggles creative mode, 1-8 pick a hotbar block,
+  left click mines, right click builds, `[` and `]` change the build radius,
+  Esc frees the mouse.
+- **World:** grass, dirt, stone, sand, water, tree trunks, leaves and flowers.
+  Day and night change the sky color, sun position, clouds and fog.
+- **Building:** an inventory list with counts, 8 hotbar blocks, a target outline,
+  reach checks, mining and building with single blocks or a bigger radius, and
+  block changes that stay while you play.
+- **Limits:** the world is a heightmap with one block column type per column,
+  not a full 3D chunk of caves and overhangs. There are no textures, no mobs,
+  no crafting, no survival damage, no save file, and no hills from other seeds
+  except the seed set in the script. View distance is 10 blocks by default.
+
+### Neon Metro (`examples/metro.rs`)
+
+An original open-world city. The city is an endless grid made with `hash`: blocks
+of tall buildings, roofs, rooftop signs, parks, roads with lane lines, crossings
+and street lamps, sidewalks, traffic cars, pedestrians and police.
+
+- **Controls:** click the window to lock the mouse. WASD walks, mouse looks,
+  Shift runs, Space jumps, F gets into the red car or steals a nearby traffic
+  car, W/S drives or brakes, A/D steers, F gets out, left click shoots, R
+  reloads, B opens and closes CityNet, Esc frees the mouse.
+- **Gameplay:** driving, carjacking (which gives a wanted level), chasing police
+  cars, health, armor, cash, shooting with ammo and reload, delivery jobs with
+  a yellow marker and reward cash, a minimap, HUD panels and a respawn when
+  health reaches zero.
+- **CityNet browser view:** press B to open `examples/web/metro_phone.html` with
+  `webview("examples/web/metro_phone.html", sw / 2 - 280, 110, 560, 420)`. The
+  page is a local guide, jobs, city and radio panel. It works offline.
+- **Limits:** the city is plain boxes and flat ground with no textures, no
+  interior buildings, no story missions, no boats or aircraft, no full ragdoll
+  physics and no online play. Police and pedestrian logic is simple script
+  logic. It is not GTA V or GTA VI.
+
+### New commands
+
+| Command | What it does |
+|---|---|
+| `block(x, y, z, w, h, d, topColor, sideColor)` | 3D box with a separate top color and side color (`y` is the bottom). |
+| `clamp(x, a, b)` | keeps a number between `a` and `b`. |
+| `lerp(a, b, t)` | blends from `a` to `b`; `t` from 0 to 1. |
+| `dist(x1, y1, x2, y2)` | distance between two points. |
+| `hash(x, y, seed)` | steady number from 0 to 1 from the inputs. |
+| `noise2(x, z, seed)` | smooth steady 2D noise from -0.5 to 0.5. |
+| `noise3(x, y, z, seed)` | smooth steady 3D noise from -0.5 to 0.5. |
+| `rightclicked()` | `true` on the frame of a right click. |
+| `rightdown()` | `true` while the right mouse button is held. |
+| `webview(source, x, y, w, h)` | opens a small browser view over the game. |
+| `webviewclose()` | closes the small browser view. |
+
+The noise and hash commands give the same result for the same inputs in the
+native window and in the live page. That is why a seeded world looks the same
+in both.
+
+### Limits of `webview`
+
+- On Windows, `webview` starts a separate Edge or Chrome app window with its own
+temporary profile folder. It is placed over the game, but it is not a child
+control inside the game window. If the user moves the game window, the browser
+window does not follow it.
+- In a live page (browser or compiled page app), `webview` places an iframe over
+the canvas. A local file URL may be blocked by the browser's file rules; use an
+`http://` or `https://` link there, or serve the file from a local web server.
+- The live page iframe and the Android app were not tested in 1.11.0; only the
+Windows Edge app window was tested. The Android page app never starts Edge or
+Chrome.
+- The browser window needs Edge or Chrome installed on Windows. If neither is
+found, `webview` returns `false`.

@@ -38,7 +38,7 @@
 #include <ctype.h>
 #include <time.h>
 
-#define AGENT_VERSION "1.10.0"
+#define AGENT_VERSION "1.11.0"
 #define AGENT_PORT 48765
 
 /* ============================ small helpers ============================ */

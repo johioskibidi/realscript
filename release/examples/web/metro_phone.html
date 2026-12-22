@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CityNet - Neon Metro</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: #0b1220; color: #e8eef8; }
+  header { background: linear-gradient(135deg, #0f2a4a, #123b64); padding: 14px 18px; border-bottom: 2px solid #38bdf8; }
+  h1 { margin: 0; font-size: 22px; letter-spacing: 1px; }
+  h1 span { color: #38bdf8; }
+  .clock { float: right; font: 13px Consolas, monospace; color: #93c5fd; margin-top: 4px; }
+  main { padding: 14px 18px 20px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+  .tabs button { background: #16243b; color: #cbd5e1; border: 1px solid #334155; border-radius: 8px; padding: 7px 12px; font-size: 13px; cursor: pointer; }
+  .tabs button.on { background: #2563eb; color: #fff; border-color: #60a5fa; }
+  section { display: none; }
+  section.on { display: block; }
+  h2 { margin: 6px 0 8px; font-size: 16px; color: #fef08a; }
+  p, li { font-size: 14px; line-height: 1.5; color: #dbe7f5; }
+  ul { margin: 6px 0 8px 18px; padding: 0; }
+  kbd { background: #1e293b; border: 1px solid #475569; border-radius: 4px; padding: 1px 5px; font: 12px Consolas, monospace; color: #fde68a; }
+  .tip { background: #13253d; border-left: 3px solid #38bdf8; padding: 8px 12px; border-radius: 6px; margin-top: 10px; font-size: 13px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .card { background: #122039; border: 1px solid #24385a; border-radius: 10px; padding: 10px 12px; flex: 1 1 140px; }
+  .card b { color: #38bdf8; display: block; margin-bottom: 4px; }
+  footer { padding: 8px 18px; font-size: 11px; color: #64748b; border-top: 1px solid #1e293b; }
+</style>
+</head>
+<body>
+<header>
+  <div class="clock" id="clock">CityNet offline</div>
+  <h1>City<span>Net</span> // Neon Metro</h1>
+</header>
+<main>
+  <div class="tabs">
+    <button id="b1" class="on" onclick="show(1)">Guide</button>
+    <button id="b2" onclick="show(2)">Jobs</button>
+    <button id="b3" onclick="show(3)">City</button>
+    <button id="b4" onclick="show(4)">Radio</button>
+  </div>
+
+  <section id="s1" class="on">
+    <h2>How to play</h2>
+    <ul>
+      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk on foot. <kbd>Shift</kbd> run. <kbd>Space</kbd> jump.</li>
+      <li><kbd>F</kbd> gets into the red car. Near traffic, <kbd>F</kbd> steals that car.</li>
+      <li>In a car: <kbd>W</kbd>/<kbd>S</kbd> gas and brake, <kbd>A</kbd>/<kbd>D</kbd> steer, <kbd>F</kbd> get out.</li>
+      <li>On foot: left mouse shoots. <kbd>R</kbd> reloads. Mouse moves the camera.</li>
+      <li><kbd>B</kbd> opens and closes this CityNet window from the game.</li>
+      <li><kbd>Esc</kbd> frees the mouse. Click the game to lock it again.</li>
+    </ul>
+    <div class="tip">This page is a local file. It needs no internet. The game opens it in a small browser view with <b>webview()</b>.</div>
+  </section>
+
+  <section id="s2">
+    <h2>Delivery jobs</h2>
+    <p>Take the yellow marker on the city map. Reach the glowing yellow column to finish the job and get paid. Each finished job pays more than the last.</p>
+    <ul>
+      <li>Courier run, Taxi fare, Parcel drop, VIP pickup, Night delivery, Bank envelope.</li>
+      <li>The city is made from a seed. It keeps going in every direction, so the jobs never run out.</li>
+      <li>Staying out of trouble for a while makes the police forget you.</li>
+    </ul>
+  </section>
+
+  <section id="s3">
+    <h2>Neon Metro</h2>
+    <div class="row">
+      <div class="card"><b>Streets</b>64 m grid with lanes, crossings and parks.</div>
+      <div class="card"><b>Traffic</b>Cars drive in both lanes. Watch for them.</div>
+      <div class="card"><b>Police</b>Wanted stars bring more patrol cars.</div>
+      <div class="card"><b>Clinic</b>If you go down, you wake up and lose $100.</div>
+    </div>
+    <p>Neon Metro is an original game made with RealScript. It is not connected to GTA in any way.</p>
+  </section>
+
+  <section id="s4">
+    <h2>Radio</h2>
+    <p>No stream needed. Try the RealScript sound commands in your own games:</p>
+    <ul>
+      <li><b>playsound("file.wav")</b> plays a local WAV or MP3 file.</li>
+      <li><b>playsound("https://link.mp3")</b> plays a link when internet is there.</li>
+      <li><b>stopsound()</b> stops the sound.</li>
+    </ul>
+    <div class="tip">This browser view is a full Chromium page. You can put your own HTML, CSS and JavaScript here.</div>
+  </section>
+</main>
+<footer>CityNet local page - no internet needed. Close this window or press B in the game.</footer>
+<script>
+  function show(n) {
+    for (var i = 1; i <= 4; i++) {
+      document.getElementById('s' + i).className = (i === n) ? 'on' : '';
+      document.getElementById('b' + i).className = (i === n) ? 'on' : '';
+    }
+  }
+  function tick() {
+    var d = new Date();
+    document.getElementById('clock').textContent = 'Local ' + d.toLocaleTimeString();
+  }
+  tick();
+  setInterval(tick, 1000);
+</script>
+</body>
+</html>

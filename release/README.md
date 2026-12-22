@@ -1,4 +1,4 @@
-# RealScript 1.10.0
+# RealScript 1.11.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,20 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.11.0: more power for 3D games. There is a new two-color 3D block
+(`block`), right mouse button input (`rightclicked`, `rightdown`), math helpers
+(`clamp`, `lerp`, `dist`) and deterministic noise helpers (`hash`, `noise2`,
+`noise3`) for terrain, clouds, buildings and textures made in code. A live game
+can now open a small browser view with `webview("page.html", x, y, width, height)`
+and close it with `webviewclose()`. On Windows this opens an Edge or Chrome app
+window over the game; in a live page it shows an iframe over the canvas. Two new
+example games come with it: **Blockverse**, an original endless voxel sandbox
+with mining, building, trees, water and day and night; and **Neon Metro**, an
+original open-world city with cars, carjacking, traffic, pedestrians, shooting,
+wanted police, delivery jobs, a minimap and a CityNet page opened with `webview`.
+These games are original RealScript games. They are **not** one-to-one copies of
+Minecraft or GTA V.
 
 New in 1.10.0: the **`playsound`** and **`stopsound`** commands play WAV and MP3
 sounds in games from a local file path or an http/https link. There is a new
@@ -36,7 +50,7 @@ commands, and 30 more example games and apps.
 | `install.sh` | Linux and macOS installer. Copies the engine, compiler and Studio editor to `~/.local/bin` and `~/.realscript`. |
 | `Realscript.apk` | Android app. Type `.rs` code in the terminal and tap Run. |
 | `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
-| `examples/` | Example `.rs` scripts, a playable Pong game (`pong.rs`) and a 3D Studio project (`world3d.rsp`). |
+| `examples/` | Example `.rs` scripts, including the Blockverse voxel sandbox (`blockverse.rs`), the Neon Metro city game (`metro.rs`), Pong (`pong.rs`), a 3D Studio project (`world3d.rsp`) and the CityNet page (`web/metro_phone.html`). |
 | `extensions/` | An example extension (`extra.rsx`) with new commands. |
 | `RealScript-Release.zip` | All of these files in one zip. |
 
@@ -52,6 +66,8 @@ realscript examples
 realscript examples/bounce.rs run
 realscript examples/pong.rs run
 realscript examples/world3d.rsp run
+realscript examples/blockverse.rs run
+realscript examples/metro.rs run
 realscript studio
 realscript agent
 ```
@@ -227,7 +243,18 @@ and Tab autocomplete.
 A live 3D game can also draw 2D HUD shapes (`rect`, `circle`, `line`, `label`,
 `mono`, `roundrect`) on top of the 3D view. `rbox(x, y, z, w, h, d, turn, color)`
 is a box turned around the up axis, and `ground(x1, z1, x2, z2, y, color)` is a
-flat ground or water rectangle drawn under everything. `lockmouse()` locks the
+flat ground or water rectangle drawn under everything. `block(x, y, z, w, h, d, topColor, sideColor)`
+draws a 3D box with one color on top and another on the sides, good for grass,
+grass blocks, crates and roofs. `clamp(x, a, b)` keeps a number in a range,
+`lerp(a, b, t)` blends two numbers, `dist(x1, y1, x2, y2)` gives the distance
+between two points, `hash(x, y, seed)` gives a steady number from 0 to 1, and
+`noise2(x, z, seed)` / `noise3(x, y, z, seed)` give smooth steady noise. The same
+inputs always give the same result, so a world built with noise is the same every
+time. `rightclicked()` is true on the frame of a right click and `rightdown()` is
+true while the right button is held. `webview("page.html", x, y, width, height)`
+opens a small browser view and `webviewclose()` closes it: on Windows it is a
+small Edge or Chrome app window placed over the game, and in a live page it is
+an iframe placed over the canvas. `lockmouse()` locks the
 mouse to the game after a click, `locked()` tells you if it is locked, and
 `movedx()` / `movedy()` give the mouse movement this frame for mouse look. Live 3D draws a sky gradient, soft clouds, a glowing sun and distance haze for far shapes. It culls hidden box faces, shades each face by the sun direction, caches colors and draws spheres as smooth shaded circles, so the same scene needs much less drawing work. Only one picture is drawn for each screen refresh, even when the game must run several logic steps on a slow frame.
 Try `realscript examples/oceancity.rs run` for a 3D open-world city demo with
@@ -274,9 +301,11 @@ fps = 60                       game steps per second (1 to 500)
 renderfps = 200                display frames per second (1 to 500)
 every frame ... end            draw each frame:
                                 2D: rect, circle, line, pic, label, clear
-                                3D: camera, box, rbox, sphere, ground, model, label
+                                3D: camera, box, block, rbox, sphere, ground, model, label
+math and noise                 clamp(x, a, b), lerp(a, b, t), dist(x1, y1, x2, y2),
+                                hash(x, y, seed), noise2(x, z, seed), noise3(x, y, z, seed)
 input (in a game)              key("left"), keypressed("space"), mousex(), mousey(),
-                                mousedown(), clicked(), wheel()
+                                mousedown(), clicked(), rightclicked(), rightdown(), wheel()
                                 screenwidth(), screenheight() (canvas or window size)
                                 lockmouse(), unlockmouse(), locked()
                                 movedx(), movedy() (mouse look, in game pixels)
@@ -295,6 +324,8 @@ filetext()  filename()         text and name of the opened file (live game)
 clipcopy(text)  pasted()       clipboard copy and paste text (live game)
 playsound("coin.wav")          play a WAV/MP3 sound in a live game (path or http/https link)
 stopsound()                    stop the sound
+webview("page.html", x, y, w, h)  open a small browser view over the game
+webviewclose()                 close the small browser view
 say "Hello"                    print a line
 name = ask("Name?")            ask a question
 if ... else ... end            choose
@@ -306,7 +337,7 @@ command name(a) ... end        make your own command
 Read `RealScript-Guide.md` for the full language, built-in commands, the game
 engine, RealScript Studio, extensions, and RealScript Agent.
 
-## New example games and apps (1.9.0 and 1.10.0)
+## New example games and apps (1.9.0, 1.10.0 and 1.11.0)
 
 Run any of them with `realscript examples/<name>.rs run`. Every one has
 `fullapp = true` where it makes sense, is short to read, and is easy to change.
@@ -316,6 +347,11 @@ Run any of them with `realscript examples/<name>.rs run`. Every one has
 | 2D games | `snake.rs`, `flappy.rs`, `breakout.rs`, `spaceinvaders.rs`, `dodge.rs`, `tictactoe.rs`, `memorymatch.rs`, `rockpaperscissors.rs`, `hangman.rs`, `simon.rs`, `puzzle15.rs`, `minesweeper.rs`, `soundboard.rs` (new in 1.10.0, plays WAV sounds from `examples/sounds/`) |
 | 2D apps and pages | `paint.rs`, `calculator.rs`, `clock.rs`, `todolist.rs`, `quiz.rs`, `weatherpage.rs`, `portfoliopage.rs`, `invitation.rs` |
 | 3D games and worlds | `spacerun.rs`, `towerclimb.rs`, `racer.rs`, `blockcraft.rs`, `solar.rs`, `fpsrange.rs`, `roller.rs`, `maze3d.rs`, `flyover.rs`, `island.rs` |
+| 3D sandbox and open city (new in 1.11.0) | `blockverse.rs` (original voxel sandbox: endless seeded terrain, trees, water, mining, building, inventory, day and night), `metro.rs` (original open-world city: cars, carjacking, traffic, pedestrians, shooting, wanted police, delivery jobs, minimap, CityNet browser view from `web/metro_phone.html`) |
+
+These two new games are original games made with RealScript. They are not
+one-to-one copies of Minecraft or GTA V. Read section 16 of `RealScript-Guide.md`
+for what they can do and their limits.
 
 Try also the older ones: `examples/pong.rs`, `examples/editor.rs`,
 `examples/oceancity.rs` and `examples/world3d.rsp`.

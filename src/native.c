@@ -103,7 +103,9 @@ static WINDOWPLACEMENT rs_saved_wp;
 /* ---- input ---- */
 static unsigned char rs_key[256], rs_press[256];
 static double rs_mx = 0, rs_my = 0, rs_mdx = 0, rs_mdy = 0, rs_wh = 0;
-static int rs_md = 0, rs_click = 0, rs_lockw = 0, rs_locked = 0;
+static int rs_md = 0, rs_click = 0, rs_rc = 0, rs_rclick = 0, rs_lockw = 0, rs_locked = 0;
+
+static void native_webviewclose(void);
 
 /* ---- page helpers ---- */
 static char *rs_filetxt = 0, *rs_filename = 0;
@@ -415,7 +417,7 @@ static void rs_push_fill(const double *pts, int n, RsCol c, double d) {
     for (i = 0; i < n && i < 8; i++) { f->pts[i * 2] = pts[i * 2]; f->pts[i * 2 + 1] = pts[i * 2 + 1]; }
     f->n = n; f->c = c; f->d = d;
 }
-static void rs_add_box(const char *colstr, double x, double y, double z, double sx, double sy, double sz, double rot) {
+static void rs_add_box(const char *colstr, const char *topcol, double x, double y, double z, double sx, double sy, double sz, double rot) {
     static const double bxc[8][3] = {
         {-1,-1,-1},{1,-1,-1},{1,1,-1},{-1,1,-1},{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}
     };
@@ -447,7 +449,7 @@ static void rs_add_box(const char *colstr, double x, double y, double z, double 
         p[3] = w[i1][0]; p[4] = w[i1][1]; p[5] = w[i1][2];
         p[6] = w[i2][0]; p[7] = w[i2][1]; p[8] = w[i2][2];
         p[9] = w[i3][0]; p[10] = w[i3][1]; p[11] = w[i3][2];
-        rs_push_poly(p, 4, rs_shade_face(colstr, lam), dep);
+        rs_push_poly(p, 4, rs_shade_face((f == 2 && topcol) ? topcol : colstr, lam), dep);
     }
 }
 static void rs_add_sphere(const char *colstr, double x, double y, double z, double r) {
@@ -769,14 +771,15 @@ static void rs_render_3d(GOp *ops, int n, const char *bghex) {
             }
             grounds[ngrounds++] = o;
         }
-        else if (seq(kd, "rbox") == 0) rs_add_box(o->s ? o->s : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], o->n[6]);
-        else if (seq(kd, "box") == 0) rs_add_box(o->s ? o->s : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], 0);
+        else if (seq(kd, "rbox") == 0) rs_add_box(o->s ? o->s : "", 0, o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], o->n[6]);
+        else if (seq(kd, "box") == 0) rs_add_box(o->s ? o->s : "", 0, o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], 0);
+        else if (seq(kd, "block") == 0) rs_add_box(o->s2 ? o->s2 : "", o->s ? o->s : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], 0);
         else if (seq(kd, "sphere") == 0) rs_add_sphere(o->s ? o->s : "", o->n[0], o->n[1], o->n[2], o->n[3]);
         else if (seq(kd, "model") == 0) rs_add_model(o->s ? o->s : "", o->s2 ? o->s2 : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4]);
     }
     for (i = 0; i < g_nscene; i++) {
         SceneObj *o = &g_scene[i];
-        if (o->kind == 0) rs_add_box(o->color ? o->color : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], o->n[6]);
+        if (o->kind == 0) rs_add_box(o->color ? o->color : "", 0, o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], o->n[6]);
         else if (o->kind == 1) rs_add_sphere(o->color ? o->color : "", o->n[0], o->n[1], o->n[2], o->n[3]);
         else if (o->kind == 2) rs_add_model(o->name ? o->name : "", o->color ? o->color : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4]);
     }
@@ -870,7 +873,7 @@ static void rs_reset_ops(void) {
 static void rs_press_reset(void) {
     int i;
     for (i = 0; i < 256; i++) rs_press[i] = 0;
-    rs_click = 0; rs_wh = 0; rs_mdx = 0; rs_mdy = 0;
+    rs_click = 0; rs_rclick = 0; rs_wh = 0; rs_mdx = 0; rs_mdy = 0;
 }
 static void rs_center_cursor(void) {
     RECT r; POINT p;
@@ -1029,7 +1032,7 @@ static LRESULT CALLBACK rs_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_KILLFOCUS: {
         int i;
         for (i = 0; i < 256; i++) { rs_key[i] = 0; rs_press[i] = 0; }
-        rs_md = 0;
+        rs_md = 0; rs_rc = 0;
         return 0;
     }
     case WM_MOUSEMOVE: {
@@ -1059,6 +1062,20 @@ static LRESULT CALLBACK rs_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONUP:
         rs_md = 0;
         ReleaseCapture();
+        return 0;
+    case WM_RBUTTONDOWN: {
+        rs_set_mouse((short)LOWORD(l), (short)HIWORD(l));
+        rs_rc = 1; rs_rclick = 1;
+        SetFocus(h);
+        SetCapture(h);
+        if (rs_lockw && !rs_locked) rs_do_lock();
+        return 0;
+    }
+    case WM_RBUTTONUP:
+        rs_rc = 0;
+        ReleaseCapture();
+        return 0;
+    case WM_CONTEXTMENU:
         return 0;
     case WM_MOUSEWHEEL:
         rs_wh += -(double)((short)HIWORD(w)) * 100.0 / 120.0;
@@ -1127,7 +1144,7 @@ static int rs_create_window(const char *title) {
     SelectObject(rs_memdc, rs_bmp);
     rs_fb = (unsigned int *)bits;
     rs_mx = rs_fbw / 2.0; rs_my = rs_fbh / 2.0;
-    rs_quit = 0; rs_locked = 0; rs_lockw = 0; rs_md = 0; rs_click = 0;
+    rs_quit = 0; rs_locked = 0; rs_lockw = 0; rs_md = 0; rs_click = 0; rs_rc = 0; rs_rclick = 0;
     rs_mdx = rs_mdy = rs_wh = 0;
     memset(rs_key, 0, sizeof(rs_key)); memset(rs_press, 0, sizeof(rs_press));
     ShowWindow(rs_hwnd, SW_SHOW);
@@ -1254,6 +1271,7 @@ static int native_run_game(void) {
         }
     }
     timeEndPeriod(1);
+    native_webviewclose();
     g_native = 0;
     rs_destroy_window();
     return 1;
@@ -1336,6 +1354,8 @@ static double native_mousex(void) { return rs_mx; }
 static double native_mousey(void) { return rs_my; }
 static int native_mousedown(void) { return rs_md; }
 static int native_clicked(void) { return rs_click; }
+static int native_rightclicked(void) { return rs_rclick; }
+static int native_rightdown(void) { return rs_rc; }
 static double native_wheel(void) { return rs_wh; }
 static void native_lockmouse(void) { rs_lockw = 1; }
 static void native_unlockmouse(void) { rs_lockw = 0; if (rs_locked) rs_do_unlock(); }
@@ -1508,6 +1528,97 @@ static char *native_pasted(void) {
     }
     CloseClipboard();
     return res ? res : sdup("");
+}
+
+/* ---- small web view: webview(url, x, y, width, height) and webviewclose() ---- */
+static PROCESS_INFORMATION rs_web_pi;
+static int rs_web_on = 0;
+static void native_webviewclose(void) {
+    if (rs_web_on) {
+        if (WaitForSingleObject(rs_web_pi.hProcess, 0) == WAIT_TIMEOUT) {
+            TerminateProcess(rs_web_pi.hProcess, 0);
+            WaitForSingleObject(rs_web_pi.hProcess, 1500);
+        }
+        CloseHandle(rs_web_pi.hThread);
+        CloseHandle(rs_web_pi.hProcess);
+        rs_web_on = 0;
+    }
+}
+static int rs_snd_file_ok(const char *p);
+static void native_webviewclose(void);
+static int rs_find_browser(char *out, size_t cap) {
+    static const char *rel[] = {
+        "\\Microsoft\\Edge\\Application\\msedge.exe",
+        "\\Google\\Chrome\\Application\\chrome.exe",
+        0
+    };
+    static const char *envs[] = { "ProgramFiles(x86)", "ProgramFiles", "LocalAppData", 0 };
+    int e, r;
+    for (e = 0; envs[e]; e++) {
+        const char *base = getenv(envs[e]);
+        if (!base || !base[0]) continue;
+        for (r = 0; rel[r]; r++) {
+            snprintf(out, cap, "%s%s", base, rel[r]);
+            if (rs_snd_file_ok(out)) return 1;
+        }
+    }
+    return 0;
+}
+static void rs_web_make_url(const char *src, char *out, size_t cap) {
+    char full[MAX_PATH * 2];
+    size_t i, o = 0;
+    if (s_startswith(src, "http://") || s_startswith(src, "https://") || s_startswith(src, "file://")) {
+        snprintf(out, cap, "%s", src);
+        return;
+    }
+    full[0] = 0;
+    if (!rs_snd_file_ok(src)) {
+        char exe[MAX_PATH], dir[MAX_PATH];
+        size_t n;
+        GetModuleFileNameA(0, exe, MAX_PATH);
+        strncpy(dir, exe, sizeof(dir) - 1); dir[sizeof(dir) - 1] = 0;
+        n = slen(dir);
+        while (n > 0 && dir[n - 1] != '\\' && dir[n - 1] != '/') n--;
+        dir[n] = 0;
+        snprintf(full, sizeof(full), "%s%s", dir, src);
+        if (!rs_snd_file_ok(full)) full[0] = 0;
+    }
+    if (!full[0]) GetFullPathNameA(src, (DWORD)sizeof(full), full, 0);
+    snprintf(out, cap, "file:///");
+    o = slen(out);
+    for (i = 0; full[i] && o + 4 < cap; i++) {
+        char c = full[i];
+        if (c == '\\') c = '/';
+        if (c == ' ') { out[o++] = '%'; out[o++] = '2'; out[o++] = '0'; }
+        else if (c == '#') { out[o++] = '%'; out[o++] = '2'; out[o++] = '3'; }
+        else if (c == '%') { out[o++] = '%'; out[o++] = '2'; out[o++] = '5'; }
+        else out[o++] = c;
+    }
+    out[o] = 0;
+}
+static int native_webview(const char *src, double x, double y, double w, double h) {
+    char browser[MAX_PATH], url[2048], cmd[4096], profile[MAX_PATH];
+    STARTUPINFOA si;
+    int px, py, pw, ph;
+    POINT origin;
+    if (!src || !src[0]) return 0;
+    native_webviewclose();
+    if (!rs_find_browser(browser, sizeof(browser))) return 0;
+    rs_web_make_url(src, url, sizeof(url));
+    if (!rs_hwnd) { px = (int)x; py = (int)y; }
+    else { origin.x = 0; origin.y = 0; ClientToScreen(rs_hwnd, &origin); px = origin.x + (int)x; py = origin.y + (int)y; }
+    pw = (int)w; ph = (int)h;
+    if (pw < 220) pw = 220;
+    if (ph < 160) ph = 160;
+    GetTempPathA(MAX_PATH, profile);
+    snprintf(profile + slen(profile), sizeof(profile) - slen(profile), "RealScriptWebView_%lu", (unsigned long)GetCurrentProcessId());
+    CreateDirectoryA(profile, 0);
+    snprintf(cmd, sizeof(cmd), "\"%s\" --app=\"%s\" --window-size=%d,%d --window-position=%d,%d --user-data-dir=\"%s\" --no-first-run --disable-extensions --disable-background-mode --new-window", browser, url, pw, ph, px - 8, py - 31, profile);
+    ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
+    ZeroMemory(&rs_web_pi, sizeof(rs_web_pi));
+    if (!CreateProcessA(browser, cmd, 0, 0, FALSE, 0, 0, 0, &si, &rs_web_pi)) return 0;
+    rs_web_on = 1;
+    return 1;
 }
 
 /* ---- sound: playsound(source) and stopsound() ---- */

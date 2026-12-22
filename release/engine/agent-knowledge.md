@@ -1,4 +1,4 @@
-# RealScript 1.10.0 — Knowledge for RealScript Agent
+# RealScript 1.11.0 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -93,6 +93,8 @@ say greet("Ada")
 | `idx(text, pos)` | the letter at position pos |
 | `number(text)` / `str(x)` | convert between text and numbers |
 | `abs round floor ceil sqrt sin cos min max now` | math and time (`now()` = seconds since 1970) |
+| `clamp(x, a, b)` / `lerp(a, b, t)` / `dist(x1, y1, x2, y2)` | keep in range, blend, distance |
+| `hash(x, y, seed)` / `noise2(x, z, seed)` / `noise3(x, y, z, seed)` | steady hash 0..1 and smooth noise -0.5..0.5; same inputs give same result everywhere |
 | `readfile(path or "https://...")` | text of a local file or web link ("" on error) |
 | `writefile(path, text)` | writes a file (makes folders), gives bytes, or -1. Third arg `"append"` adds to the end |
 | `run(command[, folder])` | runs a terminal command, gives its output text (`shell` is another name) |
@@ -104,6 +106,8 @@ say greet("Ada")
 | `clipcopy(text) pasted()` | clipboard (live game) |
 | `playsound(source)` | play a WAV or MP3 sound in a live game from a file path or http/https link; gives true/false |
 | `stopsound()` | stop the sound |
+| `webview(source, x, y, w, h)` | open a small browser view over a live game; source is a file path or http/https/file link; returns true/false |
+| `webviewclose()` | close the small browser view |
 
 Live page helpers (`savefile`, `asktext`, `openfile`, `clipcopy`, `pasted`,
 `playsound`, `stopsound`) work in live games; in native Windows game windows they
@@ -111,6 +115,16 @@ use Windows boxes and the Windows sound system. `playsound` needs a live game
 (keyboard/mouse input). Relative sound paths start from the folder where
 `realscript` runs (for a compiled app, the .exe folder). WAV and MP3 work.
 `examples/soundboard.rs` shows `playsound` with sounds in `examples/sounds/`.
+
+`webview` in a native Windows game opens a separate Edge or Chrome app window
+placed over the game (no tabs, no address bar). In a live page it adds an iframe
+over the canvas (not tested on Android). `webviewclose()` closes it; it also
+closes when the game exits.
+
+New in 1.11.0: `block(x, y, z, w, h, d, topColor, sideColor)` draws a 3D box
+with a top color and a side color (`y` is the bottom). `rightclicked()` and
+`rightdown()` give right mouse button input in live games. No text or save file
+is needed for noise worlds: use `hash`, `noise2` and `noise3`.
 
 ### Built-in words and colors
 
@@ -176,6 +190,7 @@ Every frame starts with the `background` color. `label` and `mono` draw on top.
 ```
 camera(x, y, z, lookX, lookY, lookZ)   # default 0,4,12 looking at 0,1,0
 box(x, y, z, width, height, depth, color)
+block(x, y, z, width, height, depth, topColor, sideColor)   # y is the bottom
 rbox(x, y, z, width, height, depth, turnDegrees, color)
 sphere(x, y, z, radius, color)
 ground(x1, z1, x2, z2, y, color)       # flat ground/water, drawn first
@@ -195,7 +210,9 @@ key("left")       true while held: left right up down space enter escape shift t
 keypressed("space")  true only on the frame the key goes down
 mousex() mousey()    mouse point in game pixels
 mousedown()          true while the mouse button is held on the game
-clicked()            true on the frame of a mouse click
+clicked()            true on the frame of a left mouse click
+rightclicked()       true on the frame of a right mouse click
+rightdown()          true while the right mouse button is held
 wheel()              wheel movement this frame (positive = scroll down)
 screenwidth() screenheight()   canvas/window size in game pixels
 lockmouse() unlockmouse() locked() movedx() movedy()   first-person mouse look
@@ -238,6 +255,7 @@ Run with `realscript file.rsp run` or open with `realscript studio file.rsp`.
 ```
 hello.rs story.rs guess.rs extension_demo.rs bounce.rs pong.rs
 editor.rs oceancity.rs blockworld.rs citydrive.rs world3d.rsp soundboard.rs
+blockverse.rs metro.rs web/metro_phone.html
 # sound files used by soundboard.rs: examples/sounds/coin.wav jump.wav hit.wav win.wav
 # 2D games and apps:
 snake.rs flappy.rs breakout.rs spaceinvaders.rs dodge.rs tictactoe.rs
@@ -252,6 +270,15 @@ roller.rs maze3d.rs flyover.rs island.rs
 `oceancity.rs` is a big 3D open-world city game (1 file) with cars, people, guns,
 missions, and `fps = 60`, `renderfps = 200`. `editor.rs` is a full text editor app
 with `fullapp = true`. `pong.rs` is a complete playable 2D game.
+
+New in 1.11.0: `blockverse.rs` is an original endless voxel sandbox (seeded
+`noise2` heightmap, trees, water, mining, building, inventory, day/night, fly and
+creative modes; controls WASD, Space, F, C, 1-8, left/right click, `[` `]`).
+`metro.rs` is an original open-world city (endless grid city, driving, carjacking,
+traffic, pedestrians, shooting, wanted police, delivery jobs, minimap, CityNet
+browser view from `web/metro_phone.html` opened with B via `webview`). They are
+original games, not one-to-one copies of Minecraft or GTA V, and they do not have
+every mechanic of those games. Both run natively or as live pages.
 
 ## Tips for RealScript code
 
@@ -268,6 +295,11 @@ with `fullapp = true`. `pong.rs` is a complete playable 2D game.
   realscript.exe, for example `"C:/Users/me/AppData/Local/RealScript/bin/realscript.exe" check file.rs`).
 - For web pages/apps, write HTML/CSS/JS in the project folder and call
   `preview_file` on the HTML file.
+- For a browser view inside a live game, put the page next to the script (or
+  in `examples/web/`) and call `webview("path/page.html", x, y, w, h)`. Close it
+  with `webviewclose()` or a key toggle as in `metro.rs`.
+- Use `hash`, `noise2` and `noise3` for endless terrain and cities instead of
+  storing huge lists. The result is the same for the same seed in both engines.
 - RealScript cannot assign to a list index. Write helper commands that rebuild lists.
 - Game code runs with a limit on loops; avoid huge loops each frame.
 
