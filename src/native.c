@@ -1509,5 +1509,76 @@ static char *native_pasted(void) {
     CloseClipboard();
     return res ? res : sdup("");
 }
+
+/* ---- sound: playsound(source) and stopsound() ---- */
+static int rs_snd_mci = 0;
+static char rs_snd_url[1024];
+static char rs_snd_dl[MAX_PATH];
+static void native_stopsound(void) {
+    if (rs_snd_mci) { mciSendStringA("close rs_snd", 0, 0, 0); rs_snd_mci = 0; }
+    PlaySoundA(0, 0, 0);
+}
+static int rs_snd_file_ok(const char *p) { FILE *f = fopen(p, "rb"); if (f) { fclose(f); return 1; } return 0; }
+static int rs_snd_kind_file(const char *p) {
+    unsigned char h[12]; FILE *f = fopen(p, "rb"); size_t n;
+    if (!f) return 0;
+    n = fread(h, 1, 12, f); fclose(f);
+    if (n >= 12 && h[0] == 'R' && h[1] == 'I' && h[2] == 'F' && h[3] == 'F' && h[8] == 'W' && h[9] == 'A' && h[10] == 'V' && h[11] == 'E') return 1;
+    if (n >= 3 && h[0] == 'I' && h[1] == 'D' && h[2] == '3') return 2;
+    if (n >= 2 && h[0] == 0xFF && (h[1] & 0xE0) == 0xE0) return 2;
+    return 0;
+}
+static int native_playsound(const char *src) {
+    char local[MAX_PATH * 2];
+    int kind;
+    if (!src || !src[0]) return 0;
+    if (s_startswith(src, "http://") || s_startswith(src, "https://")) {
+        if (seq(src, rs_snd_url) == 0 && rs_snd_dl[0] && rs_snd_file_ok(rs_snd_dl)) {
+            strncpy(local, rs_snd_dl, sizeof(local) - 1); local[sizeof(local) - 1] = 0;
+        } else {
+            size_t len = 0;
+            char *data = rs_http_win_get(src, &len);
+            char tmp[MAX_PATH], ext[8];
+            FILE *f;
+            if (!data || len < 8) { if (data) free(data); return 0; }
+            ext[0] = 0;
+            if ((unsigned char)data[0] == 'R' && data[1] == 'I' && data[2] == 'F' && data[3] == 'F') strcpy(ext, "wav");
+            else if ((data[0] == 'I' && data[1] == 'D' && data[2] == '3') || ((unsigned char)data[0] == 0xFF && ((unsigned char)data[1] & 0xE0) == 0xE0)) strcpy(ext, "mp3");
+            if (!ext[0]) { free(data); return 0; }
+            GetTempPathA(MAX_PATH, tmp);
+            snprintf(rs_snd_dl, sizeof(rs_snd_dl), "%srealscript_snd_%lu.%s", tmp, (unsigned long)GetCurrentProcessId(), ext);
+            f = fopen(rs_snd_dl, "wb");
+            if (!f || fwrite(data, 1, len, f) != len) { if (f) fclose(f); free(data); return 0; }
+            fclose(f); free(data);
+            strncpy(rs_snd_url, src, sizeof(rs_snd_url) - 1); rs_snd_url[sizeof(rs_snd_url) - 1] = 0;
+            strncpy(local, rs_snd_dl, sizeof(local) - 1); local[sizeof(local) - 1] = 0;
+        }
+    } else {
+        strncpy(local, src, sizeof(local) - 1); local[sizeof(local) - 1] = 0;
+        if (!rs_snd_file_ok(local)) {
+            char exe[MAX_PATH], dir[MAX_PATH];
+            size_t n;
+            GetModuleFileNameA(0, exe, MAX_PATH);
+            strncpy(dir, exe, sizeof(dir) - 1); dir[sizeof(dir) - 1] = 0;
+            n = slen(dir);
+            while (n > 0 && dir[n - 1] != '\\' && dir[n - 1] != '/') n--;
+            dir[n] = 0;
+            snprintf(local, sizeof(local), "%s%s", dir, src);
+            if (!rs_snd_file_ok(local)) return 0;
+        }
+    }
+    kind = rs_snd_kind_file(local);
+    native_stopsound();
+    if (kind == 1) return PlaySoundA(local, 0, SND_FILENAME | SND_ASYNC | SND_NODEFAULT) ? 1 : 0;
+    if (kind == 2) {
+        char cmd[MAX_PATH * 3];
+        snprintf(cmd, sizeof(cmd), "open \"%s\" type mpegvideo alias rs_snd", local);
+        if (mciSendStringA(cmd, 0, 0, 0) != 0) return 0;
+        rs_snd_mci = 1;
+        if (mciSendStringA("play rs_snd", 0, 0, 0) != 0) { mciSendStringA("close rs_snd", 0, 0, 0); rs_snd_mci = 0; return 0; }
+        return 1;
+    }
+    return 0;
+}
 #endif
 #endif

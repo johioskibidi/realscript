@@ -1,4 +1,4 @@
-# RealScript 1.9.0 — Knowledge for RealScript Agent
+# RealScript 1.10.0 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -15,6 +15,7 @@ realscript file.rsp run          run a Studio project (2D or 3D)
 realscript run filename.rs       same as above
 realscript studio [file.rsp]     open RealScript Studio (game editor)
 realscript agent [folder]        open RealScript Agent (AI helper)
+realscript usb                   open RealUSB (bootable USB and disk image maker)
 realscript compile file          make an app (.exe, Setup, tar.gz, apk)
 realscript check filename.rs     look for spelling/layout mistakes only
 realscript repl                  chat mode in the terminal
@@ -101,9 +102,15 @@ say greet("Ada")
 | `asktext(question, start)` | text box, gives the answer (live game) |
 | `openfile() filedone() filetext() filename()` | file picker helpers (live game) |
 | `clipcopy(text) pasted()` | clipboard (live game) |
+| `playsound(source)` | play a WAV or MP3 sound in a live game from a file path or http/https link; gives true/false |
+| `stopsound()` | stop the sound |
 
-Live page helpers (`savefile`, `asktext`, `openfile`, `clipcopy`, `pasted`) work in
-live games and pages; in native Windows game windows they use Windows boxes.
+Live page helpers (`savefile`, `asktext`, `openfile`, `clipcopy`, `pasted`,
+`playsound`, `stopsound`) work in live games; in native Windows game windows they
+use Windows boxes and the Windows sound system. `playsound` needs a live game
+(keyboard/mouse input). Relative sound paths start from the folder where
+`realscript` runs (for a compiled app, the .exe folder). WAV and MP3 work.
+`examples/soundboard.rs` shows `playsound` with sounds in `examples/sounds/`.
 
 ### Built-in words and colors
 
@@ -230,7 +237,8 @@ Run with `realscript file.rsp run` or open with `realscript studio file.rsp`.
 
 ```
 hello.rs story.rs guess.rs extension_demo.rs bounce.rs pong.rs
-editor.rs oceancity.rs blockworld.rs citydrive.rs world3d.rsp
+editor.rs oceancity.rs blockworld.rs citydrive.rs world3d.rsp soundboard.rs
+# sound files used by soundboard.rs: examples/sounds/coin.wav jump.wav hit.wav win.wav
 # 2D games and apps:
 snake.rs flappy.rs breakout.rs spaceinvaders.rs dodge.rs tictactoe.rs
 memorymatch.rs rockpaperscissors.rs hangman.rs simon.rs paint.rs calculator.rs
@@ -310,3 +318,16 @@ computer.
 - **Visible text**: the app is meant to be simple enough for children. Use short,
   friendly messages. Ask before deleting things or doing risky commands.
 - The user can also run the Agent from the terminal with `realscript agent [folder]`.
+
+## RealUSB (bootable USB and disk image maker)
+
+RealUSB (`RealUSB.exe`, opened with `realscript usb`) is a Rufus-style tool that
+comes with RealScript. It works offline. It makes FAT32 images with MBR, GPT or
+super floppy layouts from a folder or an ISO file (ISO 9660/Joliet), with a
+volume label, cluster size, optional extra DATA partition, autorun.inf/ico,
+verify and bad block checks, DD raw copy, and copy files to an existing drive
+without formatting. No admin is needed for image files or drive-letter copy.
+Raw USB disk writes need admin on Windows, because Windows blocks raw disk access
+without admin. Command line: `RealUSB.exe --help`. Files: `src/realusb.c`.
+Physical disks are listed, but raw writes wipe the whole disk; always ask before
+writing to a physical disk.

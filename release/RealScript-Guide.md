@@ -90,6 +90,7 @@ window with no browser. See section 8.
 | `realscript compile filename.rs` | Make an app from your script: Windows .exe + Setup, Linux tar.gz, Android .apk. See section 4. |
 | `realscript studio` | Open RealScript Studio, the game editor: build a 3D scene, import `.obj` models, write game code, save a `.rsp` project. See section 5. |
 | `realscript agent [folder]` | Open RealScript Agent, the AI helper. Give a folder to set the project at once. The alias `realscript ai` does the same. See section 14. |
+| `realscript usb` | Open RealUSB, the bootable USB and disk image maker. It works offline and makes MBR, GPT or super floppy FAT32 images and drives. See section 15. |
 | `realscript file.rsp run` | Run a RealScript Studio project (a 2D or 3D game). |
 | `realscript compile file.rsp` | Make apps from a Studio project. It makes the same files as for a `.rs` script. |
 | `realscript ext list` | List all commands: built-in ones and the ones from your extensions. |
@@ -339,8 +340,10 @@ the mouse. Run it with `realscript examples/pong.rs run`.
   `clicked` runs its game code live: in the native window on Windows, and in
   the page in a browser elsewhere. It reads the keyboard and mouse while it
   plays. See "Keyboard and mouse input" below.
-- There is no sound, no physics, and no collision detection built in. You write
-  the game rules in code with numbers, lists, commands and `if`.
+- Sound is simple: `playsound("file.wav")` or `playsound("https://.../sound.mp3")`
+  plays a WAV or MP3 file in a live game. `stopsound()` stops it. It needs no
+  internet for local files. There is no physics and no collision detection built
+  in. You write the game rules in code with numbers, lists, commands and `if`.
 - 3D drawing uses flat-shaded triangles in a painter's order. It has no
   shadows, no textures on 3D models, and no transparency.
 - Models must be `.obj` files with faces. Studio keeps their points and
@@ -480,12 +483,17 @@ A command without `return` gives `nothing`.
 | `filename()` | the name of the loaded file | `n = filename()` |
 | `clipcopy(text)` | copy text to the clipboard | `clipcopy("Hi")` |
 | `pasted()` | the text the user pasted, one time | `t = pasted()` |
+| `playsound(source)` | play a sound in a live game. `source` is a file path or an `http://` / `https://` link to a WAV or MP3 file. Gives `true` or `false`. | `playsound("examples/sounds/coin.wav")` |
+| `stopsound()` | stop the sound that is playing | `stopsound()` |
 
-`savefile`, `asktext`, `openfile`, `filedone`, `filetext`, `filename`, `clipcopy`
-and `pasted` work in a live game (a game that uses keyboard or mouse input).
-In the native Windows game window they open normal Windows boxes: `savefile` opens
-a Save As box, `openfile` opens a file picker, `asktext` opens a small text box,
-and `clipcopy` / `pasted` use the clipboard. `openfile()` opens the file picker.
+`savefile`, `asktext`, `openfile`, `filedone`, `filetext`, `filename`, `clipcopy`,
+`pasted`, `playsound` and `stopsound` work in a live game (a game that uses
+keyboard or mouse input). In the native Windows game window they open normal
+Windows boxes: `savefile` opens a Save As box, `openfile` opens a file picker,
+`asktext` opens a small text box, and `clipcopy` / `pasted` use the clipboard.
+`playsound` plays WAV files with the Windows sound system and MP3 files or
+links with the Windows media player (MCI). An http/https link is downloaded to
+the temp folder one time, then played. `openfile()` opens the file picker.
 Then check `filedone()` in `every frame`: it is `true` one time when the file is
 ready. Read its text with `filetext()` and its name with `filename()`. In a live
 page these helpers use the browser instead (file download, text box in the page,
@@ -776,7 +784,8 @@ keyboard and mouse. Look at `examples/blockworld.rs`, `examples/citydrive.rs`,
 Be honest about the limits: it is a small engine, not a big studio engine. Games
 without input are recorded animations. Games with input read the keyboard and the
 mouse, but only on the game canvas: there are no built-in buttons, text boxes or
-menus. It has no sound, no physics, no collision detection built in, no network
+menus. It has simple sound (`playsound` and `stopsound` for WAV/MP3 files or
+links in live games), but no physics, no built-in collision detection, no network
 play and no textures on 3D models. 3D drawing is flat-shaded polygons in a
 painter's order, so very close or very large objects can overlap in the wrong
 order. It cannot copy Minecraft or GTA V in full. `examples/oceancity.rs` shows
@@ -872,9 +881,10 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/citydrive.rs` | A top-down car on a road with buildings. |
 | `examples/world3d.rsp` | A RealScript Studio 3D project with a house, a tree model, and moving 3D objects. Run it with `realscript examples/world3d.rsp run`. |
 | `examples/editor.rs` | A live text editor that fills the window. It has syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
+| `examples/soundboard.rs` | Soundboard (new in 1.10.0): click a box or press 1-4 to play WAV sounds with `playsound`. Offline files are in `examples/sounds/`. Run it with `realscript examples/soundboard.rs run`. |
 | `examples/oceancity.rs` | Ocean City: a live 3D open-world city game in one file. It fills the window, locks the mouse on click, and has a 400 by 400 island with downtown towers with banded windows, glass storefronts, colored awnings, wall piers and roof details, sandy beaches with shore foam and moving waves, parks and three docks, wide streets with double yellow lines, dashed lane lines, stop lines, zebra crossings, sidewalks and street lamps, moving traffic, pedestrians with walking, panic and ragdoll physics animations, detailed cars with glass, mirrors, lights and soft shadows, boats you can sail, 14 enterable buildings with gold doors, ceiling lights and door mats, a main menu with a controls panel, a pause menu (Ctrl+U) with Resume, Restart and Main Menu, 15 guns with tracers, muzzle flash, reload, recoil and explosive rounds, cars that run people over and send them flying with physics, a zoomed minimap that tracks your car and waypoint, a full map (M) where you click to set a waypoint, a 3D waypoint beacon with a distance counter (C clears it), delivery parcels for cash, a weapon and speed display, and a third-person character holding the chosen gun. Near objects get more detail than far objects. Run it with `realscript examples/oceancity.rs run`. |
 
-New in 1.9.0 - more example scripts in `examples/`:
+New in 1.9.0 - more example scripts in `examples/` (also `examples/soundboard.rs` in 1.10.0):
 
 | File | What it shows |
 |---|---|
@@ -995,7 +1005,7 @@ That is all of RealScript. Have fun!
 
 ---
 
-## 14. RealScript Agent (AI helper) and the new commands
+## 14. RealScript Agent (AI helper), sound and new commands
 
 RealScript Agent is a local app that helps you chat, learn and build RealScript
 projects. It opens in its own window and talks to OpenAI, Anthropic or any
@@ -1093,3 +1103,118 @@ writefile("C:/Users/example/Test.txt", "Hello from RealScript!")
 say readfile("C:/Users/example/Test.txt")
 say run("echo hi")
 ```
+
+### New commands: `playsound` and `stopsound`
+
+```
+playsound("examples/sounds/coin.wav")              play a local WAV or MP3 file
+playsound("https://example.com/music.mp3")        play a WAV or MP3 link
+stopsound()                                       stop the sound
+```
+
+- `playsound(source)` plays one sound in a live game (a game with keyboard or
+  mouse input). In a native Windows game window it uses the Windows sound
+  system. In a live page (Linux, or a page game) it uses the browser player.
+- `source` can be a local file path or an `http://` / `https://` link. A local
+  file needs no internet. Relative paths start from the folder where you run
+  `realscript` (for a compiled app, from the `.exe` folder).
+- WAV and MP3 files work. It gives `true` when the sound starts, else `false`.
+- `stopsound()` stops the sound. A new `playsound` also stops the old sound.
+- On the web, the browser may wait for the first click before it plays a sound.
+- Try `realscript examples/soundboard.rs run`. Its sounds are in
+  `examples/sounds/`.
+
+---
+
+## 15. RealUSB (bootable USB and disk image maker)
+
+RealUSB is a Rufus-style tool that comes with RealScript. It works **offline**
+and runs **without admin** for images and file copy.
+
+```
+realscript usb
+```
+
+You can also open `RealUSB.exe` from the RealScript folder, or use its command
+line.
+
+### What it can do
+
+- Pick a **boot selection**: a folder, an ISO file (ISO 9660 and Joliet), or a
+  raw disk image (DD mode).
+- Pick a **partition scheme**: **MBR**, **GPT**, or **Super floppy** (no
+  partition table).
+- Pick a **target system**: BIOS (or UEFI-CSM), UEFI (non-CSM), or BIOS or
+  UEFI. This sets the active MBR flag and the GPT partition type (EFI System
+  Partition or Basic data partition).
+- Pick a **file system**: FAT32, with a volume label and cluster size (Auto,
+  512 to 32768 bytes).
+- **Quick format** or full format (writes zeros to the data area).
+- **Extra data partition**: makes a second FAT32 partition called `DATA`.
+- **Extended label and icon files**: adds `autorun.inf` and `autorun.ico`.
+- **Check for bad blocks** and **Verify after write**: reads the result back and
+  checks the boot sector and the two FAT copies.
+- **DD mode** writes a raw image byte for byte.
+- **Copy to a drive letter**: copies the files to an existing drive without
+  formatting and without admin. Files with the same name are replaced; other
+  files stay.
+- **Raw USB disk write**: writes the finished image straight to a physical disk
+  (this wipes the whole disk).
+- **SHA-256** hash of the output image.
+- A log pane and **Save log**.
+
+### No admin, no internet
+
+- **Image file** mode makes a `.img` file with MBR or GPT. No admin is needed.
+- **Drive letter** copy mode copies files to a drive that is already formatted.
+  No admin is needed.
+- **Raw disk write** needs admin. Windows blocks raw disk access without admin.
+  Start RealUSB as admin and pick the disk. This is a Windows rule, so RealUSB
+  tells you clearly when admin is needed.
+- Everything is done by RealUSB itself. It needs no internet connection.
+
+### Command line
+
+```
+RealUSB.exe --list
+RealUSB.exe --list --all
+RealUSB.exe --build --source C:/myfiles --output myusb.img --scheme mbr --target bios --label MYUSB --quick --verify
+RealUSB.exe --build --source C:/images/linux.iso --output linux.img --scheme gpt --target uefi --cluster 4096 --extended --badblocks --sha256
+RealUSB.exe --build --source C:/myfiles --disk 2 --scheme gpt --target uefi --label MYUSB
+RealUSB.exe --raw --source image.img --output copy.img
+RealUSB.exe --raw --source image.img --disk 2
+RealUSB.exe --copy --source C:/images/linux.iso --drive E:
+RealUSB.exe --copy --source C:/myfiles --dest C:/backup
+```
+
+| Option | What it does |
+|---|---|
+| `--scheme mbr\|gpt\|super` | Partition scheme. |
+| `--target bios\|uefi\|both` | Target firmware. |
+| `--label NAME` | Volume label (up to 11 letters on FAT32). |
+| `--cluster auto\|512\|1024\|2048\|4096\|8192\|16384\|32768` | Cluster size in bytes. |
+| `--size MB` | Size of the FAT32 volume (default: fits the files). |
+| `--extra MB` | Add a second FAT32 partition called DATA (34 MB or more). |
+| `--quick` / `--full` | Quick format (default) or full format. |
+| `--extended` | Add `autorun.inf` and `autorun.ico`. |
+| `--verify` | Check the boot sector and FAT copies after writing. |
+| `--badblocks` | Read every block after writing to look for errors. |
+| `--sha256` | Print the SHA-256 hash of the output image. |
+| `--dd` | Write the source image as-is (raw copy). |
+| `--disk N` | Write to PhysicalDriveN (needs admin, wipes the disk). |
+| `--drive E:` / `--dest folder` | Copy files to a drive or folder (no format). |
+| `--log file.txt` | Save the log to a file. |
+
+### Limits of RealUSB
+
+- File systems: FAT32 only. It does not make NTFS, exFAT, UDF or ext4.
+- It copies the files from an ISO and sets up UEFI boot files. It does not
+  install BIOS boot loaders like syslinux/GRUB. For UEFI boot, the ISO must
+  already hold `EFI/BOOT/BOOTX64.EFI` (or a similar file).
+- A FAT32 volume needs at least about 34 MB. Small images are made larger so
+  Windows accepts them as FAT32.
+- Files larger than 4 GB do not fit on FAT32.
+- On Windows, writing raw physical disks needs admin. Images and drive copy do
+  not.
+- ISO reading supports ISO 9660 and Joliet names. Rock Ridge names are read
+  from Joliet when the ISO has it; otherwise names are short 8.3 names.

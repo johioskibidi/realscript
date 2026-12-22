@@ -809,6 +809,8 @@ static char *native_filetext(void);
 static char *native_filename(void);
 static int native_clipcopy(const char *text);
 static char *native_pasted(void);
+static int native_playsound(const char *src);
+static void native_stopsound(void);
 #endif
 
 typedef struct Cmd { char *name; char **params; int nparams; Node *body; struct Cmd *next; } Cmd;
@@ -1102,8 +1104,8 @@ static char *rs_http_win_get(const char *url, size_t *out_len) {
     if (slen(path) >= 2000) return 0;
     MultiByteToWideChar(CP_UTF8, 0, host, -1, whost, 256);
     MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 2048);
-    ses = WinHttpOpen(L"RealScript/1.9", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!ses) ses = WinHttpOpen(L"RealScript/1.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    ses = WinHttpOpen(L"RealScript/1.10", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) ses = WinHttpOpen(L"RealScript/1.10", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!ses) return 0;
     WinHttpSetTimeouts(ses, 15000, 15000, 60000, 120000);
     { DWORD pol = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS; WinHttpSetOption(ses, WINHTTP_OPTION_REDIRECT_POLICY, &pol, sizeof(pol)); }
@@ -1111,7 +1113,7 @@ static char *rs_http_win_get(const char *url, size_t *out_len) {
     if (!con) goto done;
     req = WinHttpOpenRequest(con, L"GET", wpath, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
     if (!req) goto done;
-    WinHttpAddRequestHeaders(req, L"User-Agent: RealScript/1.9\r\nAccept: */*\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    WinHttpAddRequestHeaders(req, L"User-Agent: RealScript/1.10\r\nAccept: */*\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
     if (!WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
     if (!WinHttpReceiveResponse(req, 0)) goto done;
     WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
@@ -1147,7 +1149,7 @@ static char *rs_http_win_get(const char *url, size_t *out_len) {
     }
     qurl[o] = 0;
     sb_init(&cmd);
-    sb_add(&cmd, "curl -fsSL --max-time 60 -A 'RealScript/1.9' '");
+    sb_add(&cmd, "curl -fsSL --max-time 60 -A 'RealScript/1.10' '");
     sb_add(&cmd, qurl);
     sb_add(&cmd, "' 2>/dev/null");
     p = popen(cmd.s, "r");
@@ -1542,6 +1544,25 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         if (g_native) return v_bool(native_clipcopy(val_str(a[0])));
 #endif
         return v_bool(0);
+    }
+    if (seq(name, "playsound") == 0) {
+#ifdef RS_WASM
+        (void)a; (void)n;
+        return v_bool(0);
+#else
+        if (!need_args(name, n, 1, line)) return nul;
+#if defined(_WIN32)
+        if (g_native) return v_bool(native_playsound(val_str(a[0])));
+#endif
+        return v_bool(0);
+#endif
+    }
+    if (seq(name, "stopsound") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+#if defined(_WIN32) && !defined(RS_WASM)
+        if (g_native) native_stopsound();
+#endif
+        return v_bool(1);
     }
     /* ---- game engine drawing ---- */
     if (seq(name, "rect") == 0) {
@@ -2055,7 +2076,8 @@ static int name_is_input(const char *n) {
            seq(n, "movedx") == 0 || seq(n, "movedy") == 0 ||
            seq(n, "savefile") == 0 || seq(n, "asktext") == 0 || seq(n, "openfile") == 0 ||
            seq(n, "filedone") == 0 || seq(n, "filetext") == 0 || seq(n, "filename") == 0 ||
-           seq(n, "clipcopy") == 0 || seq(n, "pasted") == 0;
+           seq(n, "clipcopy") == 0 || seq(n, "pasted") == 0 ||
+           seq(n, "playsound") == 0 || seq(n, "stopsound") == 0;
 }
 static int node_uses_input(Node *n) {
     int i;
@@ -2482,6 +2504,8 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_filename(){return FILENAME;}\n");
     sb_add(b, "function B_clipcopy(t){try{var s=S(t);if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(s).catch(function(){});return true;}var ta=document.createElement('textarea');ta.value=s;ta.style.position='fixed';ta.style.left='-9999px';document.body.appendChild(ta);ta.select();var ok=document.execCommand('copy');if(ta.parentNode)ta.parentNode.removeChild(ta);return !!ok;}catch(e){return false;}}\n");
     sb_add(b, "function B_pasted(){if(PASTED){var s=PASTED;PASTED='';return s;}return '';}\n");
+    sb_add(b, "var SNDS=[];function B_playsound(src){try{var a=new Audio(S(src));SNDS.push(a);if(SNDS.length>16)SNDS.shift();var pr=a.play();if(pr&&pr.catch)pr.catch(function(){});return true;}catch(e){return false;}}\n");
+    sb_add(b, "function B_stopsound(){try{for(var i=0;i<SNDS.length;i++){try{SNDS[i].pause();SNDS[i].currentTime=0;}catch(_){}}SNDS=[];}catch(e){}return true;}\n");
     sb_add(b, "document.addEventListener('paste',function(e){try{var t=(e.clipboardData||window.clipboardData).getData('text');if(t)PASTED=PASTED+t;}catch(_){}});\n");
     sb_add(b, "setTimeout(function(){try{ensureKeyFocus();}catch(e){}},60);\n");
     sb_add(b, "function B_random(a,b){a=+a;b=+b;if(b<a){var t=a;a=b;b=t;}return Math.floor(a+Math.random()*(b-a+1));}\n");
@@ -3096,6 +3120,34 @@ static int cmd_agent(const char *project, const char *argv0) {
     return 0;
 }
 
+/* ============================ RealUSB (bootable USB and image maker) ============================ */
+static int cmd_usb(const char *argv0) {
+#ifdef _WIN32
+    char dir[1024], cand[1400];
+    int found = 0;
+    path_dir(argv0, dir, sizeof(dir));
+    if (seq(dir, ".") != 0) {
+        snprintf(cand, sizeof(cand), "%s\\RealUSB.exe", dir); if (file_exists(cand)) found = 1;
+        if (!found) { snprintf(cand, sizeof(cand), "%s\\..\\RealUSB.exe", dir); if (file_exists(cand)) found = 1; }
+    }
+    if (!found) {
+        char fp[MAX_PATH];
+        if (SearchPathA(0, "RealUSB.exe", 0, MAX_PATH, fp, 0)) { snprintf(cand, sizeof(cand), "%s", fp); found = 1; }
+    }
+    if (!found) {
+        const char *lad = getenv("LOCALAPPDATA");
+        if (lad) { snprintf(cand, sizeof(cand), "%s\\RealScript\\bin\\RealUSB.exe", lad); if (file_exists(cand)) found = 1; }
+    }
+    if (!found) { printf("I can not find RealUSB.exe. It comes with RealScript, next to realscript.exe.\n"); return 1; }
+    { HINSTANCE r = ShellExecuteA(0, "open", cand, 0, 0, SW_SHOWNORMAL); if ((INT_PTR)r <= 32) { printf("I could not open RealUSB.\n"); return 1; } }
+    return 0;
+#else
+    (void)argv0;
+    printf("RealUSB is the bootable USB and disk image maker for Windows.\n");
+    return 1;
+#endif
+}
+
 /* ============================ terminal commands ============================ */
 static int cmd_run_file(const char *path, const char *argv0) {
     char *text;
@@ -3151,7 +3203,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.9.0 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.10.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3183,7 +3235,7 @@ static void cmd_ext_list(const char *argv0) {
         n++;
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
-    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n  playsound, stopsound (live game sound)\n");
     printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, renderfps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
@@ -3222,7 +3274,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.9.0 - the easy language that makes pages and games.\n"
+"RealScript 1.10.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -3230,6 +3282,7 @@ static void print_help(void) {
 "  realscript run filename.rs     Run a .rs script or .rsp project (same thing)\n"
 "  realscript studio [file.rsp]   Open the game editor: import 3D models, make projects\n"
 "  realscript agent [folder]      Open RealScript Agent: your AI helper for code and chat\n"
+"  realscript usb                 Open RealUSB: make bootable USB drives and disk images (MBR/GPT)\n"
 "  realscript compile file        Make an app from a .rs file or .rsp project:\n"
 "                                 Windows .exe + Setup, Linux tar.gz, Android .apk\n"
 "                                 It asks for the app name and Android package name\n"
@@ -3299,6 +3352,8 @@ static void print_help(void) {
 "        filedone() is true once after a file loads. filetext() gives its text.\n"
 "        filename() gives its name. clipcopy(text) copies text. pasted() gives\n"
 "        text the user pasted.\n"
+"        playsound(\"sound.wav\") plays a sound in the game. Give a local file\n"
+"        path or an http/https link (WAV or MP3). stopsound() stops it.\n"
 "  Built-in commands: random(a,b) length(x) upper(s) lower(s) join(list,sep)\n"
 "        split(s,sep) put(list,x) contains(x,y) number(s) str(x) abs(x) round(x)\n"
 "        floor(x) ceil(x) sqrt(x) sin(x) cos(x) min(a,b) max(a,b) now() ask(prompt)\n"
@@ -3321,12 +3376,13 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.9.0\nType: realscript help\n");
+        printf("RealScript 1.10.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.9.0\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.10.0\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
+    if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }

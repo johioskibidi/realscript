@@ -38,7 +38,7 @@
 #include <ctype.h>
 #include <time.h>
 
-#define AGENT_VERSION "1.9.0"
+#define AGENT_VERSION "1.10.0"
 #define AGENT_PORT 48765
 
 /* ============================ small helpers ============================ */
@@ -396,7 +396,7 @@ static char *http_req(const char *method, const char *url, const char *headers, 
     MultiByteToWideChar(CP_UTF8, 0, host, -1, whost, 256);
     MultiByteToWideChar(CP_UTF8, 0, pathbuf, -1, wpath, 2200);
     MultiByteToWideChar(CP_UTF8, 0, method, -1, wmethod, 16);
-    ses = WinHttpOpen(L"RealScriptAgent/1.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    ses = WinHttpOpen(L"RealScriptAgent/1.10", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!ses) return 0;
     WinHttpSetTimeouts(ses, 20000, 20000, 120000, 120000);
     con = WinHttpConnect(ses, whost, (INTERNET_PORT)port, 0);
@@ -404,7 +404,7 @@ static char *http_req(const char *method, const char *url, const char *headers, 
     req = WinHttpOpenRequest(con, wmethod, wpath, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
     if (!req) goto done;
     { DWORD pol = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS; WinHttpSetOption(req, WINHTTP_OPTION_REDIRECT_POLICY, &pol, sizeof(pol)); }
-    snprintf(hdrbuf, sizeof(hdrbuf), "%sUser-Agent: RealScriptAgent/1.9\r\n", headers ? headers : "");
+    snprintf(hdrbuf, sizeof(hdrbuf), "%sUser-Agent: RealScriptAgent/1.10\r\n", headers ? headers : "");
     if (hdrbuf[0]) {
         MultiByteToWideChar(CP_UTF8, 0, hdrbuf, -1, whdr, 4096);
         WinHttpAddRequestHeaders(req, whdr, (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);

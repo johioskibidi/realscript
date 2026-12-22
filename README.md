@@ -1,4 +1,4 @@
-# RealScript 1.9.0
+# RealScript 1.10.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -9,10 +9,17 @@ open in an app window. No Python or other language runs your scripts. RealScript
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
 
-New in 1.9.0: **RealScript Agent**, a friendly AI helper that can chat, write
+New in 1.10.0: the **`playsound`** and **`stopsound`** commands play WAV and MP3
+sounds in games from a local file path or an http/https link. There is a new
+Soundboard example. Also new: **RealUSB**, a Rufus-style bootable USB and disk
+image maker that works offline. It makes MBR, GPT or super floppy FAT32 images
+from a folder or ISO file, copies files to a drive without admin, and writes raw
+USB disks when started as admin. Start it with `realscript usb`.
+
+From 1.9.0: **RealScript Agent**, a friendly AI helper that can chat, write
 RealScript code, edit files in a project folder, run terminal commands, preview
 web pages, search the web, connect to MCP servers and build whole apps. Start
-it with `realscript agent`. Also new: the `readfile`, `writefile` and `run`
+it with `realscript agent`. Also: the `readfile`, `writefile` and `run`
 commands, and 30 more example games and apps.
 
 ## What is in this folder
@@ -22,6 +29,7 @@ commands, and 30 more example games and apps.
 | `RealScriptInstaller.exe` | Windows installer. Adds `realscript` to PATH so it works in every terminal, and installs the engine and Studio editor. |
 | `realscript.exe` | The RealScript engine for Windows (64-bit). Games open in their own window, with no browser. |
 | `RealScriptAgent.exe` | RealScript Agent, the AI helper. It works with OpenAI, Anthropic and compatible APIs. Start it with `realscript agent`. |
+| `RealUSB.exe` | RealUSB, the bootable USB and disk image maker. Makes MBR/GPT FAT32 images and USB drives. Works offline. Start it with `realscript usb`. |
 | `realscript` | The RealScript engine for Linux (64-bit). |
 | `compiler/` | Files the `compile` command needs: native Windows app host (`stub-win.exe`), Linux engine copy, APK template. Keep it next to `realscript`. |
 | `engine/` | The RealScript Studio editor (`studio.html`) and the RealScript Agent files (`agent.html`, `agent-knowledge.md`). They come with RealScript. Do not delete them. |
@@ -91,6 +99,7 @@ realscript studio [file.rsp]   open the game editor: import 3D models, make proj
 realscript compile file        make apps from a .rs file or .rsp project:
                                Windows .exe + Setup, Linux tar.gz, Android .apk
 realscript agent [folder]      open RealScript Agent, the AI helper (alias: ai)
+realscript usb                 open RealUSB, the bootable USB and image maker
 realscript check filename.rs   look for mistakes only
 realscript repl                chat mode: type code, see it work
 realscript new mygame          make a new starter file
@@ -145,6 +154,36 @@ How it works:
   2D and 3D drawing word, and how to use itself.
 
 Settings and chats are saved in `%APPDATA%\\RealScriptAgent` on Windows.
+
+## RealUSB (bootable USB and image maker)
+
+`realscript usb` opens **RealUSB**, a Rufus-style tool that works offline.
+
+- **Boot selection:** a folder, an ISO file, or a raw disk image (DD mode).
+- **Partition scheme:** MBR, GPT, or super floppy (no partition table).
+- **Target system:** BIOS (or UEFI-CSM), UEFI (non-CSM), or BIOS or UEFI.
+- **File system:** FAT32. Pick a volume label, cluster size, quick or full
+  format, extra data partition, extended label and icon files, bad block
+  check and verify after write.
+- **No internet needed.** Everything is built by RealUSB itself.
+- **No admin needed** for: making MBR/GPT `.img` files, and copying files to an
+  existing drive letter (the drive is not formatted and existing files stay).
+- **Admin needed** for raw USB disk writes (Windows blocks raw disk access
+  without admin). Start RealUSB as admin, pick a disk, and press START.
+
+Command line examples:
+
+```
+RealUSB.exe --list
+RealUSB.exe --build --source C:/myiso --output myusb.img --scheme gpt --target uefi --label MYUSB
+RealUSB.exe --build --source C:/images/linux.iso --output linux.img --scheme mbr --target bios --verify
+RealUSB.exe --copy --source C:/images/linux.iso --drive E:
+RealUSB.exe --raw --source image.img --output copy.img
+```
+
+RealUSB builds a FAT32 file system, writes MBR or GPT tables, reads ISO 9660
+and Joliet files, creates long file names, and checks the result. See section 15
+of `RealScript-Guide.md`.
 
 ## Game engine and RealScript Studio
 
@@ -254,6 +293,8 @@ asktext("File name?", "a.rs")  text box (live game window or page)
 openfile()  filedone()         open a file, then check when it is ready (live game)
 filetext()  filename()         text and name of the opened file (live game)
 clipcopy(text)  pasted()       clipboard copy and paste text (live game)
+playsound("coin.wav")          play a WAV/MP3 sound in a live game (path or http/https link)
+stopsound()                    stop the sound
 say "Hello"                    print a line
 name = ask("Name?")            ask a question
 if ... else ... end            choose
@@ -265,14 +306,14 @@ command name(a) ... end        make your own command
 Read `RealScript-Guide.md` for the full language, built-in commands, the game
 engine, RealScript Studio, extensions, and RealScript Agent.
 
-## New example games and apps (1.9.0)
+## New example games and apps (1.9.0 and 1.10.0)
 
 Run any of them with `realscript examples/<name>.rs run`. Every one has
 `fullapp = true` where it makes sense, is short to read, and is easy to change.
 
 | Kind | Examples |
 |---|---|
-| 2D games | `snake.rs`, `flappy.rs`, `breakout.rs`, `spaceinvaders.rs`, `dodge.rs`, `tictactoe.rs`, `memorymatch.rs`, `rockpaperscissors.rs`, `hangman.rs`, `simon.rs`, `puzzle15.rs`, `minesweeper.rs` |
+| 2D games | `snake.rs`, `flappy.rs`, `breakout.rs`, `spaceinvaders.rs`, `dodge.rs`, `tictactoe.rs`, `memorymatch.rs`, `rockpaperscissors.rs`, `hangman.rs`, `simon.rs`, `puzzle15.rs`, `minesweeper.rs`, `soundboard.rs` (new in 1.10.0, plays WAV sounds from `examples/sounds/`) |
 | 2D apps and pages | `paint.rs`, `calculator.rs`, `clock.rs`, `todolist.rs`, `quiz.rs`, `weatherpage.rs`, `portfoliopage.rs`, `invitation.rs` |
 | 3D games and worlds | `spacerun.rs`, `towerclimb.rs`, `racer.rs`, `blockcraft.rs`, `solar.rs`, `fpsrange.rs`, `roller.rs`, `maze3d.rs`, `flyover.rs`, `island.rs` |
 
