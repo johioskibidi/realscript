@@ -1,0 +1,1475 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RealScript Agent</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:#0b0f14;color:#e8edf4;font-family:system-ui,'Segoe UI',Arial,sans-serif;font-size:14px;overflow:hidden}
+button,select,input,textarea{font:inherit;color:#e8edf4;background:#1c2430;border:1px solid #2f3b4d;border-radius:8px;padding:7px 10px}
+button{cursor:pointer}
+button:hover{background:#263142}
+button.primary{background:#2563eb;border-color:#3b82f6;color:#fff}
+button.primary:hover{background:#1d4fd7}
+button.danger{background:#3a1d22;border-color:#7f2a33;color:#ffb4b4}
+button.danger:hover{background:#4a242b}
+button.ghost{background:transparent}
+button.ghost:hover{background:#1c2430}
+.hidden{display:none!important}
+#app{display:flex;height:100%}
+/* sidebar */
+#side{width:248px;min-width:248px;background:#0f141b;border-right:1px solid #222c3a;display:flex;flex-direction:column;padding:10px}
+.brand{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 10px}
+.logo{font-size:18px;font-weight:800;letter-spacing:.3px}
+.logo b{color:#56b6f7}
+.logo i{font-style:normal;color:#9fb3cc;font-weight:500;font-size:12px;display:block;margin-top:1px}
+.newbtn{width:100%;background:#16233a;border:1px solid #2a4468;color:#bfe0ff;font-weight:600;padding:9px;margin-bottom:10px}
+.newbtn:hover{background:#1b2d4b}
+.side-label{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:#728198;margin:6px 4px 4px}
+#chatlist{flex:1;overflow:auto;display:flex;flex-direction:column;gap:3px;min-height:0}
+.chatitem{display:flex;align-items:center;gap:6px;padding:8px 9px;border-radius:8px;cursor:pointer;border:1px solid transparent}
+.chatitem:hover{background:#161d28}
+.chatitem.on{background:#182a44;border-color:#2f5d9a}
+.chatitem .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.chatitem .tm{font-size:10px;color:#6f7f95}
+.chatitem .del{background:none;border:none;color:#6f7f95;padding:0 4px;font-size:15px;line-height:1}
+.chatitem .del:hover{color:#ff8a8a;background:none}
+.side-foot{border-top:1px solid #222c3a;padding-top:8px;margin-top:8px;display:flex;flex-direction:column;gap:5px}
+.side-foot button{width:100%;text-align:left}
+.who{font-size:11px;color:#728198;padding:0 4px;line-height:1.35;word-break:break-word}
+/* main */
+main{flex:1;min-width:0;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:7px;padding:8px 12px;background:#111822;border-bottom:1px solid #222c3a;flex-wrap:wrap}
+.seg{display:flex;background:#0c121a;border:1px solid #2a3545;border-radius:9px;padding:2px;gap:2px}
+.segbtn{background:transparent;border:none;padding:6px 11px;border-radius:7px;font-weight:600;color:#9fb0c6}
+.segbtn.on{background:#2563eb;color:#fff}
+.pill{font-size:12px;padding:6px 10px;border-radius:999px;background:#16202c;border:1px solid #2a3a4c;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spacer{flex:1}
+header select{padding:6px 8px;font-size:12.5px;max-width:210px}
+#chatTitleRow{display:flex;align-items:center;gap:8px;padding:7px 14px;background:#0e141c;border-bottom:1px solid #1c2632}
+#chatTitle{flex:1;min-width:0;background:transparent;border:1px solid transparent;font-weight:700;font-size:15px;padding:4px 6px}
+#chatTitle:hover,#chatTitle:focus{border-color:#2a3a4c;background:#121a24}
+#chatMeta{font-size:11.5px;color:#6f7f95;white-space:nowrap}
+/* preview */
+#previewPane{height:44vh;min-height:170px;display:flex;flex-direction:column;border-bottom:2px solid #2563eb;background:#0a0d12}
+.ptop{display:flex;align-items:center;gap:7px;padding:5px 10px;background:#131c28;font-size:12px;color:#9fc7ef;font-weight:600}
+.ptop select{font-size:12px;padding:3px 6px;max-width:220px}
+.ptop button{font-size:12px;padding:3px 8px}
+#previewFrame{flex:1;width:100%;border:0;background:#fff}
+/* chat */
+#chatwrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+#messages{flex:1;overflow:auto;padding:18px 16px 10px;scroll-behavior:auto}
+.msgwrap{max-width:900px;margin:0 auto}
+.bubble{margin:10px 0;padding:11px 14px;border-radius:14px;line-height:1.55;word-wrap:break-word;overflow-wrap:anywhere}
+.bubble.user{background:#16273f;border:1px solid #26456d;max-width:82%;margin-left:auto}
+.bubble.assistant{background:#121a24;border:1px solid #222e3d}
+.bubble.err{border-color:#7f2a33;background:#1d1418}
+.who-line{font-size:11px;font-weight:700;color:#7fa6d4;margin-bottom:4px;text-transform:uppercase;letter-spacing:.06em}
+.bubble.user .who-line{text-align:right}
+.bubble p{margin:0}
+.bubble code{background:#1c2837;padding:1px 5px;border-radius:4px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+.codeblk{margin:8px 0;border:1px solid #263446;border-radius:9px;overflow:hidden;background:#0a0f16}
+.codetop{display:flex;justify-content:space-between;align-items:center;padding:3px 8px;background:#141d29;font-size:11px;color:#8fa3bb}
+.codetop button{font-size:11px;padding:2px 7px}
+.codeblk pre{margin:0;padding:9px 11px;overflow:auto;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.45;white-space:pre}
+.toolcard{margin:6px 0 6px 14px;border-left:3px solid #2f5d9a;background:#0e1620;border-radius:0 9px 9px 0;padding:5px 10px;font-size:12.5px}
+.toolcard summary{cursor:pointer;color:#9fc7ef;font-weight:600;outline:none}
+.toolcard pre{margin:7px 0 2px;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#c9d5e3;max-height:260px;overflow:auto}
+.attach-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.attach-chips .chip{font-size:11px;background:#0f1722;border:1px solid #263446;border-radius:7px;padding:2px 7px;color:#a9c0d8}
+.attach-chips img{height:46px;max-width:110px;border-radius:6px;border:1px solid #263446;object-fit:cover;display:block}
+.plancard{max-width:900px;margin:10px auto 0;background:#0f1b2a;border:1px solid #28486e;border-radius:11px;padding:10px 14px;font-size:13px}
+.plancard b{color:#8fd3ff}
+.plancard ol{margin:6px 0 0 20px;padding:0}
+.welcome{max-width:780px;margin:6vh auto 0;text-align:center;padding:0 10px}
+.welcome h1{font-size:34px;margin:0 0 6px;font-weight:800}
+.welcome h1 span{color:#56b6f7}
+.welcome p{color:#9db0c7;font-size:15px;margin:0 0 20px;line-height:1.5}
+.sugg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.sugg button{text-align:left;padding:12px 14px;background:#121b27;border:1px solid #243244;border-radius:12px;font-size:13.5px;line-height:1.4}
+.sugg button:hover{background:#182535;border-color:#2f5d9a}
+.sugg b{display:block;color:#8fd3ff;margin-bottom:2px}
+.setupcard{max-width:560px;margin:18px auto 0;text-align:left;background:#121b27;border:1px solid #2c435f;border-radius:14px;padding:16px 18px}
+.setupcard h3{margin:0 0 8px;font-size:16px;color:#fff}
+.setupcard ol{margin:0 0 12px 20px;padding:0;line-height:1.7;color:#c3d2e3;font-size:13.5px}
+/* approval, queue */
+#approval{margin:0 12px 8px;background:#1a2230;border:1px solid #c58a1a;border-radius:12px;padding:10px 12px;flex-shrink:0}
+#approval .atitle{font-weight:700;color:#ffd479;margin-bottom:5px}
+#approval pre{margin:0 0 8px;background:#0c121a;border:1px solid #2a3545;border-radius:8px;padding:8px;max-height:150px;overflow:auto;white-space:pre-wrap;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#c9d5e3}
+.arow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#approveAllWrap{font-size:12px;color:#b6c5d8;display:flex;align-items:center;gap:5px}
+#queueBar{margin:0 12px 6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:#9db0c7}
+.qchip{background:#1b2738;border:1px solid #2f4763;border-radius:999px;padding:3px 9px;display:flex;gap:6px;align-items:center}
+.qchip button{background:none;border:none;padding:0 2px;color:#8fa3bb}
+/* composer */
+#composer{flex-shrink:0;padding:8px 12px 10px;background:#0d131b;border-top:1px solid #222c3a}
+#attachRow{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+.att{display:flex;align-items:center;gap:6px;background:#16202c;border:1px solid #2a3a4c;border-radius:8px;padding:3px 7px;font-size:12px}
+.att img{height:34px;border-radius:5px}
+.att button{background:none;border:none;padding:0 3px;color:#8fa3bb}
+.cbox{display:flex;gap:7px;align-items:flex-end}
+#btnAttach{padding:8px 10px;font-size:17px;line-height:1}
+#input{flex:1;resize:none;min-height:42px;max-height:190px;line-height:1.45;background:#121a24}
+#input:focus{outline:none;border-color:#2f5d9a}
+#btnSend{padding:9px 15px;font-weight:700}
+.hintline{font-size:11px;color:#5e6f86;margin-top:5px;padding-left:2px}
+footer{display:flex;justify-content:space-between;gap:10px;padding:4px 12px;background:#0a0f15;border-top:1px solid #1a232e;font-size:11.5px;color:#7b8da3;white-space:nowrap;overflow:hidden}
+/* terminal */
+#term{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:min(640px,94vw);height:330px;background:#0a0e13;border:1px solid #33475f;border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.6);display:flex;flex-direction:column;z-index:30}
+.thead{display:flex;justify-content:space-between;align-items:center;padding:7px 11px;background:#141d29;border-bottom:1px solid #263446;border-radius:12px 12px 0 0;font-weight:700;font-size:12.5px;color:#9fc7ef}
+.thead small{font-weight:400;color:#7b8da3;margin-left:6px;word-break:break-all}
+.thead button{background:none;border:none;font-size:18px;padding:0 4px;color:#9fb0c6}
+#termOut{flex:1;margin:0;padding:9px 11px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.45;color:#c9d5e3}
+.tinput{display:flex;align-items:center;gap:7px;padding:7px 11px;border-top:1px solid #1c2632}
+.tinput span{color:#56b6f7;font-family:ui-monospace,Consolas,monospace;font-weight:700}
+.tinput input{flex:1;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;padding:5px 8px;background:#0e141c}
+/* modals */
+.modal{position:fixed;inset:0;background:rgba(3,7,12,.72);display:flex;align-items:center;justify-content:center;z-index:40;padding:16px}
+.card{background:#111923;border:1px solid #2a3a4e;border-radius:16px;padding:18px 20px;width:min(620px,96vw);max-height:92vh;overflow:auto;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.card h2{margin:0 0 4px;font-size:20px}
+.card .sub{color:#8fa3bb;font-size:12.5px;margin-bottom:12px;line-height:1.45}
+.field{display:flex;flex-direction:column;gap:4px;margin:9px 0;font-size:12.5px;color:#a9bacd}
+.field input,.field select,.field textarea{padding:8px 10px;font-size:13.5px}
+.row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row2 > *{flex:1;min-width:0}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}
+.presets button{font-size:12px;padding:4px 9px}
+.checkrow{display:flex;align-items:center;gap:7px;margin:10px 0;font-size:13px;color:#c3d2e3}
+.checkrow input{width:auto}
+.modalfoot{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+.note{font-size:11.5px;color:#788a9f;line-height:1.45;margin-top:8px}
+#projList{height:210px;overflow:auto;border:1px solid #263446;border-radius:9px;background:#0b1118;margin:8px 0;padding:4px}
+.pentry{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:7px;cursor:pointer;font-size:13px}
+.pentry:hover{background:#172231}
+.pentry.file{opacity:.65;cursor:default}
+#toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#1b2a3f;border:1px solid #3b82f6;color:#e8f2ff;padding:8px 15px;border-radius:999px;font-size:12.5px;z-index:60;box-shadow:0 8px 24px rgba(0,0,0,.4);max-width:90vw}
+@media (max-width:880px){#side{width:190px;min-width:190px}.sugg{grid-template-columns:1fr}}
+</style></head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div class="brand">
+      <div class="logo">RealScript <b>Agent</b><i>Your friendly AI helper</i></div>
+    </div>
+    <button id="newchat" class="newbtn">＋ New chat</button>
+    <div class="side-label">Chat history</div>
+    <div id="chatlist"></div>
+    <div class="side-foot">
+      <button id="btnSettings">⚙ Settings &amp; API key</button>
+      <div class="who" id="providerInfo">Loading…</div>
+    </div>
+  </aside>
+  <main>
+    <header>
+      <div class="seg">
+        <button id="modeChat" class="segbtn on" title="Just talk with the AI">💬 Chat</button>
+        <button id="modeCode" class="segbtn" title="Let the AI build and edit files in a folder">💻 Code</button>
+      </div>
+      <button id="projectBtn" class="pill" title="Choose the project folder">📁 No folder</button>
+      <select id="permSel" title="How much the AI may do without asking">
+        <option value="plan">🧭 Plan (asks before edits)</option>
+        <option value="ask">🙋 Ask (asks before changes)</option>
+        <option value="auto">🤖 Auto (edits free, commands ask)</option>
+        <option value="full">🚀 Full Permission (builds everything)</option>
+      </select>
+      <div class="spacer"></div>
+      <select id="modelSel" title="AI model"><option value="">(no model)</option></select>
+      <button id="btnPreview" class="ghost" title="Show or hide the live app preview">▶ Preview</button>
+      <button id="btnTerm" class="ghost" title="Open the small terminal (F12)">⌨ F12</button>
+      <button id="btnSettings2" class="ghost" title="Settings">⚙</button>
+    </header>
+    <div id="chatTitleRow">
+      <input id="chatTitle" value="New chat" title="Chat name (click to rename)">
+      <span id="chatMeta"></span>
+      <button id="chatDelete" class="ghost" title="Delete this chat" style="padding:4px 8px">🗑</button>
+    </div>
+    <section id="previewPane" class="hidden">
+      <div class="ptop">
+        <span>▶ Preview</span>
+        <select id="previewSel" title="HTML file to preview"></select>
+        <button id="previewReload">⟳ Reload</button>
+        <button id="previewOpen" title="Open in the normal browser">↗ Open</button>
+        <span style="flex:1"></span>
+        <button id="previewClose">× Close</button>
+      </div>
+      <iframe id="previewFrame" title="App preview"></iframe>
+    </section>
+    <section id="chatwrap">
+      <div id="messages"></div>
+      <div id="approval" class="hidden">
+        <div class="atitle" id="approvalTitle">OK?</div>
+        <pre id="approvalDetail"></pre>
+        <div class="arow">
+          <button id="approveYes" class="primary">✓ Accept</button>
+          <button id="approveNo" class="danger">✕ Reject</button>
+          <label id="approveAllWrap"><input type="checkbox" id="approveAll"> Accept all file edits in this task</label>
+        </div>
+      </div>
+      <div id="queueBar" class="hidden"></div>
+      <div id="composer">
+        <div id="attachRow" class="hidden"></div>
+        <div class="cbox">
+          <button id="btnAttach" title="Add a picture or a file">📎</button>
+          <textarea id="input" rows="1" placeholder="Ask me anything…  (Enter = send, Shift+Enter = new line)"></textarea>
+          <button id="btnSend" class="primary">Send ➤</button>
+          <button id="btnStop" class="danger hidden">■ Stop</button>
+        </div>
+        <div class="hintline">Press <b>F12</b> for the small terminal. Drag files onto the chat to attach them.</div>
+      </div>
+    </section>
+    <footer>
+      <span id="status">Ready</span>
+      <span id="modeInfo"></span>
+    </footer>
+  </main>
+</div>
+
+<div id="term" class="hidden">
+  <div class="thead"><span>⌨ Terminal <small id="termCwd"></small></span><button id="termClose" title="Close (Esc)">×</button></div>
+  <pre id="termOut"></pre>
+  <div class="tinput"><span>$</span><input id="termIn" spellcheck="false" placeholder="Type a command and press Enter" autocomplete="off"></div>
+</div>
+
+<div id="settingsModal" class="modal hidden">
+  <div class="card">
+    <h2>⚙ Settings</h2>
+    <div class="sub">Use OpenAI, Anthropic (Claude), OpenRouter, Ollama or any compatible API. Your key stays on this computer.</div>
+    <div class="presets">
+      <button data-preset="openai">OpenAI</button>
+      <button data-preset="anthropic">Anthropic (Claude)</button>
+      <button data-preset="openrouter">OpenRouter</button>
+      <button data-preset="ollama">Ollama (local, no key)</button>
+    </div>
+    <div class="field">API type
+      <select id="setProvider">
+        <option value="openai">OpenAI-compatible (OpenAI, OpenRouter, Ollama, local…)</option>
+        <option value="anthropic">Anthropic-compatible (Claude)</option>
+      </select>
+    </div>
+    <div class="field">Base URL
+      <input id="setBase" spellcheck="false" placeholder="https://api.openai.com/v1">
+    </div>
+    <div class="field">API key
+      <input id="setKey" type="password" spellcheck="false" placeholder="Paste your API key here">
+    </div>
+    <div class="field">Model name
+      <div class="row2">
+        <input id="setModel" list="modelList" spellcheck="false" placeholder="Press Fetch models or type a model name">
+        <datalist id="modelList"></datalist>
+        <button id="btnFetchModels" style="flex:0 0 auto">⟳ Fetch models</button>
+      </div>
+      <span id="modelStatus" style="font-size:12px;color:#8fd3ff"></span>
+    </div>
+    <label class="checkrow"><input type="checkbox" id="setSearch"> Web search is always available (works even if the model has no search)</label>
+    <div class="field">Default permission in Code mode
+      <select id="setPerm">
+        <option value="plan">🧭 Plan – plan first, ask to accept edits</option>
+        <option value="ask">🙋 Ask – ask before every change</option>
+        <option value="auto">🤖 Auto – edits free, commands ask</option>
+        <option value="full">🚀 Full Permission – does everything, no asking</option>
+      </select>
+    </div>
+    <div class="modalfoot">
+      <button id="setClose">Close</button>
+      <button id="setSave" class="primary">Save</button>
+    </div>
+    <div class="note">Tip: pick OpenAI or Anthropic, paste your key, press <b>Fetch models</b>, choose a model and press Save. For Ollama or other local models, no key is needed.</div>
+  </div>
+</div>
+
+<div id="projectModal" class="modal hidden">
+  <div class="card">
+    <h2>📁 Choose a project folder</h2>
+    <div class="sub">Code mode works inside this folder. The AI can read and change files here. Pick an empty folder for a new project, or your RealScript folder.</div>
+    <div class="row2">
+      <input id="projPath" spellcheck="false" placeholder="C:/Users/me/MyGame">
+      <button id="projGo" style="flex:0 0 auto">Go</button>
+      <button id="projNew" style="flex:0 0 auto">Make folder</button>
+    </div>
+    <div id="projList"></div>
+    <div class="modalfoot">
+      <button id="projClose">Cancel</button>
+      <button id="projUse" class="primary">✓ Use this folder</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden"></div>
+<input type="file" id="fileIn" multiple hidden>
+<script>
+'use strict';
+/* ============================ state ============================ */
+var $ = function (id) { return document.getElementById(id); };
+var S = {
+  settings: { provider: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: '', model: '', search: true, mode: 'chat', permission: 'auto', project: '' },
+  meta: {}, chat: null, chats: [], busy: false, abort: false, queue: [],
+  attachments: [], mcp: {}, mcpTools: {}, mcpRid: 1,
+  knowledge: '', previewOpen: false, previewPath: '', approval: null, acceptAll: false,
+  termHistory: [], termPos: -1, models: [], projPath: ''
+};
+
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function toast(msg) {
+  var t = $('toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast._t); toast._t = setTimeout(function () { t.classList.add('hidden'); }, 2600);
+}
+function setStatus(s) { $('status').textContent = s; }
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+function shortText(s, n) {
+  s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim();
+  return s.length > n ? s.slice(0, n) + '…' : s;
+}
+function fmtDate(ms) {
+  if (!ms) return '';
+  var d = new Date(ms), now = new Date();
+  var same = d.toDateString() === now.toDateString();
+  return same ? d.toTimeString().slice(0, 5) : (d.getMonth() + 1) + '/' + d.getDate();
+}
+async function api(path, body) {
+  var opt = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  var r = await fetch(path, opt);
+  var t = await r.text();
+  var j;
+  try { j = JSON.parse(t); } catch (e) { throw new Error('The Agent server gave a bad answer. Is RealScript Agent still open?'); }
+  if (j && j.error && typeof j.error === 'string') throw new Error(j.error);
+  return j;
+}
+
+/* ============================ markdown ============================ */
+function md(text) {
+  if (!text) return '';
+  var parts = String(text).split('```');
+  var out = '';
+  for (var i = 0; i < parts.length; i++) {
+    if (i % 2 === 1) {
+      var code = parts[i], lang = '';
+      var nl = code.indexOf('\n');
+      if (nl >= 0 && /^[\w+#.-]*$/.test(code.slice(0, nl).trim())) { lang = code.slice(0, nl).trim(); code = code.slice(nl + 1); }
+      out += '<div class="codeblk"><div class="codetop"><span>' + escapeHtml(lang || 'code') + '</span><button class="copybtn" data-code="' + encodeURIComponent(code) + '">Copy</button></div><pre>' + escapeHtml(code) + '</pre></div>';
+    } else {
+      var s = escapeHtml(parts[i]);
+      s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+      s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+      s = s.replace(/\n/g, '<br>');
+      out += s;
+    }
+  }
+  return out;
+}
+
+/* ============================ chat history ============================ */
+function newChatObj() {
+  return { id: 'c' + uid(), name: 'New chat', created: Date.now(), updated: Date.now(), turns: [], plan: null };
+}
+function ensureChatShape(c) {
+  if (!c.turns) c.turns = [];
+  if (!c.id) c.id = 'c' + uid();
+  if (!c.name) c.name = 'New chat';
+  return c;
+}
+async function saveChat() {
+  if (!S.chat) return;
+  S.chat.updated = Date.now();
+  try { await api('/api/chat', S.chat); } catch (e) { /* keep working */ }
+}
+async function refreshChatList() {
+  try { S.chats = await api('/api/chats'); } catch (e) { S.chats = []; }
+  S.chats.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+  renderChats();
+}
+function renderChats() {
+  var box = $('chatlist');
+  box.innerHTML = '';
+  S.chats.forEach(function (c) {
+    var d = document.createElement('div');
+    d.className = 'chatitem' + (S.chat && S.chat.id === c.id ? ' on' : '');
+    d.innerHTML = '<span class="nm">💬 ' + escapeHtml(c.name || 'Chat') + '</span><span class="tm">' + escapeHtml(fmtDate(c.updated)) + '</span><button class="del" title="Delete">×</button>';
+    d.addEventListener('click', async function (ev) {
+      if (ev.target && ev.target.classList.contains('del')) {
+        ev.stopPropagation();
+        if (!confirm('Delete the chat "' + (c.name || 'Chat') + '"?')) return;
+        try { await api('/api/chat/delete', { id: c.id }); } catch (e) { toast(e.message); return; }
+        if (S.chat && S.chat.id === c.id) { await startNewChat(); }
+        await refreshChatList();
+        return;
+      }
+      if (S.busy) { toast('Wait for the task to finish, or press Stop.'); return; }
+      if (S.chat && S.chat.id === c.id) return;
+      try {
+        var full = await api('/api/chat?id=' + encodeURIComponent(c.id));
+        S.chat = ensureChatShape(full);
+        renderAll();
+      } catch (e) { toast(e.message); }
+    });
+    box.appendChild(d);
+  });
+}
+async function startNewChat() {
+  S.chat = newChatObj(); S.acceptAll = false; S.queue = [];
+  renderAll();
+  await saveChat();
+  await refreshChatList();
+}
+async function openLastChat() {
+  await refreshChatList();
+  if (S.chats.length) {
+    try {
+      var full = await api('/api/chat?id=' + encodeURIComponent(S.chats[0].id));
+      S.chat = ensureChatShape(full); return;
+    } catch (e) { /* fall through */ }
+  }
+  S.chat = newChatObj();
+}
+
+/* ============================ render chat ============================ */
+function renderAll() { renderHeader(); renderMessages(); renderQueue(); updateBusy(); renderChatTitle(); }
+function renderChatTitle() {
+  if (!S.chat) return;
+  $('chatTitle').value = S.chat.name || 'New chat';
+  var n = (S.chat.turns || []).length;
+  $('chatMeta').textContent = n ? (n + ' message' + (n === 1 ? '' : 's')) : 'New chat';
+}
+function welcomeHtml() {
+  var noKey = !(S.settings.apiKey || '').trim() && !/localhost|127\.0\.0\.1/i.test(S.settings.baseUrl || '');
+  var h = '<div class="welcome">';
+  h += '<h1>RealScript <span>Agent</span></h1>';
+  h += '<p>Your friendly AI helper for questions, RealScript games, apps and anything you want to build. Pick a chat mode below or just type.</p>';
+  if (noKey) {
+    h += '<div class="setupcard"><h3>👋 First, add your AI key (1 minute)</h3><ol>' +
+      '<li>Click <b>⚙ Settings &amp; API key</b> at the bottom left.</li>' +
+      '<li>Pick <b>OpenAI</b> or <b>Anthropic (Claude)</b> (or Ollama for local).</li>' +
+      '<li>Paste your API key and press <b>Fetch models</b>.</li>' +
+      '<li>Pick a model and press <b>Save</b>. Then come back and say hi!</li></ol>' +
+      '<button class="primary" data-act="settings">⚙ Open Settings</button></div>';
+  }
+  h += '<div class="sugg">' +
+    '<button data-suggest="Make a Pong game in RealScript and check that it has no mistakes."><b>🎮 Make a game</b>Make a Pong game in RealScript</button>' +
+    '<button data-suggest="Make a colorful website about space in HTML in my project folder and show me a preview."><b>🌐 Make a website</b>Make a colorful space website</button>' +
+    '<button data-suggest="Teach me RealScript in 5 simple steps for a kid."><b>📚 Learn RealScript</b>Teach me RealScript simply</button>' +
+    '<button data-suggest="Explain what you can do, what the buttons do, and how the modes work."><b>🤖 What can you do?</b>Explain everything about you</button>' +
+  '</div></div>';
+  return h;
+}
+function renderMessages() {
+  var box = $('messages');
+  var near = box.scrollHeight - box.scrollTop - box.clientHeight < 140;
+  if (!S.chat) { box.innerHTML = ''; return; }
+  var h = '';
+  if ((S.chat.plan && S.chat.plan.length)) {
+    h += '<div class="plancard"><b>🧭 Plan</b><ol>';
+    S.chat.plan.forEach(function (st) { h += '<li>' + escapeHtml(st) + '</li>'; });
+    h += '</ol></div>';
+  }
+  if (!S.chat.turns.length) {
+    h += welcomeHtml();
+  } else {
+    h += '<div class="msgwrap">';
+    S.chat.turns.forEach(function (t) {
+      if (t.role === 'user') {
+        h += '<div class="bubble user"><div class="who-line">You</div>';
+        h += '<div>' + md(t.text || '') + '</div>';
+        if ((t.images && t.images.length) || (t.files && t.files.length)) {
+          h += '<div class="attach-chips">';
+          (t.images || []).forEach(function (im) { h += '<img src="' + escapeHtml(im) + '" alt="attached picture">'; });
+          (t.files || []).forEach(function (f) { h += '<span class="chip">📄 ' + escapeHtml(f.name) + '</span>'; });
+          h += '</div>';
+        }
+        h += '</div>';
+      } else if (t.role === 'assistant') {
+        h += '<div class="bubble assistant' + (t.error ? ' err' : '') + '"><div class="who-line">RealScript Agent</div>' + md(t.text || '') + '</div>';
+      } else if (t.role === 'tool') {
+        var out = String(t.content == null ? '' : t.content);
+        var first = out.split('\n')[0].slice(0, 90);
+        h += '<details class="toolcard"><summary>🔧 ' + escapeHtml(t.name) + ' — ' + escapeHtml(first || 'done') + '</summary><pre>' + escapeHtml(out) + '</pre></details>';
+      }
+    });
+    h += '</div>';
+  }
+  box.innerHTML = h;
+  if (near || !S.chat.turns.length) box.scrollTop = box.scrollHeight;
+}
+function appendOptimisticUser() { /* kept for clarity; renderMessages handles it */ }
+
+/* ============================ header and settings UI ============================ */
+function renderModelSelect() {
+  var sel = $('modelSel');
+  var cur = (S.settings.model || '').trim();
+  var list = S.models.slice();
+  if (cur && list.indexOf(cur) < 0) list.unshift(cur);
+  if (!list.length) { sel.innerHTML = '<option value="">(pick a model in Settings)</option>'; return; }
+  sel.innerHTML = list.map(function (m) { return '<option value="' + escapeHtml(m) + '"' + (m === cur ? ' selected' : '') + '>' + escapeHtml(m) + '</option>'; }).join('');
+}
+function renderHeader() {
+  var cfg = S.settings;
+  $('modeChat').classList.toggle('on', cfg.mode !== 'code');
+  $('modeCode').classList.toggle('on', cfg.mode === 'code');
+  $('projectBtn').textContent = cfg.project ? ('📁 ' + shortText(cfg.project.replace(/\\/g, '/').split('/').filter(Boolean).slice(-1)[0] || cfg.project, 20)) : '📁 No folder';
+  $('projectBtn').title = cfg.project || 'Choose the project folder';
+  $('projectBtn').style.display = cfg.mode === 'code' ? '' : 'none';
+  $('permSel').style.display = cfg.mode === 'code' ? '' : 'none';
+  $('permSel').value = cfg.permission || 'auto';
+  $('btnPreview').style.display = cfg.mode === 'code' ? '' : 'none';
+  renderModelSelect();
+  var provName = cfg.provider === 'anthropic' ? 'Anthropic-compatible' : 'OpenAI-compatible';
+  $('providerInfo').textContent = provName + ' · ' + (cfg.model || 'no model') + ((cfg.apiKey || '').trim() || /localhost|127\.0\.0\.1/i.test(cfg.baseUrl || '') ? '' : ' · needs API key');
+  $('modeInfo').textContent = (cfg.mode === 'code' ? 'Code mode' : 'Chat mode') + ' · ' + ({ plan: 'Plan', ask: 'Ask', auto: 'Auto', full: 'Full Permission' }[cfg.permission || 'auto'] || '') + (S.mcpTools && Object.keys(S.mcpTools).length ? ' · MCP: ' + Object.keys(S.mcpTools).length + ' tool(s)' : '');
+  $('termCwd').textContent = cfg.project || S.meta.cwd || '';
+}
+async function saveSettings() {
+  try { await api('/api/settings', S.settings); } catch (e) { toast('Could not save settings: ' + e.message); }
+  renderHeader();
+}
+function fillSettingsForm() {
+  var c = S.settings;
+  $('setProvider').value = c.provider === 'anthropic' ? 'anthropic' : 'openai';
+  $('setBase').value = c.baseUrl || '';
+  $('setKey').value = c.apiKey || '';
+  $('setModel').value = c.model || '';
+  $('setSearch').checked = !!c.search;
+  $('setPerm').value = c.permission || 'auto';
+  $('modelList').innerHTML = S.models.map(function (m) { return '<option value="' + escapeHtml(m) + '">'; }).join('');
+  $('modelStatus').textContent = '';
+}
+function openSettings() { fillSettingsForm(); $('settingsModal').classList.remove('hidden'); }
+function closeSettings() { $('settingsModal').classList.add('hidden'); }
+function readSettingsForm() {
+  S.settings.provider = $('setProvider').value;
+  S.settings.baseUrl = $('setBase').value.trim();
+  S.settings.apiKey = $('setKey').value.trim();
+  S.settings.model = $('setModel').value.trim();
+  S.settings.search = $('setSearch').checked;
+  S.settings.permission = $('setPerm').value;
+}
+var PRESETS = {
+  openai: { provider: 'openai', baseUrl: 'https://api.openai.com/v1' },
+  anthropic: { provider: 'anthropic', baseUrl: 'https://api.anthropic.com/v1' },
+  openrouter: { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1' },
+  ollama: { provider: 'openai', baseUrl: 'http://localhost:11434/v1' }
+};
+async function fetchModels() {
+  readSettingsForm();
+  await saveSettings();
+  $('modelStatus').textContent = 'Loading models…';
+  try {
+    var j = await api('/api/models');
+    if (j && j.error) {
+      var msg = typeof j.error === 'string' ? j.error : (j.error.message || 'The API refused the model list.');
+      $('modelStatus').textContent = '⚠️ ' + msg;
+      return;
+    }
+    var arr = j.data || j.models || (Array.isArray(j) ? j : []);
+    var ids = [];
+    arr.forEach(function (x) {
+      var id = typeof x === 'string' ? x : (x.id || x.name || '');
+      if (id && ids.indexOf(id) < 0) ids.push(id);
+    });
+    ids.sort();
+    S.models = ids;
+    $('modelList').innerHTML = ids.map(function (m) { return '<option value="' + escapeHtml(m) + '">'; }).join('');
+    $('modelStatus').textContent = ids.length ? ('✓ Loaded ' + ids.length + ' models. Pick one in the Model name box.') : 'The API sent no models. Type the model name by hand.';
+    if (ids.length && !$('setModel').value.trim() && !$('setModel').value) $('setModel').value = ids[0];
+    renderModelSelect();
+  } catch (e) {
+    $('modelStatus').textContent = '⚠️ ' + e.message;
+  }
+}
+
+/* ============================ modes and project folder ============================ */
+async function setMode(mode) {
+  if (mode === 'code' && !(S.settings.project || '').trim()) {
+    openProjectModal(true);
+    return;
+  }
+  S.settings.mode = mode;
+  await saveSettings();
+  renderAll();
+}
+function renderProjectList(data, path) {
+  S.projPath = data.path || path || '';
+  $('projPath').value = S.projPath;
+  var box = $('projList');
+  box.innerHTML = '';
+  var up = document.createElement('div');
+  up.className = 'pentry'; up.innerHTML = '⬆ <span>.. (go up)</span>';
+  up.addEventListener('click', function () {
+    var p = S.projPath.replace(/\\/g, '/');
+    p = p.replace(/\/+$/, '');
+    var i = p.lastIndexOf('/');
+    var parent = i > 0 ? p.slice(0, i) : (i === 0 ? '/' : p);
+    if (/^[A-Za-z]:$/.test(parent)) parent += '/';
+    loadProjectList(parent);
+  });
+  box.appendChild(up);
+  (data.entries || []).forEach(function (e) {
+    var d = document.createElement('div');
+    d.className = 'pentry' + (e.dir ? '' : ' file');
+    d.innerHTML = (e.dir ? '📁 ' : '📄 ') + '<span>' + escapeHtml(e.name) + '</span>';
+    if (e.dir) d.addEventListener('click', function () { loadProjectList((S.projPath.replace(/\/+$/, '')) + '/' + e.name); });
+    box.appendChild(d);
+  });
+  if (!(data.entries || []).length) {
+    var empty = document.createElement('div'); empty.className = 'pentry file'; empty.textContent = '(empty folder)'; box.appendChild(empty);
+  }
+}
+async function loadProjectList(path) {
+  try {
+    var data = await api('/api/fs/list', { path: path || '' });
+    renderProjectList(data, path);
+  } catch (e) { toast(e.message); }
+}
+function openProjectModal(forCode) {
+  $('projectModal').classList.remove('hidden');
+  loadProjectList(S.settings.project || '');
+  $('projectModal').dataset.forCode = forCode ? '1' : '';
+}
+async function useProjectFolder(folder) {
+  var data = await api('/api/fs/list', { path: folder });
+  S.settings.project = data.path;
+  await saveSettings();
+  closeProjectModal();
+  if ($('projectModal').dataset.forCode === '1' || S.settings.mode === 'code') {
+    S.settings.mode = 'code';
+    await saveSettings();
+  }
+  renderAll();
+  scanPreviewFiles();
+  toast('Project folder: ' + data.path);
+}
+function closeProjectModal() { $('projectModal').classList.add('hidden'); }
+
+/* ============================ preview ============================ */
+async function scanPreviewFiles() {
+  var sel = $('previewSel');
+  sel.innerHTML = '';
+  if (!S.settings.project) return;
+  try {
+    var data = await api('/api/fs/list', { path: '' });
+    var files = (data.entries || []).filter(function (e) { return !e.dir && /\.(html|htm)$/i.test(e.name); }).map(function (e) { return e.name; });
+    if (!files.length) files = ['index.html'];
+    sel.innerHTML = files.map(function (f) { return '<option value="' + escapeHtml(f) + '">' + escapeHtml(f) + '</option>'; }).join('');
+    if (S.previewPath && files.indexOf(S.previewPath) < 0 && /\.html?$/i.test(S.previewPath)) sel.insertAdjacentHTML('afterbegin', '<option value="' + escapeHtml(S.previewPath) + '">' + escapeHtml(S.previewPath) + '</option>');
+  } catch (e) { sel.innerHTML = '<option value="index.html">index.html</option>'; }
+}
+function previewUrl(path) {
+  return '/preview/' + String(path || 'index.html').split('/').filter(Boolean).map(encodeURIComponent).join('/') + '?t=' + Date.now();
+}
+async function showPreview(path) {
+  if (!S.settings.project) { toast('Choose a project folder first.'); return false; }
+  S.previewPath = path || 'index.html';
+  S.previewOpen = true;
+  $('previewPane').classList.remove('hidden');
+  await scanPreviewFiles();
+  if ($('previewSel').querySelector('option[value="' + S.previewPath.replace(/"/g, '\\"') + '"]')) $('previewSel').value = S.previewPath;
+  $('previewFrame').src = previewUrl(S.previewPath);
+  $('btnPreview').textContent = '▼ Preview';
+  return true;
+}
+function reloadPreview() {
+  if (!S.previewOpen) return;
+  $('previewFrame').src = previewUrl(S.previewPath);
+}
+function closePreview() {
+  S.previewOpen = false;
+  $('previewPane').classList.add('hidden');
+  $('previewFrame').src = 'about:blank';
+  $('btnPreview').textContent = '▶ Preview';
+}
+async function togglePreview() {
+  if (S.previewOpen) { closePreview(); return; }
+  if (!S.settings.project) { openProjectModal(false); return; }
+  await showPreview(S.previewPath || $('previewSel').value || 'index.html');
+}
+function maybeReloadPreview(path) {
+  if (!S.previewOpen || !path) return;
+  var p = String(path).replace(/\\/g, '/');
+  if (S.previewPath && (p === S.previewPath || p.endsWith('/' + S.previewPath) || /\.(html?|css|js)$/i.test(p))) {
+    setTimeout(reloadPreview, 120);
+  }
+}
+
+/* ============================ attachments ============================ */
+function renderAttachments() {
+  var row = $('attachRow');
+  if (!S.attachments.length) { row.classList.add('hidden'); row.innerHTML = ''; return; }
+  row.classList.remove('hidden');
+  row.innerHTML = S.attachments.map(function (a, i) {
+    if (a.image) return '<div class="att"><img src="' + escapeHtml(a.image) + '" alt=""><span>' + escapeHtml(a.name) + '</span><button data-i="' + i + '">×</button></div>';
+    return '<div class="att"><span>📄 ' + escapeHtml(a.name) + '</span><button data-i="' + i + '">×</button></div>';
+  }).join('');
+  row.querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () { S.attachments.splice(+b.dataset.i, 1); renderAttachments(); });
+  });
+}
+function readAsDataURL(file) {
+  return new Promise(function (resolve, reject) {
+    var r = new FileReader();
+    r.onload = function () { resolve(String(r.result)); };
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+async function addFiles(files) {
+  for (var i = 0; i < files.length; i++) {
+    var f = files[i];
+    if (!f) continue;
+    if (f.size > 8 * 1024 * 1024) { toast(f.name + ' is too big (max 8 MB).'); continue; }
+    if (/^image\//i.test(f.type || '') || /\.(png|jpe?g|gif|webp)$/i.test(f.name)) {
+      try { var url = await readAsDataURL(f); S.attachments.push({ name: f.name, image: url }); } catch (e) { toast('Could not read ' + f.name); }
+    } else {
+      try {
+        var text = await f.text();
+        if (text.length > 200000) text = text.slice(0, 200000) + '\n…(file was cut)';
+        S.attachments.push({ name: f.name, content: text });
+      } catch (e) { toast('Could not read ' + f.name); }
+    }
+  }
+  renderAttachments();
+}
+
+/* ============================ queue and busy state ============================ */
+function renderQueue() {
+  var bar = $('queueBar');
+  if (!S.queue.length) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+  bar.classList.remove('hidden');
+  bar.innerHTML = '<span>⏳ Next in queue:</span>' + S.queue.map(function (q, i) {
+    return '<span class="qchip">' + escapeHtml(shortText(q.text || 'attachment', 36)) + ' <button data-i="' + i + '" title="Remove">×</button></span>';
+  }).join('');
+  bar.querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () { S.queue.splice(+b.dataset.i, 1); renderQueue(); });
+  });
+}
+function updateBusy() {
+  $('btnStop').classList.toggle('hidden', !S.busy);
+  $('btnSend').classList.toggle('hidden', S.busy);
+  $('input').placeholder = S.busy ? 'Type a message to add it to the queue…' : 'Ask me anything…  (Enter = send, Shift+Enter = new line)';
+  if (!S.busy) { $('status').textContent = $('status').textContent === 'Working…' ? 'Ready' : $('status').textContent; }
+}
+
+/* ============================ approval ============================ */
+function needsApproval(kind) {
+  var p = S.settings.permission || 'auto';
+  if (p === 'full') return false;
+  if (p === 'plan' || p === 'ask') return true;
+  if (p === 'auto') return kind === 'command';
+  return true;
+}
+function requestApproval(kind, title, detail) {
+  if (!needsApproval(kind)) return Promise.resolve(true);
+  if (kind === 'edit' && S.acceptAll) return Promise.resolve(true);
+  return new Promise(function (resolve) {
+    $('approvalTitle').textContent = title;
+    $('approvalDetail').textContent = detail || '';
+    $('approveAllWrap').style.display = kind === 'edit' ? '' : 'none';
+    $('approveAll').checked = false;
+    $('approval').classList.remove('hidden');
+    S.approval = { resolve: resolve, kind: kind };
+    setStatus('Waiting for your OK…');
+    $('approval').scrollIntoView({ block: 'nearest' });
+  });
+}
+function answerApproval(ok) {
+  if (!S.approval) return;
+  var p = S.approval;
+  S.approval = null;
+  if (ok && p.kind === 'edit' && $('approveAll').checked) S.acceptAll = true;
+  $('approval').classList.add('hidden');
+  p.resolve(ok);
+}
+
+/* ============================ tools ============================ */
+function webSearchDef() {
+  return { name: 'web_search', description: 'Search the web with Bing. Use it for news, current facts, prices, links and anything you are not sure about.', parameters: { type: 'object', properties: { query: { type: 'string', description: 'What to search for' } }, required: ['query'] } };
+}
+function connectMcpDef() {
+  return { name: 'connect_mcp', description: 'Connect to an MCP server. Give a start command (for example "npx -y @modelcontextprotocol/server-filesystem C:/Users/me/Projects") or a http(s) URL of a remote MCP server. Do this when the user asks to connect to an MCP server.', parameters: { type: 'object', properties: { server: { type: 'string', description: 'The MCP server command or URL' } }, required: ['server'] } };
+}
+function toolDefs() {
+  var t = [];
+  if (S.settings.mode === 'code') {
+    t.push({ name: 'read_file', description: 'Read a text file in the project folder, or a web link (http/https). Always read a file before editing it.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } });
+    t.push({ name: 'write_file', description: 'Create a new file or replace a whole file in the project folder with the text you give.', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] } });
+    t.push({ name: 'edit_file', description: 'Change part of a file: replace old_text with new_text. old_text must match the file exactly.', parameters: { type: 'object', properties: { path: { type: 'string' }, old_text: { type: 'string' }, new_text: { type: 'string' } }, required: ['path', 'old_text', 'new_text'] } });
+    t.push({ name: 'list_files', description: 'List the files and folders in the project folder (or a sub folder).', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: [] } });
+    t.push({ name: 'run_command', description: 'Run a terminal command in the project folder and get the output. Use it to check RealScript code ("realscript check file.rs"), list files, or test programs.', parameters: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } });
+    t.push({ name: 'preview_file', description: 'Show an HTML file of the project in the Preview pane at the top so the user can test the app.', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] } });
+    t.push({ name: 'update_plan', description: 'Show the user a short plan (steps) before doing work. Use it in Plan mode and for big jobs.', parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'string' } } }, required: ['steps'] } });
+  }
+  if (S.settings.search) t.push(webSearchDef());
+  t.push(connectMcpDef());
+  Object.keys(S.mcpTools).forEach(function (fname) {
+    var info = S.mcpTools[fname];
+    var schema = (info.schema && info.schema.type === 'object') ? info.schema : { type: 'object', properties: {} };
+    t.push({ name: fname, description: 'MCP tool "' + info.toolName + '" from server ' + info.server + '. ' + (info.desc || ''), parameters: schema });
+  });
+  return t;
+}
+
+function safeParseArgs(a) {
+  if (a && typeof a === 'object') return a;
+  if (!a) return {};
+  try { var j = JSON.parse(a); return (j && typeof j === 'object') ? j : {}; } catch (e) { return {}; }
+}
+async function mcpStdioRpc(id, method, params) {
+  var reqId = ++S.mcpRid;
+  var line = JSON.stringify({ jsonrpc: '2.0', id: reqId, method: method, params: params || {} });
+  var r = await api('/api/mcp/send', { id: id, line: line });
+  var lines = String(r.lines || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+  var last = null;
+  for (var i = 0; i < lines.length; i++) {
+    try {
+      var j = JSON.parse(lines[i]);
+      if (j && j.id === reqId) return j;
+      if (j && (j.result !== undefined || j.error !== undefined)) last = j;
+    } catch (e) { /* skip logs */ }
+  }
+  if (last) return last;
+  throw new Error('The MCP server did not answer.');
+}
+async function mcpStdioNotify(id, method, params) {
+  var line = JSON.stringify({ jsonrpc: '2.0', method: method, params: params || {} });
+  try { await api('/api/mcp/send', { id: id, line: line }); } catch (e) { /* ignore */ }
+}
+async function mcpHttpRpc(url, method, params, notify) {
+  var req = notify ? { jsonrpc: '2.0', method: method, params: params || {} } : { jsonrpc: '2.0', id: ++S.mcpRid, method: method, params: params || {} };
+  var r = await fetch('/api/mcp/http?url=' + encodeURIComponent(url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(req) });
+  var txt = await r.text();
+  if (/^event:/m.test(txt)) {
+    var dl = txt.split('\n').filter(function (l) { return l.indexOf('data:') === 0; }).map(function (l) { return l.slice(5).trim(); });
+    if (dl.length) txt = dl[dl.length - 1];
+  }
+  if (!txt.trim()) return notify ? {} : {};
+  try { return JSON.parse(txt); } catch (e) { return { raw: txt }; }
+}
+function registerMcpTools(key, serverLabel, tools, callFn) {
+  var names = [];
+  (tools || []).forEach(function (t, i) {
+    var clean = String(t.name || ('tool' + i)).replace(/[^A-Za-z0-9_]/g, '_');
+    var fname = ('mcp_' + key + '_' + clean).replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60);
+    while (S.mcpTools[fname]) fname = fname.slice(0, 55) + '_' + (++S.mcpNextTool || 1);
+    S.mcpTools[fname] = { key: key, toolName: t.name, desc: t.description || '', schema: t.inputSchema || t.parameters, call: callFn };
+    names.push(String(t.name));
+  });
+  return names;
+}
+var S_nextTool = 0;
+Object.defineProperty(S, 'mcpNextTool', { get: function () { return S_nextTool; }, set: function (v) { S_nextTool = v; } });
+async function connectMcp(spec) {
+  spec = String(spec || '').trim();
+  if (!spec) return 'No MCP server command or URL was given.';
+  if (/^https?:\/\//i.test(spec)) {
+    var initR = await mcpHttpRpc(spec, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'RealScript Agent', version: '1.9.0' } }, false);
+    if (initR && initR.error) return 'MCP error: ' + (initR.error.message || JSON.stringify(initR.error));
+    try { await mcpHttpRpc(spec, 'notifications/initialized', {}, true); } catch (e) { /* ok */ }
+    var listR = await mcpHttpRpc(spec, 'tools/list', {}, false);
+    if (listR && listR.error) return 'MCP error: ' + (listR.error.message || JSON.stringify(listR.error));
+    var srvKey = 'h' + (++S.mcpNextTool);
+    var callHttp = async function (toolName, args) {
+      var rr = await mcpHttpRpc(spec, 'tools/call', { name: toolName, arguments: args || {} }, false);
+      return mcpResultText(rr);
+    };
+    var names = registerMcpTools(srvKey, spec, (listR && listR.result && listR.result.tools) || [], callHttp);
+    S.mcp[srvKey] = { id: srvKey, spec: spec, url: spec, tools: names };
+    renderHeader();
+    return 'Connected to MCP server ' + spec + '. Tools: ' + (names.join(', ') || '(none)') + '. These tools are now available as functions named mcp_' + srvKey + '_...';
+  }
+  var r = await api('/api/mcp/start', { cmd: spec });
+  var id = r.id, srvKey2 = 's' + id;
+  var init = await mcpStdioRpc(id, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'RealScript Agent', version: '1.9.0' } });
+  if (init && init.error) return 'MCP error: ' + (init.error.message || JSON.stringify(init.error));
+  await mcpStdioNotify(id, 'notifications/initialized', {});
+  var list = await mcpStdioRpc(id, 'tools/list', {});
+  if (list && list.error) return 'MCP error: ' + (list.error.message || JSON.stringify(list.error));
+  var callStdio = async function (toolName, args) {
+    var rr = await mcpStdioRpc(id, 'tools/call', { name: toolName, arguments: args || {} });
+    return mcpResultText(rr);
+  };
+  var names2 = registerMcpTools(srvKey2, spec, (list && list.result && list.result.tools) || [], callStdio);
+  S.mcp[srvKey2] = { id: id, spec: spec, tools: names2 };
+  renderHeader();
+  return 'Connected to MCP server. Tools: ' + (names2.join(', ') || '(none)') + '. They are now available as functions named mcp_' + srvKey2 + '_...';
+}
+function mcpResultText(rr) {
+  if (!rr) return '(no reply)';
+  if (rr.error) return 'MCP error: ' + (rr.error.message || JSON.stringify(rr.error));
+  var res = rr.result;
+  if (!res) return JSON.stringify(rr);
+  if (Array.isArray(res.content)) {
+    var parts = res.content.map(function (c) {
+      if (c && c.type === 'text') return c.text;
+      if (c && c.type === 'image') return '[image]';
+      return JSON.stringify(c);
+    });
+    var txt = parts.join('\n');
+    if (res.isError) txt = 'Error: ' + txt;
+    return txt;
+  }
+  return JSON.stringify(res);
+}
+
+async function runTool(name, args) {
+  args = safeParseArgs(args);
+  if (name === 'read_file') {
+    var r = await api('/api/fs/read', { path: String(args.path || '') });
+    var c = String(r.content == null ? '' : r.content);
+    if (c.length > 60000) c = c.slice(0, 60000) + '\n…(file is longer, it was cut)';
+    return c || '(empty file)';
+  }
+  if (name === 'list_files') {
+    var lr = await api('/api/fs/list', { path: String(args.path || '') });
+    var ents = (lr.entries || []).map(function (e) { return (e.dir ? '📁 ' : '📄 ') + e.name; });
+    return 'Folder ' + lr.path + ':\n' + (ents.join('\n') || '(empty)');
+  }
+  if (name === 'write_file') {
+    var path = String(args.path || '').trim();
+    var content = String(args.content == null ? '' : args.content);
+    if (!path) return 'Error: no file path was given.';
+    var okw = await requestApproval('edit', 'Write file: ' + path, shortText(content, 1600) || '(empty file)');
+    if (!okw) return 'The user rejected this edit. Do not write that file.';
+    var wr = await api('/api/fs/write', { path: path, content: content });
+    maybeReloadPreview(wr.path);
+    return 'Saved ' + wr.bytes + ' bytes to ' + wr.path;
+  }
+  if (name === 'edit_file') {
+    var ep = String(args.path || '').trim();
+    var oldT = String(args.old_text == null ? '' : args.old_text);
+    var newT = String(args.new_text == null ? '' : args.new_text);
+    if (!ep) return 'Error: no file path was given.';
+    if (!oldT) return 'Error: old_text is empty. Give the exact text to replace.';
+    var rd = await api('/api/fs/read', { path: ep });
+    var cur = String(rd.content == null ? '' : rd.content);
+    if (cur.indexOf(oldT) < 0) return 'Error: old_text was not found in ' + ep + '. Read the file again and copy the exact text.';
+    var count = cur.split(oldT).length - 1;
+    var next = count > 1 ? cur.split(oldT).join(newT) : cur.replace(oldT, newT);
+    var oke = await requestApproval('edit', 'Edit file: ' + ep, 'Replace ' + count + ' place(s):\n- ' + shortText(oldT, 500) + '\n+ ' + shortText(newT, 500));
+    if (!oke) return 'The user rejected this edit. Do not change that file.';
+    var wrs = await api('/api/fs/write', { path: ep, content: next });
+    maybeReloadPreview(wrs.path);
+    return 'Edited ' + wrs.path + ' (' + count + ' place' + (count === 1 ? '' : 's') + ' changed).';
+  }
+  if (name === 'run_command') {
+    var command = String(args.command || '').trim();
+    if (!command) return 'Error: command is empty.';
+    var okc = await requestApproval('command', 'Run command', command);
+    if (!okc) return 'The user rejected that command.';
+    setStatus('Running: ' + shortText(command, 50));
+    var rr = await api('/api/run', { command: command });
+    var out = String(rr.output == null ? '' : rr.output).replace(/\s+$/, '');
+    if (out.length > 30000) out = out.slice(0, 30000) + '\n…(output was cut)';
+    return 'Exit code ' + rr.code + (out ? '\n' + out : '\n(no output)');
+  }
+  if (name === 'preview_file') {
+    var pp = String(args.path || 'index.html').trim() || 'index.html';
+    var shown = await showPreview(pp);
+    if (!shown) return 'I could not open the preview. Ask the user to choose a project folder.';
+    return 'The Preview pane at the top now shows ' + pp + '. Tell the user they can test the app there.';
+  }
+  if (name === 'update_plan') {
+    var steps = Array.isArray(args.steps) ? args.steps.map(String) : String(args.steps || '').split('\n').map(function (s) { return s.trim(); }).filter(Boolean);
+    S.chat.plan = steps;
+    renderMessages();
+    await saveChat();
+    return 'Plan shown to the user:\n' + steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n');
+  }
+  if (name === 'web_search') {
+    var q = String(args.query || '').trim();
+    if (!q) return 'Error: query is empty.';
+    setStatus('Searching the web…');
+    var sr = await api('/api/websearch', { q: q });
+    var list = sr.results || [];
+    if (!list.length) return 'No web results were found for "' + q + '".';
+    return 'Web results for "' + q + '":\n' + list.map(function (x, i) { return (i + 1) + '. ' + x.title + '\n   ' + x.url + '\n   ' + (x.snippet || ''); }).join('\n');
+  }
+  if (name === 'connect_mcp') {
+    setStatus('Connecting to MCP server…');
+    return await connectMcp(args.server || args.command || args.url || '');
+  }
+  if (S.mcpTools[name]) {
+    setStatus('MCP tool: ' + name);
+    var info = S.mcpTools[name];
+    var res;
+    try { res = await info.call(info.toolName, args); } catch (e) { res = 'MCP error: ' + e.message; }
+    return String(res == null ? '' : res);
+  }
+  return 'Error: I do not know the tool "' + name + '".';
+}
+
+/* ============================ model providers ============================ */
+function trimSlash(u) { return String(u || '').trim().replace(/\/+$/, ''); }
+function openaiUrl(base, kind) {
+  var b = trimSlash(base) || 'https://api.openai.com/v1';
+  if (kind === 'models') {
+    if (/\/models$/.test(b)) return b;
+    if (/\/v1$/.test(b)) return b + '/models';
+    if (/\/(chat\/completions|messages)$/.test(b)) return b.replace(/\/(chat\/completions|messages)$/, '') + '/models';
+    return b + '/v1/models';
+  }
+  if (/\/chat\/completions$/.test(b)) return b;
+  if (/\/v1$/.test(b)) return b + '/chat/completions';
+  return b + '/v1/chat/completions';
+}
+function anthropicUrl(base, kind) {
+  var b = trimSlash(base) || 'https://api.anthropic.com/v1';
+  if (kind === 'models') {
+    if (/\/models$/.test(b)) return b;
+    if (/\/v1$/.test(b)) return b + '/models';
+    if (/\/messages$/.test(b)) return b.replace(/\/messages$/, '') + '/models';
+    return b + '/v1/models';
+  }
+  if (/\/messages$/.test(b)) return b;
+  if (/\/v1$/.test(b)) return b + '/messages';
+  return b + '/v1/messages';
+}
+function toOpenAI(turns) {
+  var msgs = [];
+  turns.forEach(function (t) {
+    if (t.role === 'user') {
+      var txt = t.text || '';
+      if (t.files && t.files.length) txt += t.files.map(function (f) { return '\n\n[Attached file: ' + f.name + ']\n' + f.content; }).join('');
+      if (t.images && t.images.length) {
+        var content = [];
+        if (txt.trim()) content.push({ type: 'text', text: txt });
+        t.images.forEach(function (url) { content.push({ type: 'image_url', image_url: { url: url } }); });
+        msgs.push({ role: 'user', content: content });
+      } else {
+        msgs.push({ role: 'user', content: txt || '(no text)' });
+      }
+    } else if (t.role === 'assistant') {
+      var m = { role: 'assistant', content: t.text || '' };
+      if (t.toolCalls && t.toolCalls.length) {
+        m.tool_calls = t.toolCalls.map(function (tc) {
+          return { id: tc.id, type: 'function', function: { name: tc.name, arguments: JSON.stringify(tc.args || {}) } };
+        });
+      }
+      msgs.push(m);
+    } else if (t.role === 'tool') {
+      msgs.push({ role: 'tool', tool_call_id: t.id, content: String(t.content == null ? '' : t.content) });
+    }
+  });
+  return msgs;
+}
+function toAnthropic(turns) {
+  var msgs = [];
+  function push(role, blocks) {
+    if (msgs.length && msgs[msgs.length - 1].role === role) msgs[msgs.length - 1].content = msgs[msgs.length - 1].content.concat(blocks);
+    else msgs.push({ role: role, content: blocks });
+  }
+  turns.forEach(function (t) {
+    if (t.role === 'user') {
+      var txt = t.text || '';
+      if (t.files && t.files.length) txt += t.files.map(function (f) { return '\n\n[Attached file: ' + f.name + ']\n' + f.content; }).join('');
+      var blocks = [];
+      if (txt.trim()) blocks.push({ type: 'text', text: txt });
+      (t.images || []).forEach(function (url) {
+        var m = /^data:([^;]+);base64,(.*)$/.exec(url);
+        if (m) blocks.push({ type: 'image', source: { type: 'base64', media_type: m[1], data: m[2] } });
+      });
+      if (!blocks.length) blocks.push({ type: 'text', text: '(no text)' });
+      push('user', blocks);
+    } else if (t.role === 'assistant') {
+      var b = [];
+      if (t.text) b.push({ type: 'text', text: t.text });
+      (t.toolCalls || []).forEach(function (tc) { b.push({ type: 'tool_use', id: tc.id, name: tc.name, input: tc.args || {} }); });
+      if (!b.length) b.push({ type: 'text', text: '…' });
+      push('assistant', b);
+    } else if (t.role === 'tool') {
+      push('user', [{ type: 'tool_result', tool_use_id: t.id, content: String(t.content == null ? '' : t.content) }]);
+    }
+  });
+  return msgs;
+}
+function parseOpenAI(j) {
+  var m = j.choices && j.choices[0] && j.choices[0].message;
+  if (!m) {
+    if (j.message) throw new Error(j.message);
+    if (j.choices && j.choices[0] && j.choices[0].text) return { text: j.choices[0].text, toolCalls: [] };
+    throw new Error('The model gave an empty answer. Try again or pick another model.');
+  }
+  var text = m.content;
+  if (Array.isArray(text)) text = text.map(function (x) { return typeof x === 'string' ? x : (x && x.text ? x.text : ''); }).join('');
+  text = text || '';
+  var calls = (m.tool_calls || []).map(function (tc, i) {
+    return {
+      id: tc.id || ('call_' + i + '_' + uid()),
+      name: (tc.function && tc.function.name) || tc.name || '',
+      args: safeParseArgs(tc.function ? tc.function.arguments : tc.arguments)
+    };
+  }).filter(function (c) { return c.name; });
+  if (m.function_call && m.function_call.name) calls.push({ id: 'call_' + uid(), name: m.function_call.name, args: safeParseArgs(m.function_call.arguments) });
+  return { text: text, toolCalls: calls };
+}
+function parseAnthropic(j) {
+  var content = Array.isArray(j.content) ? j.content : [];
+  var text = '', calls = [];
+  content.forEach(function (b, i) {
+    if (!b) return;
+    if (b.type === 'text') text += b.text || '';
+    else if (b.type === 'tool_use') calls.push({ id: b.id || ('toolu_' + i + '_' + uid()), name: b.name, args: b.input || {} });
+  });
+  return { text: text, toolCalls: calls };
+}
+function buildSystemPrompt() {
+  var cfg = S.settings;
+  var perm = cfg.permission || 'auto';
+  var permText = ({
+    plan: 'PLAN MODE: First write a short numbered plan and call update_plan. Do NOT edit files or run commands before the user accepts each edit in the approval bar. Wait for approval; never try to get around it.',
+    ask: 'ASK MODE: Every file write/edit and every command needs the user to press Accept in the approval bar. The user can tick "Accept all file edits in this task".',
+    auto: 'AUTO MODE: You may write and edit files freely. Commands need the user to press Accept in the approval bar.',
+    full: 'FULL PERMISSION MODE: Do everything yourself without asking. Make a plan, write the files, run checks, fix errors, test, repeat until the job is finished. The user may leave the computer.'
+  })[perm] || '';
+  return [
+    'You are RealScript Agent, the built-in AI helper of RealScript 1.9.0. You are friendly, patient and very good at coding, games, apps and explaining things simply.',
+    'Answer in the same language as the user. For children and beginners, use short simple sentences.',
+    'You know everything about this app: RealScript Agent has Chat mode and Code mode, Plan / Ask / Auto / Full Permission modes, an F12 small terminal, a preview pane for HTML apps, image and file attachments, a task queue (new messages wait until the current task ends), chat history with saved names, web search, and MCP servers.',
+    'Current mode: ' + (cfg.mode === 'code' ? 'CODE MODE (file tools and terminal tools are available)' : 'CHAT MODE (talk and answer; file tools are not available)') + '.',
+    'Permission: ' + permText,
+    'Project folder: ' + (cfg.mode === 'code' ? (cfg.project || '(not selected)') : 'not used in Chat mode') + '.',
+    'Rules:',
+    '- When you need a tool, call it. Read files before you edit them. After every tool result, keep going until the task is fully done.',
+    '- In Code mode, write real files in the project folder with the tools. Do not only show code in chat unless the user asks to see it.',
+    '- For RealScript code, follow the RealScript knowledge below exactly. Check code with run_command: "realscript check <file>" when the realscript program is available, or tell the user how to run it.',
+    '- When you make or change an HTML app, call preview_file on its HTML file so the user can test it in the Preview at the top.',
+    '- If the user asks to connect to an MCP server, call connect_mcp with the command or URL. New MCP tools appear as functions on your next step; use them.',
+    '- If web search is on, use web_search for anything current or uncertain, even if the model has its own search.',
+    '- The user may send more messages while you work; those wait in a queue and run after this task.',
+    '- Be honest about what you did and what you could not check.',
+    '',
+    '=== RealScript knowledge (you know all of this) ===',
+    S.knowledge || ''
+  ].join('\n');
+}
+async function callModel(turns, tools) {
+  var cfg = S.settings;
+  var provider = cfg.provider === 'anthropic' ? 'anthropic' : 'openai';
+  var model = (cfg.model || '').trim();
+  if (!model) throw new Error('Choose a model first. Open Settings, add your API key and press Fetch models.');
+  var sys = buildSystemPrompt();
+  var url, payload;
+  if (provider === 'anthropic') {
+    url = anthropicUrl(cfg.baseUrl, 'messages');
+    payload = { model: model, max_tokens: 8192, system: sys, messages: toAnthropic(turns) };
+    if (tools.length) payload.tools = tools.map(function (t) { return { name: t.name, description: t.description, input_schema: t.parameters }; });
+  } else {
+    url = openaiUrl(cfg.baseUrl, 'chat');
+    payload = { model: model, messages: [{ role: 'system', content: sys }].concat(toOpenAI(turns)) };
+    if (tools.length) payload.tools = tools.map(function (t) { return { type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }; });
+  }
+  var res = await fetch('/api/llm?url=' + encodeURIComponent(url), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+  var txt = await res.text();
+  var j;
+  try { j = JSON.parse(txt); } catch (e) { throw new Error('The AI API gave an answer I can not read: ' + txt.slice(0, 250)); }
+  if (j && j.error) {
+    var msg = typeof j.error === 'string' ? j.error : (j.error.message || JSON.stringify(j.error));
+    throw new Error(msg);
+  }
+  if (provider === 'anthropic') return parseAnthropic(j);
+  return parseOpenAI(j);
+}
+
+/* ============================ task runner ============================ */
+function userFilesForTurn() { return []; }
+async function runTask(item) {
+  var chat = S.chat;
+  S.abort = false; S.acceptAll = false; chat.plan = null;
+  if ((!chat.name || chat.name === 'New chat')) {
+    var nm = (item.text || (item.files && item.files[0] && item.files[0].name) || 'New chat').replace(/\s+/g, ' ').trim().slice(0, 48);
+    if (nm) chat.name = nm;
+  }
+  chat.turns.push({ role: 'user', text: item.text || '', images: item.images || [], files: item.files || [] });
+  renderMessages(); renderChatTitle(); updateBusy();
+  await saveChat();
+  try {
+    for (var step = 0; step < 60; step++) {
+      if (S.abort) break;
+      setStatus('Working… thinking');
+      var tools = toolDefs();
+      var out = await callModel(chat.turns, tools);
+      if (S.abort) break;
+      if (!out.toolCalls.length) {
+        chat.turns.push({ role: 'assistant', text: out.text || 'Done.' });
+        renderMessages();
+        await saveChat();
+        break;
+      }
+      chat.turns.push({ role: 'assistant', text: out.text || '', toolCalls: out.toolCalls });
+      renderMessages();
+      await saveChat();
+      for (var i = 0; i < out.toolCalls.length; i++) {
+        var tc = out.toolCalls[i];
+        if (S.abort) { chat.turns.push({ role: 'tool', id: tc.id, name: tc.name, content: 'Stopped by the user.' }); break; }
+        setStatus('Working… ' + tc.name);
+        var result;
+        try { result = await runTool(tc.name, tc.args); }
+        catch (e) { result = 'Error: ' + (e && e.message ? e.message : String(e)); }
+        if (S.abort && result === '') result = 'Stopped by the user.';
+        chat.turns.push({ role: 'tool', id: tc.id, name: tc.name, content: String(result == null ? '' : result) });
+        renderMessages();
+        await saveChat();
+      }
+      if (S.abort) break;
+    }
+  } catch (e) {
+    chat.turns.push({ role: 'assistant', text: '⚠️ ' + (e && e.message ? e.message : String(e)), error: true });
+    renderMessages();
+    await saveChat();
+  }
+  S.abort = false;
+  await refreshChatList();
+}
+
+async function startTask(item) {
+  S.busy = true;
+  updateBusy();
+  await runTask(item);
+  S.busy = false;
+  if (S.queue.length && !S.abort) {
+    var next = S.queue.shift();
+    renderQueue();
+    updateBusy();
+    startTask(next);
+    return;
+  }
+  updateBusy();
+  setStatus('Ready');
+}
+
+/* ============================ send / stop ============================ */
+function sendMessage() {
+  var text = $('input').value.trim();
+  var atts = S.attachments.slice();
+  if (!text && !atts.length) return;
+  if (!(S.settings.model || '').trim()) { openSettings(); toast('Pick a model first (press Fetch models in Settings).'); return; }
+  if (!((S.settings.apiKey || '').trim() || /localhost|127\.0\.0\.1/i.test(S.settings.baseUrl || ''))) { openSettings(); toast('Add your API key in Settings first.'); return; }
+  $('input').value = '';
+  autoGrow();
+  S.attachments = [];
+  renderAttachments();
+  var item = {
+    text: text,
+    images: atts.filter(function (a) { return a.image; }).map(function (a) { return a.image; }),
+    files: atts.filter(function (a) { return a.content !== undefined; }).map(function (a) { return { name: a.name, content: a.content }; })
+  };
+  if (S.busy) { S.queue.push(item); renderQueue(); setStatus('Added to the queue'); return; }
+  startTask(item);
+}
+function stopTask() {
+  if (!S.busy) return;
+  S.abort = true;
+  S.queue = [];
+  renderQueue();
+  if (S.approval) answerApproval(false);
+  setStatus('Stopping…');
+}
+function autoGrow() {
+  var t = $('input');
+  t.style.height = 'auto';
+  t.style.height = Math.min(190, Math.max(42, t.scrollHeight)) + 'px';
+}
+
+/* ============================ terminal ============================ */
+function termPrint(s) {
+  var o = $('termOut');
+  o.textContent += (o.textContent ? '\n' : '') + s;
+  o.scrollTop = o.scrollHeight;
+}
+function toggleTerm() {
+  var t = $('term');
+  if (t.classList.contains('hidden')) {
+    t.classList.remove('hidden');
+    $('termCwd').textContent = S.settings.project || S.meta.cwd || '';
+    if (!$('termOut').textContent) termPrint('RealScript Agent terminal. Type a command and press Enter.');
+    $('termIn').focus();
+  } else t.classList.add('hidden');
+}
+async function termRun(cmd) {
+  cmd = String(cmd || '').trim();
+  if (!cmd) return;
+  S.termHistory.push(cmd); S.termPos = S.termHistory.length;
+  termPrint('$ ' + cmd);
+  try {
+    var r = await api('/api/run', { command: cmd });
+    var out = String(r.output == null ? '' : r.output).replace(/\s+$/, '');
+    if (out) termPrint(out);
+    termPrint('[exit code ' + r.code + ']');
+  } catch (e) { termPrint('Error: ' + e.message); }
+}
+
+/* ============================ events ============================ */
+function bindEvents() {
+  $('newchat').addEventListener('click', function () {
+    if (S.busy) { toast('Wait for the task to finish, or press Stop.'); return; }
+    startNewChat();
+  });
+  $('modeChat').addEventListener('click', function () { setMode('chat'); });
+  $('modeCode').addEventListener('click', function () { setMode('code'); });
+  $('projectBtn').addEventListener('click', function () { openProjectModal(false); });
+  $('permSel').addEventListener('change', async function () {
+    S.settings.permission = $('permSel').value;
+    await saveSettings();
+    toast('Permission: ' + $('permSel').selectedOptions[0].textContent);
+  });
+  $('modelSel').addEventListener('change', async function () {
+    if (!$('modelSel').value) { openSettings(); return; }
+    S.settings.model = $('modelSel').value;
+    await saveSettings();
+  });
+  $('btnSettings').addEventListener('click', openSettings);
+  $('btnSettings2').addEventListener('click', openSettings);
+  $('btnPreview').addEventListener('click', togglePreview);
+  $('btnTerm').addEventListener('click', toggleTerm);
+  $('chatTitle').addEventListener('change', async function () {
+    if (!S.chat) return;
+    S.chat.name = $('chatTitle').value.trim() || 'New chat';
+    $('chatTitle').value = S.chat.name;
+    await saveChat(); await refreshChatList();
+  });
+  $('chatDelete').addEventListener('click', async function () {
+    if (!S.chat) return;
+    if (S.busy) { toast('Wait for the task to finish, or press Stop.'); return; }
+    if (!confirm('Delete this chat "' + (S.chat.name || 'Chat') + '"?')) return;
+    try { await api('/api/chat/delete', { id: S.chat.id }); } catch (e) { toast(e.message); }
+    await startNewChat();
+  });
+
+  /* messages click (suggestions, copy buttons, setup) */
+  $('messages').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-suggest]');
+    if (b) { $('input').value = b.getAttribute('data-suggest'); autoGrow(); $('input').focus(); return; }
+    var st = ev.target.closest('[data-act="settings"]');
+    if (st) { openSettings(); return; }
+    var cp = ev.target.closest('.copybtn');
+    if (cp) {
+      try { navigator.clipboard.writeText(decodeURIComponent(cp.getAttribute('data-code'))); cp.textContent = 'Copied!'; setTimeout(function () { cp.textContent = 'Copy'; }, 1200); } catch (e) { toast('Copy did not work.'); }
+    }
+  });
+
+  /* composer */
+  $('input').addEventListener('input', autoGrow);
+  $('input').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+  });
+  $('btnSend').addEventListener('click', sendMessage);
+  $('btnStop').addEventListener('click', stopTask);
+  $('btnAttach').addEventListener('click', function () { $('fileIn').click(); });
+  $('fileIn').addEventListener('change', function () { addFiles($('fileIn').files); $('fileIn').value = ''; });
+  $('input').addEventListener('paste', function (e) {
+    var items = e.clipboardData && e.clipboardData.files;
+    if (items && items.length) { addFiles(items); }
+  });
+  var wrap = $('chatwrap');
+  wrap.addEventListener('dragover', function (e) { e.preventDefault(); });
+  wrap.addEventListener('drop', function (e) {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
+  });
+
+  /* approval */
+  $('approveYes').addEventListener('click', function () { answerApproval(true); });
+  $('approveNo').addEventListener('click', function () { answerApproval(false); });
+
+  /* preview */
+  $('previewClose').addEventListener('click', closePreview);
+  $('previewReload').addEventListener('click', reloadPreview);
+  $('previewOpen').addEventListener('click', function () { window.open(previewUrl(S.previewPath), '_blank'); });
+  $('previewSel').addEventListener('change', function () { showPreview($('previewSel').value); });
+
+  /* settings modal */
+  $('setClose').addEventListener('click', closeSettings);
+  $('setSave').addEventListener('click', async function () {
+    readSettingsForm();
+    await saveSettings();
+    fillSettingsForm();
+    closeSettings();
+    toast('Settings saved.');
+  });
+  $('btnFetchModels').addEventListener('click', fetchModels);
+  $('setProvider').addEventListener('change', function () {
+    var p = $('setProvider').value;
+    if (p === 'anthropic' && !/anthropic/i.test($('setBase').value)) $('setBase').value = 'https://api.anthropic.com/v1';
+    if (p === 'openai' && /anthropic/i.test($('setBase').value)) $('setBase').value = 'https://api.openai.com/v1';
+  });
+  document.querySelectorAll('[data-preset]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var p = PRESETS[b.getAttribute('data-preset')];
+      if (!p) return;
+      $('setProvider').value = p.provider;
+      $('setBase').value = p.baseUrl;
+      $('modelStatus').textContent = 'Preset selected. Paste a key if needed, then press Fetch models.';
+    });
+  });
+
+  /* project modal */
+  $('projClose').addEventListener('click', closeProjectModal);
+  $('projGo').addEventListener('click', function () { loadProjectList($('projPath').value.trim()); });
+  $('projPath').addEventListener('keydown', function (e) { if (e.key === 'Enter') loadProjectList($('projPath').value.trim()); });
+  $('projNew').addEventListener('click', async function () {
+    var p = $('projPath').value.trim();
+    if (!p) { toast('Type a folder path first.'); return; }
+    try { var r = await api('/api/fs/mkdir', { path: p }); await loadProjectList(r.path); toast('Folder made: ' + r.path); } catch (e) { toast(e.message); }
+  });
+  $('projUse').addEventListener('click', async function () {
+    var p = S.projPath || $('projPath').value.trim();
+    if (!p) { toast('Pick a folder first.'); return; }
+    try { await useProjectFolder(p); } catch (e) { toast(e.message); }
+  });
+
+  /* terminal */
+  $('termClose').addEventListener('click', toggleTerm);
+  $('termIn').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      var v = $('termIn').value;
+      $('termIn').value = '';
+      termRun(v);
+    } else if (e.key === 'ArrowUp') {
+      if (S.termPos > 0) { S.termPos--; $('termIn').value = S.termHistory[S.termPos] || ''; e.preventDefault(); }
+    } else if (e.key === 'ArrowDown') {
+      if (S.termPos < S.termHistory.length - 1) { S.termPos++; $('termIn').value = S.termHistory[S.termPos] || ''; }
+      else { S.termPos = S.termHistory.length; $('termIn').value = ''; }
+      e.preventDefault();
+    } else if (e.key === 'Escape') { toggleTerm(); }
+  });
+
+  /* global keys */
+  window.addEventListener('keydown', function (e) {
+    if (e.key === 'F12') { e.preventDefault(); toggleTerm(); return; }
+    if (e.key === 'Escape') {
+      if (!$('term').classList.contains('hidden')) { toggleTerm(); return; }
+      if (!$('settingsModal').classList.contains('hidden')) { closeSettings(); return; }
+      if (!$('projectModal').classList.contains('hidden')) { closeProjectModal(); return; }
+    }
+  }, true);
+  document.addEventListener('contextmenu', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
+    e.preventDefault();
+  });
+}
+
+/* ============================ start ============================ */
+async function init() {
+  bindEvents();
+  try {
+    S.settings = Object.assign(S.settings, await api('/api/settings'));
+    S.meta = await api('/api/meta');
+    if (S.meta.openProject && !(S.settings.project || '').trim()) {
+      S.settings.project = S.meta.openProject;
+      try { var chk = await api('/api/fs/list', { path: S.settings.project }); S.settings.project = chk.path; } catch (e) {}
+      await saveSettings();
+    }
+    try { S.knowledge = await (await fetch('/api/knowledge')).text(); } catch (e) { S.knowledge = ''; }
+    try { var ml = await api('/api/models'); if (ml && !ml.error) { var arr = ml.data || ml.models || []; arr.forEach(function (x) { var id = typeof x === 'string' ? x : (x.id || x.name); if (id && S.models.indexOf(id) < 0) S.models.push(id); }); S.models.sort(); } } catch (e) {}
+    if (S.meta.version) { /* shown in prompt */ }
+    await openLastChat();
+    renderAll();
+    scanPreviewFiles();
+    setStatus('Ready');
+  } catch (e) {
+    $('messages').innerHTML = '<div class="welcome"><h1>RealScript <span>Agent</span></h1><p>⚠️ ' + escapeHtml(e.message) + '</p></div>';
+    setStatus('Connection problem');
+  }
+}
+init();
+</script>
+</body></html>

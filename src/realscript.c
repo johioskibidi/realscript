@@ -19,6 +19,7 @@ void *realloc(void *, size_t);
 #include <ws2tcpip.h>
 #include <direct.h>
 #include <windows.h>
+#include <winhttp.h>
 #define RS_MKDIR(p) _mkdir(p)
 #else
 #include <dirent.h>
@@ -784,6 +785,8 @@ static GOp *cur_ops = 0; static int cur_nops = 0, cur_cap = 0;
 static int g_finished = 0;
 static int g_live = 0; /* 1 = game uses live keyboard/mouse input; code runs in the page */
 static int g_native = 0; /* 1 = live game runs in its own native window, no browser */
+static void make_dirs_for(const char *dir);
+static void path_dir(const char *path, char *out, size_t cap);
 static Node *g_start = 0, *g_frame = 0, *g_prog = 0;
 #if defined(_WIN32) && !defined(RS_WASM)
 static int native_run_game(void);
@@ -1075,9 +1078,184 @@ static void rs_fetch_default_name(const char *url, char *out, size_t cap) {
 }
 #endif
 
+#ifndef RS_WASM
+#ifdef _WIN32
+/* GET a http:// or https:// link with the built-in Windows web client. */
+static char *rs_http_win_get(const char *url, size_t *out_len) {
+    const char *u, *slash, *colon, *p, *path;
+    int https = 0, port = 80, ok = 0;
+    char host[256], *body = 0;
+    wchar_t whost[256], wpath[2048];
+    HINTERNET ses = 0, con = 0, req = 0;
+    DWORD status = 0, sz = sizeof(status), got = 0;
+    SB out;
+    if (s_startswith(url, "https://")) { https = 1; port = 443; u = url + 8; }
+    else if (s_startswith(url, "http://")) { u = url + 7; }
+    else return 0;
+    slash = u; while (*slash && *slash != '/' && *slash != '?' && *slash != '#') slash++;
+    colon = 0; for (p = u; p < slash; p++) if (*p == ':') colon = p;
+    if (!colon) colon = slash;
+    if (colon == u || (size_t)(colon - u) >= sizeof(host)) return 0;
+    memcpy(host, u, (size_t)(colon - u)); host[colon - u] = 0;
+    if (colon < slash) { port = 0; for (p = colon + 1; p < slash && *p >= '0' && *p <= '9'; p++) port = port * 10 + (*p - '0'); if (port <= 0) port = https ? 443 : 80; }
+    path = *slash ? slash : "/";
+    if (slen(path) >= 2000) return 0;
+    MultiByteToWideChar(CP_UTF8, 0, host, -1, whost, 256);
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wpath, 2048);
+    ses = WinHttpOpen(L"RealScript/1.9", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) ses = WinHttpOpen(L"RealScript/1.9", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!ses) return 0;
+    WinHttpSetTimeouts(ses, 15000, 15000, 60000, 120000);
+    { DWORD pol = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS; WinHttpSetOption(ses, WINHTTP_OPTION_REDIRECT_POLICY, &pol, sizeof(pol)); }
+    con = WinHttpConnect(ses, whost, (INTERNET_PORT)port, 0);
+    if (!con) goto done;
+    req = WinHttpOpenRequest(con, L"GET", wpath, 0, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, https ? WINHTTP_FLAG_SECURE : 0);
+    if (!req) goto done;
+    WinHttpAddRequestHeaders(req, L"User-Agent: RealScript/1.9\r\nAccept: */*\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE);
+    if (!WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0)) goto done;
+    if (!WinHttpReceiveResponse(req, 0)) goto done;
+    WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &sz, WINHTTP_NO_HEADER_INDEX);
+    if (status >= 400) goto done;
+    sb_init(&out);
+    for (;;) {
+        char buf[8192];
+        if (!WinHttpReadData(req, buf, sizeof(buf) - 1, &got)) { free(out.s); goto done; }
+        if (got == 0) break;
+        sb_addn(&out, buf, got);
+        if (out.n > 16u * 1024u * 1024u) break;
+    }
+    body = sb_take(&out); ok = 1;
+done:
+    if (req) WinHttpCloseHandle(req);
+    if (con) WinHttpCloseHandle(con);
+    if (ses) WinHttpCloseHandle(ses);
+    if (!ok) return 0;
+    if (out_len) *out_len = slen(body);
+    return body;
+}
+#else
+/* On Linux and macOS the system curl program reads links. */
+static char *rs_http_win_get(const char *url, size_t *out_len) {
+    SB cmd, out;
+    FILE *p;
+    char buf[4096];
+    size_t got, i, o = 0;
+    char qurl[1400];
+    for (i = 0; url[i] && o + 8 < sizeof(qurl); i++) {
+        if (url[i] == '\'') { qurl[o++] = '\''; qurl[o++] = '\\'; qurl[o++] = '\''; qurl[o++] = '\''; }
+        else qurl[o++] = url[i];
+    }
+    qurl[o] = 0;
+    sb_init(&cmd);
+    sb_add(&cmd, "curl -fsSL --max-time 60 -A 'RealScript/1.9' '");
+    sb_add(&cmd, qurl);
+    sb_add(&cmd, "' 2>/dev/null");
+    p = popen(cmd.s, "r");
+    free(cmd.s);
+    if (!p) return 0;
+    sb_init(&out);
+    while ((got = fread(buf, 1, sizeof(buf), p)) > 0) sb_addn(&out, buf, got);
+    if (pclose(p) != 0 && out.n == 0) { free(out.s); return 0; }
+    if (out_len) *out_len = out.n;
+    return sb_take(&out);
+}
+#endif
+/* Read a text file from a path or a web link. Returns new text, or 0. */
+static char *rs_read_all_text(const char *path, size_t *out_len) {
+    if (s_startswith(path, "http://") || s_startswith(path, "https://")) return rs_http_win_get(path, out_len);
+    {
+        FILE *f = fopen(path, "rb");
+        long n;
+        char *b;
+        if (!f) return 0;
+        fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
+        if (n < 0) { fclose(f); return 0; }
+        if (n > 32L * 1024L * 1024L) n = 32L * 1024L * 1024L;
+        b = (char *)malloc((size_t)n + 1);
+        if (!b) { fclose(f); return 0; }
+        if (n > 0 && fread(b, 1, (size_t)n, f) != (size_t)n) { fclose(f); free(b); return 0; }
+        fclose(f);
+        b[n] = 0;
+        if (out_len) *out_len = (size_t)n;
+        return b;
+    }
+}
+#endif
+
 static Value call_builtin(const char *name, Value *a, int n, int line) {
     Value nul = v_null();
     double x, y;
+    if (seq(name, "readfile") == 0) {
+#ifdef RS_WASM
+        (void)a; (void)n;
+        fail_at(line, "readfile works in the RealScript terminal program, not inside an app.");
+        return nul;
+#else
+        char *data;
+        if (!need_args(name, n, 1, line)) return nul;
+        data = rs_read_all_text(val_str(a[0]), 0);
+        if (!data) { emit("readfile could not read that file or link.\n"); return v_str(""); }
+        { Value v = v_str(data); free(data); return v; }
+#endif
+    }
+    if (seq(name, "writefile") == 0) {
+#ifdef RS_WASM
+        (void)a; (void)n;
+        fail_at(line, "writefile works in the RealScript terminal program, not inside an app.");
+        return nul;
+#else
+        const char *path, *text;
+        char *mode = "wb";
+        FILE *f;
+        size_t len;
+        if (n < 2) { fail_at(line, "Use: writefile(\"file.txt\", text)"); return nul; }
+        path = val_str(a[0]);
+        text = val_str(a[1]);
+        if (n >= 3 && seq(val_str(a[2]), "append") == 0) mode = "ab";
+        { char par[1024]; path_dir(path, par, sizeof(par)); if (par[0] && seq(par, ".") != 0) make_dirs_for(par); }
+        f = fopen(path, mode);
+        if (!f) { emit("writefile could not write that file.\n"); return v_num(-1); }
+        len = slen(text);
+        if (len && fwrite(text, 1, len, f) != len) { fclose(f); emit("writefile could not write that file.\n"); return v_num(-1); }
+        fclose(f);
+        return v_num((double)len);
+#endif
+    }
+    if (seq(name, "run") == 0 || seq(name, "shell") == 0) {
+#ifdef RS_WASM
+        (void)a; (void)n;
+        fail_at(line, "run works in the RealScript terminal program, not inside an app.");
+        return nul;
+#else
+        SB full;
+        char buf[4096];
+        size_t got;
+        FILE *p;
+        const char *cmd, *dir;
+        if (!need_args(name, n, 1, line)) return nul;
+        cmd = val_str(a[0]);
+        dir = n >= 2 ? val_str(a[1]) : "";
+        sb_init(&full);
+#ifdef _WIN32
+        if (dir[0]) { sb_add(&full, "cd /d \""); sb_add(&full, dir); sb_add(&full, "\" && ("); sb_add(&full, cmd); sb_add(&full, ") 2>&1"); }
+        else { sb_add(&full, cmd); sb_add(&full, " 2>&1"); }
+        p = _popen(full.s, "rb");
+#else
+        if (dir[0]) { sb_add(&full, "cd \""); sb_add(&full, dir); sb_add(&full, "\" && ("); sb_add(&full, cmd); sb_add(&full, ") 2>&1"); }
+        else { sb_add(&full, cmd); sb_add(&full, " 2>&1"); }
+        p = popen(full.s, "r");
+#endif
+        free(full.s);
+        if (!p) { emit("run could not start that command.\n"); return v_str(""); }
+        { SB out; sb_init(&out); while ((got = fread(buf, 1, sizeof(buf), p)) > 0) { sb_addn(&out, buf, got); if (out.n > 2000000) break; } 
+#ifdef _WIN32
+          _pclose(p);
+#else
+          pclose(p);
+#endif
+          { Value v = v_str(out.s); free(out.s); return v; } }
+#endif
+    }
     if (seq(name, "fetchfile") == 0 || seq(name, "fetchaudio") == 0 || seq(name, "fetchvideo") == 0) {
         int want = seq(name, "fetchaudio") == 0 ? 1 : (seq(name, "fetchvideo") == 0 ? 2 : 0);
 #ifdef RS_WASM
@@ -2876,6 +3054,48 @@ static int cmd_studio(const char *rsp_path, const char *argv0) {
     }
 }
 
+/* ============================ RealScript Agent ============================ */
+static int cmd_agent(const char *project, const char *argv0) {
+    char dir[1024], cand[1400], args[1400];
+    int found = 0;
+    path_dir(argv0, dir, sizeof(dir));
+#ifdef _WIN32
+    const char *bin = "RealScriptAgent.exe";
+    if (seq(dir, ".") != 0) {
+        snprintf(cand, sizeof(cand), "%s\\%s", dir, bin); if (file_exists(cand)) found = 1;
+        if (!found) { snprintf(cand, sizeof(cand), "%s\\..\\%s", dir, bin); if (file_exists(cand)) found = 1; }
+    }
+    if (!found) {
+        char fp[MAX_PATH];
+        if (SearchPathA(0, bin, 0, MAX_PATH, fp, 0)) { snprintf(cand, sizeof(cand), "%s", fp); found = 1; }
+    }
+    if (!found) {
+        const char *lad = getenv("LOCALAPPDATA");
+        if (lad) { snprintf(cand, sizeof(cand), "%s\\RealScript\\bin\\%s", lad, bin); if (file_exists(cand)) found = 1; }
+    }
+    if (!found) { printf("I can not find %s. It comes with RealScript, next to realscript.exe.\n", bin); return 1; }
+    if (project && project[0]) snprintf(args, sizeof(args), "\"%s\"", project); else args[0] = 0;
+    { HINSTANCE r = ShellExecuteA(0, "open", cand, args, 0, SW_SHOWNORMAL); if ((INT_PTR)r <= 32) { printf("I could not open RealScript Agent.\n"); return 1; } }
+#else
+    const char *bin = "RealScriptAgent";
+    if (seq(dir, ".") != 0) {
+        snprintf(cand, sizeof(cand), "%s/%s", dir, bin); if (file_exists(cand)) found = 1;
+        if (!found) { snprintf(cand, sizeof(cand), "%s/realscript-agent", dir); if (file_exists(cand)) found = 1; }
+        if (!found) { snprintf(cand, sizeof(cand), "%s/RealScriptAgent-linux", dir); if (file_exists(cand)) found = 1; }
+        if (!found) { snprintf(cand, sizeof(cand), "%s/compiler/RealScriptAgent-linux", dir); if (file_exists(cand)) found = 1; }
+    }
+    if (!found) {
+        const char *hm = getenv("HOME");
+        if (hm) { snprintf(cand, sizeof(cand), "%s/.local/bin/RealScriptAgent", hm); if (file_exists(cand)) found = 1; }
+    }
+    if (!found) { printf("I can not find RealScriptAgent. It comes with RealScript, next to realscript.\n"); return 1; }
+    if (project && project[0]) snprintf(args, sizeof(args), "'%s' '%s' >/dev/null 2>&1 &", cand, project);
+    else snprintf(args, sizeof(args), "'%s' >/dev/null 2>&1 &", cand);
+    if (system(args) != 0) { }
+#endif
+    return 0;
+}
+
 /* ============================ terminal commands ============================ */
 static int cmd_run_file(const char *path, const char *argv0) {
     char *text;
@@ -2931,7 +3151,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.8.8 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.9.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -2963,7 +3183,7 @@ static void cmd_ext_list(const char *argv0) {
         n++;
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
-    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, fetchfile, fetchaudio, fetchvideo,\n  readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, wheel, screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n");
     printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, renderfps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
@@ -3002,13 +3222,14 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.8.8 - the easy language that makes pages and games.\n"
+"RealScript 1.9.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
 "  realscript file.rsp run        Run a RealScript Studio project (2D or 3D game)\n"
 "  realscript run filename.rs     Run a .rs script or .rsp project (same thing)\n"
 "  realscript studio [file.rsp]   Open the game editor: import 3D models, make projects\n"
+"  realscript agent [folder]      Open RealScript Agent: your AI helper for code and chat\n"
 "  realscript compile file        Make an app from a .rs file or .rsp project:\n"
 "                                 Windows .exe + Setup, Linux tar.gz, Android .apk\n"
 "                                 It asks for the app name and Android package name\n"
@@ -3031,6 +3252,9 @@ static void print_help(void) {
 "  fetchfile(\"http://...\", \"file\")  Download a file from the internet and save it\n"
 "  fetchaudio(\"http://...\", \"file\") Download a sound file and check that it is audio\n"
 "  fetchvideo(\"http://...\", \"file\") Download a video file and check that it is video\n"
+"  readfile(\"path or https://link\")  Read a text file or a web link as text\n"
+"  writefile(\"file.txt\", text)   Write text to a file. Add \"append\" to add to the end\n"
+"  run(\"command\")                 Run a terminal command and get its output text\n"
 "  fetchvideo(2) http://...       Add a video player to the page. The number sets the order\n"
 "  title = \"My Page\"              Page title\n"
 "  width = 800   height = 600     Page or game size\n"
@@ -3097,11 +3321,12 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.8.8\nType: realscript help\n");
+        printf("RealScript 1.9.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.8.8\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.9.0\n"); return 0; }
+    if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "run") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript filename.rs run\n"); return 1; }

@@ -89,6 +89,7 @@ window with no browser. See section 8.
 | `realscript examples` | List the example scripts that come with RealScript. |
 | `realscript compile filename.rs` | Make an app from your script: Windows .exe + Setup, Linux tar.gz, Android .apk. See section 4. |
 | `realscript studio` | Open RealScript Studio, the game editor: build a 3D scene, import `.obj` models, write game code, save a `.rsp` project. See section 5. |
+| `realscript agent [folder]` | Open RealScript Agent, the AI helper. Give a folder to set the project at once. The alias `realscript ai` does the same. See section 14. |
 | `realscript file.rsp run` | Run a RealScript Studio project (a 2D or 3D game). |
 | `realscript compile file.rsp` | Make apps from a Studio project. It makes the same files as for a `.rs` script. |
 | `realscript ext list` | List all commands: built-in ones and the ones from your extensions. |
@@ -464,6 +465,9 @@ A command without `return` gives `nothing`.
 | `sin(x)`, `cos(x)` | sine and cosine (radians) | `sin(0)` is 0 |
 | `min(a, b)`, `max(a, b)` | the smaller or larger number | `max(2, 9)` is 9 |
 | `now()` | seconds since 1970 | `now()` |
+| `readfile(path)` | the text of a local file or an `http://` / `https://` link; `""` on error | `readfile("C:/Users/me/Test.txt")`, `readfile("https://example.com/")` |
+| `writefile(path, text)` | write or replace a file. Makes folders if needed. Gives the byte count, or -1 on error. Add `"append"` as a third part to add to the end of the file. | `writefile("out/notes.txt", "Hello")`, `writefile("out/log.txt", line, "append")` |
+| `run(command)` | run a terminal command and get its output as text. Give a folder as a second part to run it there. The alias `shell` does the same. | `say run("dir")`, `out = run("ls", "C:/my/project")` |
 | `fetchfile(url, path)` | number of saved bytes, or -1 on error | `fetchfile("http://example.com/file.txt", "file.txt")` |
 | `fetchaudio(url, path)` | true if an audio file was saved | `fetchaudio("http://example.com/song.mp3", "song.mp3")` |
 | `fetchvideo(url, path)` | true if a video file was saved | `fetchvideo("http://example.com/clip.mp4", "clip.mp4")` |
@@ -870,6 +874,41 @@ examples are also in `%LOCALAPPDATA%\RealScript\examples` (Windows) or
 | `examples/editor.rs` | A live text editor that fills the window. It has syntax colors, line numbers, mouse selection, mouse wheel scrolling, Open and Save As, undo and redo, and Tab autocomplete for RealScript words. It uses `fullapp = true`. Run it with `realscript examples/editor.rs run`. |
 | `examples/oceancity.rs` | Ocean City: a live 3D open-world city game in one file. It fills the window, locks the mouse on click, and has a 400 by 400 island with downtown towers with banded windows, glass storefronts, colored awnings, wall piers and roof details, sandy beaches with shore foam and moving waves, parks and three docks, wide streets with double yellow lines, dashed lane lines, stop lines, zebra crossings, sidewalks and street lamps, moving traffic, pedestrians with walking, panic and ragdoll physics animations, detailed cars with glass, mirrors, lights and soft shadows, boats you can sail, 14 enterable buildings with gold doors, ceiling lights and door mats, a main menu with a controls panel, a pause menu (Ctrl+U) with Resume, Restart and Main Menu, 15 guns with tracers, muzzle flash, reload, recoil and explosive rounds, cars that run people over and send them flying with physics, a zoomed minimap that tracks your car and waypoint, a full map (M) where you click to set a waypoint, a 3D waypoint beacon with a distance counter (C clears it), delivery parcels for cash, a weapon and speed display, and a third-person character holding the chosen gun. Near objects get more detail than far objects. Run it with `realscript examples/oceancity.rs run`. |
 
+New in 1.9.0 - more example scripts in `examples/`:
+
+| File | What it shows |
+|---|---|
+| `examples/snake.rs` | Snake: arrow keys to eat apples and grow. |
+| `examples/flappy.rs` | Flappy Dot: Space or Up to fly through the gaps. |
+| `examples/breakout.rs` | Brick Breakout: mouse paddle breaks 40 bricks. |
+| `examples/spaceinvaders.rs` | Space Invaders: move, shoot, clear the swarm. |
+| `examples/dodge.rs` | Dodge the Rocks: move the mouse to dodge falling rocks. |
+| `examples/tictactoe.rs` | Tic Tac Toe for two players on one mouse. |
+| `examples/memorymatch.rs` | Memory Match: find all 8 pairs of cards. |
+| `examples/rockpaperscissors.rs` | Rock, Paper, Scissors against the computer. |
+| `examples/hangman.rs` | Hangman: type letters to guess the word. |
+| `examples/simon.rs` | Simon Says: repeat the color pattern. |
+| `examples/puzzle15.rs` | Puzzle 15: slide the numbered tiles in order. |
+| `examples/minesweeper.rs` | Mini Minesweeper: open all 56 safe squares. |
+| `examples/paint.rs` | Paint Pad: draw with the mouse and pick colors. |
+| `examples/calculator.rs` | Simple Calculator with big buttons. |
+| `examples/clock.rs` | Live analog clock with your computer's real time. |
+| `examples/todolist.rs` | My To-Do List with Add, tick off and Clear done. |
+| `examples/quiz.rs` | Quick Quiz with five questions and a score. |
+| `examples/weatherpage.rs` | Sky Report: a friendly weather page. |
+| `examples/portfoliopage.rs` | My Portfolio Page: a clean personal page. |
+| `examples/invitation.rs` | Birthday Invitation page for a party. |
+| `examples/spacerun.rs` | Space Run: 3D ship dodging asteroids. |
+| `examples/towerclimb.rs` | Tower Climb: 3D platform jumping game. |
+| `examples/racer.rs` | Highway Racer: 3D traffic dodging game. |
+| `examples/blockcraft.rs` | Block Craft: first-person walk in a block world. |
+| `examples/solar.rs` | Solar System: orbiting 3D Sun and planets. |
+| `examples/fpsrange.rs` | Target Range: first-person shooting gallery. |
+| `examples/roller.rs` | Roller Rush: 3D ball rolling down a track. |
+| `examples/maze3d.rs` | Maze 3D: first-person stone maze. |
+| `examples/flyover.rs` | Island Flyover: looping 3D movie over an island town. |
+| `examples/island.rs` | Palm Island: third-person walk on a sunny island. |
+
 More commands to try in the REPL (`realscript repl`):
 
 ```
@@ -953,3 +992,104 @@ running the script.
 | Run it | `realscript myfile.rs run` |
 
 That is all of RealScript. Have fun!
+
+---
+
+## 14. RealScript Agent (AI helper) and the new commands
+
+RealScript Agent is a local app that helps you chat, learn and build RealScript
+projects. It opens in its own window and talks to OpenAI, Anthropic or any
+compatible API.
+
+### Start the Agent
+
+```
+realscript agent                 open the Agent
+realscript agent C:/my/project   open the Agent with a project folder
+realscript ai                    the same as realscript agent
+```
+
+The Agent opens `http://127.0.0.1:48765` in an app window. If that port is busy,
+it uses the next free one. Set `REALSCRIPT_NO_OPEN=1` to stop the window from
+opening (the address is printed in the terminal). Set `REALSCRIPT_ENGINE` to a
+folder that holds `agent.html` and `agent-knowledge.md` if you move them.
+
+### First steps
+
+1. Click **Settings & API key**.
+2. Pick a provider: **OpenAI**, **Anthropic**, **OpenRouter** or **Ollama**.
+   For any other OpenAI-compatible API, type its base URL.
+3. Type your API key. Ollama on your own computer needs no key.
+4. Type a model name, or click **Fetch models** to load the list from the API
+   and pick one.
+5. Turn **Web search** on or off, then click **Save**.
+
+### Chat mode and Code mode
+
+- **Chat mode** is for questions, ideas and learning. Tools: web search and
+  MCP servers.
+- **Code mode** is for building. Pick a **project folder** first. Tools:
+  `read_file`, `write_file`, `edit_file`, `list_files`, `run_command`,
+  `preview_file`, `update_plan`, plus web search and MCP tools.
+
+### Permission modes
+
+| Mode | What the Agent does |
+|---|---|
+| Plan | Plans first. Asks you before every edit and every command. |
+| Ask | Asks you before every change. |
+| Auto | Edits files freely. Asks before commands. |
+| Full Permission | Does everything without asking. Set it once, write your wish, and leave the computer. |
+
+When the Agent asks, a bar shows what it wants to do. Click **Accept** or
+**Reject**. **Accept all edits** lets the rest of the edits run freely.
+
+### More Agent features
+
+- **Preview:** when the Agent writes an HTML page, click **Preview** to test it
+  in the app. Use **Reload** and **Open** next to it.
+- **F12 terminal:** press F12, or click the terminal button, for a small terminal
+  inside the app. The Agent can run terminal commands too.
+- **Image and file attachments:** click the paperclip, drag files onto the chat,
+  or paste a picture.
+- **Task queue:** if the Agent is busy, your new message waits in the queue and
+  starts by itself when the current task ends. Click x on a queue chip to remove it.
+- **Chat history and names:** every chat is saved with its own name. Click a
+  chat to open it, click the name to rename it, click x to delete it.
+- **Web search:** when it is on, the Agent searches the web for fresh facts.
+  It still works when the model has no web tool of its own.
+- **MCP servers:** tell the Agent "connect to this MCP server" and give a
+  command (stdio) or an http URL. It connects, lists the server tools, and uses
+  them when they help.
+- **Trained on RealScript:** the Agent carries a full RealScript guide inside
+  (`engine/agent-knowledge.md`), and it knows how to use itself.
+- **Settings and chats** are saved in `%APPDATA%\\RealScriptAgent` on Windows.
+
+### New commands: `readfile`, `writefile` and `run`
+
+```
+text = readfile("C:/Users/example/Test.txt")     read any local file
+text = readfile("https://example.com/")          read a web page
+n = writefile("out/notes.txt", "Hello")          write or replace a file (makes folders)
+writefile("out/log.txt", line, "append")         add to the end of a file
+out = run("dir")                                 run a terminal command, get its output
+out = run("ls", "C:/my/project")                 run it in a folder
+```
+
+- `readfile(path)` reads the text of a local file (Windows or Linux paths), or
+  an `http://` / `https://` link. It gives `""` on error. URL reading uses
+  WinHTTP on Windows and `curl` on Linux and macOS.
+- `writefile(path, text)` writes a file, replacing the old text. It makes parent
+  folders. Add `"append"` as the third part to add to the end. It gives the byte
+  count, or -1 on error.
+- `run(command)` runs a terminal command and gives its output as text. Give a
+  folder as the second part to run the command there. `shell` is another name
+  for `run`. It gives `""` on error.
+
+Example:
+
+```
+writefile("C:/Users/example/Test.txt", "Hello from RealScript!")
+say readfile("C:/Users/example/Test.txt")
+say run("echo hi")
+```

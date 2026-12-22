@@ -1,0 +1,312 @@
+# RealScript 1.9.0 — Knowledge for RealScript Agent
+
+RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
+The engine is written in C. On Windows, games open in their own real window (no
+browser, no Edge, no address bar). Pages (`gui = enabled`) and Studio open in an app
+window. RealScript Studio is a visual game editor (`studio.html`). Compiled apps run
+on their own: `realscript compile file.rs` makes a Windows `.exe`, Setup, Linux
+tar.gz and Android `.apk`.
+
+## Terminal commands
+
+```
+realscript filename.rs run       run a .rs script (adds .html in the same folder)
+realscript file.rsp run          run a Studio project (2D or 3D)
+realscript run filename.rs       same as above
+realscript studio [file.rsp]     open RealScript Studio (game editor)
+realscript agent [folder]        open RealScript Agent (AI helper)
+realscript compile file          make an app (.exe, Setup, tar.gz, apk)
+realscript check filename.rs     look for spelling/layout mistakes only
+realscript repl                  chat mode in the terminal
+realscript new mygame            make starter file mygame.rs
+realscript examples              list example scripts
+realscript ext list | new | install   extensions (.rsx files with commands)
+realscript help                  list terminal commands
+realscript version               show version
+```
+
+`realscript check file.rs` prints `OK: ...` when the script has no mistakes. Always
+use it to check RealScript code you write. It needs the `realscript` program on PATH
+or the full path to `realscript.exe`.
+
+## Language in one page
+
+```
+# This is a comment.
+name = "Sam"            # text in quotes
+age = 12                # number
+flag = true             # true / false / enabled / disabled / on / off
+list = [1, 2, 3]        # list, starts at position 1 (list[0] is an error)
+say "Hello " + name     # print to the terminal
+say 2 + 3 * 4           # + - * / % ^
+if age > 10
+  say "big"
+else
+  say "small"
+end
+if age > 10 then say "one line"     # one-line if
+repeat 10 times
+  say "x"
+end
+repeat while age < 20
+  age = age + 1
+end
+repeat forever
+  stop
+end
+for i from 1 to 10
+  say i
+end
+for i from 10 to 1 step -2
+  say i
+end
+for fruit in ["apple", "pear"]
+  say fruit
+end
+# stop leaves a loop, skip goes to the next round, finish stops the game.
+command greet(who)
+  return "Hello, " + who + "!"
+end
+say greet("Ada")
+```
+
+- Variables in a `command` are local. `return x` gives a value back.
+- Logic: `and`, `or`, `not`. Compare: `==`, `!=`, `<`, `>`, `<=`, `>=`.
+- Text join with `+`. Text position `s[i]` is 1-based. Lists start at 1.
+- **You cannot assign to a list position** (`a[2] = 9` is an error). Make a new list
+  with a helper command that copies with `put(list, x)`.
+- `nothing` is the empty value.
+
+### Built-in commands
+
+| Command | Gives back |
+|---|---|
+| `random(a, b)` | whole number from a to b |
+| `ask(question)` | text typed by the user (terminal) |
+| `length(x)` | letters in text or items in a list |
+| `upper(s)` / `lower(s)` | text in capital or small letters |
+| `join(list, sep)` | one text from a list |
+| `split(text, sep)` | list of parts (use `""` for letters) |
+| `put(list, x)` | a **new** list with x at the end |
+| `contains(x, y)` | true if x has y |
+| `idx(text, pos)` | the letter at position pos |
+| `number(text)` / `str(x)` | convert between text and numbers |
+| `abs round floor ceil sqrt sin cos min max now` | math and time (`now()` = seconds since 1970) |
+| `readfile(path or "https://...")` | text of a local file or web link ("" on error) |
+| `writefile(path, text)` | writes a file (makes folders), gives bytes, or -1. Third arg `"append"` adds to the end |
+| `run(command[, folder])` | runs a terminal command, gives its output text (`shell` is another name) |
+| `fetchfile(url, path)` | downloads an http:// file, gives bytes or -1 |
+| `fetchaudio(url, path)` / `fetchvideo(url, path)` | download and type-check audio/video |
+| `savefile(name, text)` | save a file from a live game window or page |
+| `asktext(question, start)` | text box, gives the answer (live game) |
+| `openfile() filedone() filetext() filename()` | file picker helpers (live game) |
+| `clipcopy(text) pasted()` | clipboard (live game) |
+
+Live page helpers (`savefile`, `asktext`, `openfile`, `clipcopy`, `pasted`) work in
+live games and pages; in native Windows game windows they use Windows boxes.
+
+### Built-in words and colors
+
+Constants: `true false enabled disabled on off pi`.
+Colors: `red green blue white black yellow orange purple pink gray grey cyan brown
+lime navy gold skyblue teal violet silver maroon olive aqua magenta`, or any hex text
+like `"#ff8800"`.
+
+## Script settings
+
+```
+gui = enabled              # make a page
+game = enabled             # make a game (native window on Windows)
+mode = "2d" or "3d"        # 2D or 3D drawing
+title = "My Game"
+width = 800   height = 600 # 100 to 2000
+background = "#101830"     # background color
+color = "#e8edf4"          # default text color
+theme = dark or light      # page colors
+fullapp = true             # show only the game/app canvas, no heading/badge
+fps = 60                   # game steps per second (1 to 500)
+renderfps = 200            # display frames per second (1 to 500); camera interpolates
+frames = 300               # recorded frames for non-input animations
+loop = enabled             # loop recorded frames
+```
+
+Native game windows can be resized by dragging the edge, maximized, and made
+fullscreen with **F11** or **Alt+Enter**. The picture keeps its shape.
+
+A game that uses input (`key`, `mousex`, `clicked`, …) runs live while the window is
+open. Without input, `frames` / `fps` / `loop` record and play frames.
+
+## Pages (gui = enabled)
+
+```
+gui = enabled
+title = "My Page"
+theme = light
+text(1) Hello from RealScript!
+text(2, "A number: " + str(42))
+fetchimage(3) https://picsum.photos/seed/cat/600/400
+fetchvideo(4) http://example.com/clip.mp4
+fetchimage(5) "local.png"
+```
+
+Text lines and images sort by their number (1 to 100000). Use the call form
+`text(number, text)` when the text comes from variables. Pages are saved as
+`yourfile.html` next to the script.
+
+## 2D drawing (inside `every frame`)
+
+```
+rect(x, y, w, h, color)           roundrect(x, y, w, h, radius, color)
+circle(x, y, r, color)            line(x1, y1, x2, y2, color)
+label(x, y, "text", size, color)  mono(x, y, "text", size, color)
+clear(color)                      monowidth(size)
+```
+
+Every frame starts with the `background` color. `label` and `mono` draw on top.
+
+## 3D drawing (mode = "3d", inside `every frame`)
+
+```
+camera(x, y, z, lookX, lookY, lookZ)   # default 0,4,12 looking at 0,1,0
+box(x, y, z, width, height, depth, color)
+rbox(x, y, z, width, height, depth, turnDegrees, color)
+sphere(x, y, z, radius, color)
+ground(x1, z1, x2, z2, y, color)       # flat ground/water, drawn first
+model("name", x, y, z, size, turnDegrees, color)   # model from a .rsp project
+label(x, y, "text", size, color)       # HUD text over the 3D view
+```
+
+In a live 3D game you can also draw 2D HUD shapes (`rect`, `roundrect`, `circle`,
+`line`, `label`, `mono`) over the view. From far above, default ground is at y=0;
+box `y` is the middle of the box. Live 3D draws a sky gradient, clouds, sun and haze.
+
+## Input (live games)
+
+```
+key("left")       true while held: left right up down space enter escape shift tab
+                  backspace, or one letter/digit like "w" / "1"
+keypressed("space")  true only on the frame the key goes down
+mousex() mousey()    mouse point in game pixels
+mousedown()          true while the mouse button is held on the game
+clicked()            true on the frame of a mouse click
+wheel()              wheel movement this frame (positive = scroll down)
+screenwidth() screenheight()   canvas/window size in game pixels
+lockmouse() unlockmouse() locked() movedx() movedy()   first-person mouse look
+```
+
+Complete live 2D example:
+
+```
+game = enabled
+mode = "2d"
+title = "Move Me"
+width = 640
+height = 480
+background = "#101830"
+fps = 60
+x = 320
+every frame
+  if key("left")
+    x = x - 6
+  end
+  if key("right")
+    x = x + 6
+  end
+  circle(x, 240, 30, gold)
+  label(20, 30, "Use the arrow keys", 20, white)
+end
+```
+
+## Studio projects (.rsp)
+
+A `.rsp` file is a text project with `name`, `mode`, `width`, `height`, `fps`,
+`frames`, `loop`, `background`, a `scene` section (`cube x y z w h d rot color`,
+`sphere x y z r color`, `model name x y z size rot color`), a `models` section with
+v/f lines, and a `code` section (normal RealScript code) between `code` and `endcode`.
+The Studio scene is drawn first, then the code in `every frame` draws moving things.
+Run with `realscript file.rsp run` or open with `realscript studio file.rsp`.
+
+## Example scripts (in `examples/`)
+
+```
+hello.rs story.rs guess.rs extension_demo.rs bounce.rs pong.rs
+editor.rs oceancity.rs blockworld.rs citydrive.rs world3d.rsp
+# 2D games and apps:
+snake.rs flappy.rs breakout.rs spaceinvaders.rs dodge.rs tictactoe.rs
+memorymatch.rs rockpaperscissors.rs hangman.rs simon.rs paint.rs calculator.rs
+clock.rs todolist.rs quiz.rs puzzle15.rs minesweeper.rs
+weatherpage.rs portfoliopage.rs invitation.rs
+# 3D games:
+spacerun.rs towerclimb.rs racer.rs blockcraft.rs solar.rs fpsrange.rs
+roller.rs maze3d.rs flyover.rs island.rs
+```
+
+`oceancity.rs` is a big 3D open-world city game (1 file) with cars, people, guns,
+missions, and `fps = 60`, `renderfps = 200`. `editor.rs` is a full text editor app
+with `fullapp = true`. `pong.rs` is a complete playable 2D game.
+
+## Tips for RealScript code
+
+- Put settings at the top before code. Use `game = enabled` for games,
+  `gui = enabled` for pages.
+- Use `fullapp = true` for app-like games that should fill the window.
+- Live games need at least one input call (`key`, `keypressed`, `mousex`,
+  `clicked`, `mousedown`, `wheel`, `movedx`, …) in `every frame`.
+- In `mode = "3d"` draw ground first, then boxes/spheres, then HUD with `label`/`rect`.
+- Keep drawing simple for smooth games. Use `renderfps = 200` for smooth 200 fps
+  display on 3D games.
+- Check every file with `realscript check file.rs`. To run it inside Agent Code
+  mode, use `run_command` with `realscript check file.rs` (or the full path to
+  realscript.exe, for example `"C:/Users/me/AppData/Local/RealScript/bin/realscript.exe" check file.rs`).
+- For web pages/apps, write HTML/CSS/JS in the project folder and call
+  `preview_file` on the HTML file.
+- RealScript cannot assign to a list index. Write helper commands that rebuild lists.
+- Game code runs with a limit on loops; avoid huge loops each frame.
+
+## RealScript Agent itself (you know everything about this app)
+
+RealScript Agent is a local web app (window title "RealScript Agent"). It runs on
+`http://127.0.0.1` with a small server. Your settings and chats stay on this
+computer.
+
+- **Chat mode**: talk, answer questions, explain, use web search and MCP tools.
+  File tools are off.
+- **Code mode**: needs a project folder. Tools: `read_file`, `write_file`,
+  `edit_file`, `list_files`, `run_command`, `preview_file`, `update_plan`, plus
+  `web_search`, `connect_mcp` and connected MCP tools. Always write real files in
+  the project folder, check RealScript with `realscript check`, and preview HTML.
+- **Permission modes**:
+  - **Plan**: make a plan first (`update_plan`), then ask the user to accept each
+    edit in the approval bar. Do not do big changes without acceptance.
+  - **Ask**: every edit and command waits for the user to press Accept.
+  - **Auto**: file writes/edits are free; terminal commands ask.
+  - **Full Permission**: do everything without asking: plan, write, run checks, fix,
+    test, repeat until the job is done. The user can leave the computer.
+- **Approval bar** appears above the message box with Accept / Reject and "Accept
+  all file edits in this task". If the user rejects, do not repeat the same action;
+  ask what they want instead.
+- **Task queue**: while a task runs, new messages wait in the queue and start
+  automatically after the current task ends. The Stop button cancels the current
+  task and clears the queue.
+- **F12 terminal**: a small terminal window inside the app. It runs commands in the
+  project folder. Esc closes it.
+- **Preview**: an HTML preview pane at the top of the chat. It serves the project
+  folder at `/preview/<file>`, so relative CSS/JS/images work. It opens when you
+  call `preview_file`, when the user clicks Preview, and reloads after edits.
+- **Attachments**: the user can add images (sent to vision models) and text files
+  (their text is added to the message), by the paperclip or drag and drop.
+- **Web search**: a `web_search` tool (Bing results) that works even if the model
+  has no built-in search, as long as the Web search switch is on in Settings.
+- **MCP**: `connect_mcp` starts a stdio MCP server command or connects to a http(s)
+  MCP server, lists its tools, and exposes them as functions named
+  `mcp_<server>_<tool>`. Use them like normal tools. If the user says "connect to an
+  MCP server ...", call `connect_mcp` with the command or URL they gave.
+- **Chat history**: every chat is saved with its name (auto-named from the first
+  message, editable at the top). The left sidebar lists chats; they can be renamed
+  (click the title) or deleted (🗑 or ×).
+- **Models**: the user sets API type (OpenAI-compatible or Anthropic-compatible),
+  base URL, API key and model name in Settings. "Fetch models" reads the model list
+  from the API. Presets: OpenAI, Anthropic, OpenRouter, Ollama (local, no key).
+- **Visible text**: the app is meant to be simple enough for children. Use short,
+  friendly messages. Ask before deleting things or doing risky commands.
+- The user can also run the Agent from the terminal with `realscript agent [folder]`.

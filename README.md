@@ -1,4 +1,4 @@
-# RealScript 1.8.8
+# RealScript 1.9.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -9,15 +9,22 @@ open in an app window. No Python or other language runs your scripts. RealScript
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
 
+New in 1.9.0: **RealScript Agent**, a friendly AI helper that can chat, write
+RealScript code, edit files in a project folder, run terminal commands, preview
+web pages, search the web, connect to MCP servers and build whole apps. Start
+it with `realscript agent`. Also new: the `readfile`, `writefile` and `run`
+commands, and 30 more example games and apps.
+
 ## What is in this folder
 
 | File | What it is |
 |---|---|
 | `RealScriptInstaller.exe` | Windows installer. Adds `realscript` to PATH so it works in every terminal, and installs the engine and Studio editor. |
 | `realscript.exe` | The RealScript engine for Windows (64-bit). Games open in their own window, with no browser. |
+| `RealScriptAgent.exe` | RealScript Agent, the AI helper. It works with OpenAI, Anthropic and compatible APIs. Start it with `realscript agent`. |
 | `realscript` | The RealScript engine for Linux (64-bit). |
 | `compiler/` | Files the `compile` command needs: native Windows app host (`stub-win.exe`), Linux engine copy, APK template. Keep it next to `realscript`. |
-| `engine/` | The RealScript Studio editor (`studio.html`). It comes with RealScript. Do not delete it. |
+| `engine/` | The RealScript Studio editor (`studio.html`) and the RealScript Agent files (`agent.html`, `agent-knowledge.md`). They come with RealScript. Do not delete them. |
 | `install.sh` | Linux and macOS installer. Copies the engine, compiler and Studio editor to `~/.local/bin` and `~/.realscript`. |
 | `Realscript.apk` | Android app. Type `.rs` code in the terminal and tap Run. |
 | `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
@@ -38,6 +45,7 @@ realscript examples/bounce.rs run
 realscript examples/pong.rs run
 realscript examples/world3d.rsp run
 realscript studio
+realscript agent
 ```
 
 ## Quick start (no installer)
@@ -82,6 +90,7 @@ realscript run filename.rs     the same
 realscript studio [file.rsp]   open the game editor: import 3D models, make projects
 realscript compile file        make apps from a .rs file or .rsp project:
                                Windows .exe + Setup, Linux tar.gz, Android .apk
+realscript agent [folder]      open RealScript Agent, the AI helper (alias: ai)
 realscript check filename.rs   look for mistakes only
 realscript repl                chat mode: type code, see it work
 realscript new mygame          make a new starter file
@@ -92,6 +101,50 @@ realscript ext list            list built-in and extension commands
 realscript ext new boom        make a new extension extensions/boom.rsx
 realscript ext install f.rsx   install an extension for every folder
 ```
+
+## RealScript Agent (AI helper)
+
+RealScript Agent is a local web app that opens in its own window. It helps you
+chat, learn and build RealScript projects. It is made simple on purpose, so
+small kids can use it too.
+
+Start it with:
+
+```
+realscript agent                 open the Agent
+realscript agent C:/my/project   open the Agent with a project folder
+```
+
+How it works:
+
+- **Settings:** click **Settings & API key**. Pick OpenAI, Anthropic, OpenRouter
+  or Ollama, or type any OpenAI-compatible base URL. Add your API key (not
+  needed for local Ollama) and the model name. Click **Fetch models** to load
+  the model list from the API.
+- **Chat mode and Code mode:** Chat mode is for questions, ideas and web search.
+  For Code mode you pick a project folder first. The Agent can then read, write
+  and edit files there, list files, run commands and preview pages.
+- **Permission modes:** *Plan* plans first and asks before every edit or command;
+  *Ask* asks before every change; *Auto* edits files freely and asks before
+  commands; *Full Permission* builds everything without asking. Set it once,
+  write your wish and leave the computer.
+- **Preview:** when the Agent builds an HTML page or app, click **Preview** to
+  test it inside the app. **Reload** and **Open** are next to it.
+- **F12 terminal:** press F12 (or click the terminal button) to open a small
+  terminal inside the app. The Agent can run terminal commands too.
+- **Attachments:** use the paperclip, drag and drop files, or paste an image.
+- **Task queue:** if the Agent is busy, your next message waits in the queue
+  and starts by itself when the current task ends.
+- **Chat history:** every chat is saved with its own name. Click a chat to reopen
+  it, click the name to rename it, or click x to delete it.
+- **Web search:** turn it on in the settings. The Agent searches the web when a
+  question needs fresh facts, even if the model has no web tool.
+- **MCP servers:** just tell the Agent "connect to this MCP server" and give a
+  command or URL. It connects, lists the server tools, and can use them.
+- **Trained on RealScript:** the Agent knows every RealScript command, setting,
+  2D and 3D drawing word, and how to use itself.
+
+Settings and chats are saved in `%APPDATA%\\RealScriptAgent` on Windows.
 
 ## Game engine and RealScript Studio
 
@@ -188,6 +241,11 @@ input (in a game)              key("left"), keypressed("space"), mousex(), mouse
                                 screenwidth(), screenheight() (canvas or window size)
                                 lockmouse(), unlockmouse(), locked()
                                 movedx(), movedy() (mouse look, in game pixels)
+text = readfile("C:/Users/me/Test.txt")   read a local file or an http/https link ("" on error)
+readfile("https://example.com/")       read a web page as text
+n = writefile("out/notes.txt", text)   write or replace a file, makes folders, gives bytes or -1
+writefile("out/log.txt", line, "append")  add a line to the end of a file
+out = run("dir", "C:/my/project")      run a terminal command and get its output (alias: shell)
 n = fetchfile("http://...", "file")   download a file (http only)
 ok = fetchaudio("http://...", "song") download and check a sound file
 ok = fetchvideo("http://...", "clip") download and check a video file
@@ -205,7 +263,21 @@ command name(a) ... end        make your own command
 ```
 
 Read `RealScript-Guide.md` for the full language, built-in commands, the game
-engine, RealScript Studio, and extensions.
+engine, RealScript Studio, extensions, and RealScript Agent.
+
+## New example games and apps (1.9.0)
+
+Run any of them with `realscript examples/<name>.rs run`. Every one has
+`fullapp = true` where it makes sense, is short to read, and is easy to change.
+
+| Kind | Examples |
+|---|---|
+| 2D games | `snake.rs`, `flappy.rs`, `breakout.rs`, `spaceinvaders.rs`, `dodge.rs`, `tictactoe.rs`, `memorymatch.rs`, `rockpaperscissors.rs`, `hangman.rs`, `simon.rs`, `puzzle15.rs`, `minesweeper.rs` |
+| 2D apps and pages | `paint.rs`, `calculator.rs`, `clock.rs`, `todolist.rs`, `quiz.rs`, `weatherpage.rs`, `portfoliopage.rs`, `invitation.rs` |
+| 3D games and worlds | `spacerun.rs`, `towerclimb.rs`, `racer.rs`, `blockcraft.rs`, `solar.rs`, `fpsrange.rs`, `roller.rs`, `maze3d.rs`, `flyover.rs`, `island.rs` |
+
+Try also the older ones: `examples/pong.rs`, `examples/editor.rs`,
+`examples/oceancity.rs` and `examples/world3d.rsp`.
 
 ## Android notes
 

@@ -12,6 +12,10 @@ if [ ! -f "$DIR/realscript" ]; then
 fi
 cp "$DIR/realscript" "$BIN/realscript"
 chmod +x "$BIN/realscript"
+if [ -f "$DIR/compiler/RealScriptAgent-linux" ]; then
+  cp "$DIR/compiler/RealScriptAgent-linux" "$BIN/RealScriptAgent"
+  chmod +x "$BIN/RealScriptAgent"
+fi
 if [ -d "$DIR/compiler" ]; then
   mkdir -p "$BIN/compiler"
   cp -r "$DIR/compiler/." "$BIN/compiler/"

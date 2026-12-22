@@ -70,7 +70,7 @@ int main(void) {
     char exe[MAX_PATH], src[MAX_PATH], lad[MAX_PATH], root[MAX_PATH], bin[MAX_PATH];
     char from[MAX_PATH], to[MAX_PATH];
     const char *p;
-    printf("RealScript Installer 1.8.8\n\n");
+    printf("RealScript Installer 1.9.0\n\n");
     GetModuleFileNameA(0, exe, MAX_PATH);
     exe_dir(exe, src);
     p = getenv("LOCALAPPDATA");
@@ -90,6 +90,9 @@ int main(void) {
         return 1;
     }
     printf("Installed: %s\n", to);
+    join(from, src, "RealScriptAgent.exe");
+    join(to, bin, "RealScriptAgent.exe");
+    if (CopyFileA(from, to, FALSE)) printf("Installed: %s\n", to);
 
     join(from, src, "RealScript-Guide.md");
     join(to, root, "RealScript-Guide.md");
