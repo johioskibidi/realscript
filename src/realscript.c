@@ -771,7 +771,7 @@ typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 
 typedef struct { char *kind; double n[12]; char *s; char *s2; } GOp;
 typedef struct { GOp *ops; int n; } GFrame;
 static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_renderfps = 0, g_width = 800, g_height = 600;
-static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
+static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0, *g_skytop = 0, *g_skyhor = 0;
 static int g_fullapp = 0; /* 1 = show only the app canvas, with no page heading or badge */
 static int g_mobctl = 0; /* 1 = on-screen touch controls on Android (joystick, jump, shoot) */
 /* 3D scene and models from a RealScript Studio project (.rsp) */
@@ -885,6 +885,8 @@ static void apply_setting(const char *name, Value v) {
     else if (seq(name, "title") == 0) g_title = sdup(val_str(v));
     else if (seq(name, "theme") == 0) g_theme = sdup(val_str(v));
     else if (seq(name, "background") == 0) g_bg = sdup(val_str(v));
+    else if (seq(name, "skytop") == 0) g_skytop = sdup(val_str(v));
+    else if (seq(name, "skyhorizon") == 0) g_skyhor = sdup(val_str(v));
     else if (seq(name, "color") == 0) g_color = sdup(val_str(v));
     else if (seq(name, "loop") == 0) g_loop = truthy(v);
     else if (seq(name, "width") == 0) { double x = v.num; if (x < 100) x = 100; if (x > 2000) x = 2000; g_width = (int)x; }
@@ -904,7 +906,7 @@ static void reset_run(void) {
     int i;
     genv = env_new(0);
     g_gui = 0; g_game = 0; g_loop = 1; g_set_frames = 240; g_fps = 60; g_renderfps = 0; g_width = 800; g_height = 600;
-    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0; g_mobctl = 0;
+    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0; g_mobctl = 0; g_skytop = 0; g_skyhor = 0;
     g_nscene = 0; g_nmodels = 0; g_mode3d = 0;
     g_nitems = 0; g_nmovie = 0; cur_nops = 0; g_finished = 0; g_live = 0;
     g_start = 0; g_frame = 0; g_prog = 0; had_error = 0; g_native = 0;
@@ -1711,7 +1713,7 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         txt = val_str(a[2]);
         if (!anum(a[3], &size)) { fail_at(line, "label needs a number for the text size."); return nul; }
         c = n == 5 ? color_of(a[4]) : "#ffffff";
-        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "label"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); op_push(o); }
+        { GOp o; if (cur_nops >= 20000) return nul; o.kind = "label"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); op_push(o); }
         return nul;
     }
     if (seq(name, "mono") == 0) {
@@ -1722,7 +1724,7 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         txt = val_str(a[2]);
         if (!anum(a[3], &size)) { fail_at(line, "mono needs a number for the text size."); return nul; }
         c = n == 5 ? color_of(a[4]) : "#ffffff";
-        { GOp o; if (cur_nops >= 4000) return nul; o.kind = "mono"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); op_push(o); }
+        { GOp o; if (cur_nops >= 20000) return nul; o.kind = "mono"; o.n[0] = x; o.n[1] = y; o.n[2] = 0; o.n[3] = 0; o.n[4] = size; o.n[5] = 0; o.s = sdup(txt); o.s2 = sdup(color_norm(c)); op_push(o); }
         return nul;
     }
     if (seq(name, "monowidth") == 0) {
@@ -2019,7 +2021,7 @@ static Value eval(Node *e, Env *env) {
 
 static int is_setting_name(const char *n) {
     return seq(n, "gui") == 0 || seq(n, "game") == 0 || seq(n, "title") == 0 || seq(n, "theme") == 0 ||
-           seq(n, "background") == 0 || seq(n, "color") == 0 || seq(n, "loop") == 0 || seq(n, "width") == 0 ||
+           seq(n, "background") == 0 || seq(n, "skytop") == 0 || seq(n, "skyhorizon") == 0 || seq(n, "color") == 0 || seq(n, "loop") == 0 || seq(n, "width") == 0 ||
            seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "renderfps") == 0 || seq(n, "mode") == 0 ||
            seq(n, "fullapp") == 0 || seq(n, "mobilecontrols") == 0;
 }
@@ -2580,7 +2582,7 @@ static void emit_live3d_js(SB *b) {
     sb_add(b, "var CLOUDS=[[0.58,0.28,0.62,0.095,0.032],[-0.5,0.24,0.75,0.085,0.028],[-0.85,0.3,0.25,0.075,0.024],[-0.3,0.36,-0.8,0.09,0.03],[0.35,0.3,-0.75,0.085,0.028],[0.85,0.25,-0.3,0.075,0.024],[1.0,0.45,0.1,0.07,0.022],[0.1,0.5,0.9,0.1,0.032]];\n");
     sb_add(b, "function drawClouds(W,H,F,hy,fw,rt,up){ctx.save();ctx.beginPath();ctx.rect(0,0,W,Math.min(H,hy+1));ctx.clip();for(var i=0;i<CLOUDS.length;i++){var c=CLOUDS[i],v=nrm([c[0],c[1],c[2]]),z=v[0]*fw[0]+v[1]*fw[1]+v[2]*fw[2];if(z<0.08)continue;var sx=W/2+(v[0]*rt[0]+v[1]*rt[1]+v[2]*rt[2])/z*F,sy=H/2-(v[0]*up[0]+v[1]*up[1]+v[2]*up[2])/z*F,rx=c[3]*H,ry=c[4]*H;if(sx+rx*2<0||sx-rx*2>W||sy+ry*2<0||sy-ry*2>hy)continue;ctx.fillStyle='rgba(255,255,255,0.13)';ctx.beginPath();ctx.ellipse(sx,sy,rx,ry,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.19)';ctx.beginPath();ctx.ellipse(sx+rx*0.34,sy-ry*0.32,rx*0.62,ry*0.82,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.15)';ctx.beginPath();ctx.ellipse(sx-rx*0.46,sy+ry*0.08,rx*0.5,ry*0.65,0,0,Math.PI*2);ctx.fill();}ctx.restore();}\n");
     sb_add(b, "function drawBall(it){var g=ctx.createRadialGradient(it.x-it.r*0.32,it.y-it.r*0.36,it.r*0.08,it.x,it.y,it.r);g.addColorStop(0,it.cl);g.addColorStop(0.55,it.cm);g.addColorStop(1,it.cd);ctx.fillStyle=g;ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fill();}\n");
-    sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,bgc=BG,polys=[],grounds=[],i,o,cam=VC;cam[0]=0;cam[1]=4;cam[2]=12;cam[3]=0;cam[4]=1;cam[5]=0;for(i=0;i<ops.length;i++){o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}}VW=W;VH=H;VHW=W/2;VHH=H/2;VF=H*0.866;var F=VF,fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];VR=rt;VU=up;VFW=fw;var bcg=hexRGB(bgc);var topc=[bcg[0]*0.4|0,bcg[1]*0.55|0,bcg[2]*0.95|0];var hzc=[Math.min(255,bcg[0]*1.22+42)|0,Math.min(255,bcg[1]*1.12+28)|0,Math.min(255,bcg[2]*1.05+12)|0];FOG=[hzc[0],hzc[1],hzc[2]];var hfw=nrm([fw[0],0,fw[2]])||[0,0,1],hdz=hfw[0]*fw[0]+hfw[2]*fw[2],hdy=hfw[0]*up[0]+hfw[1]*up[1]+hfw[2]*up[2],hy=hdz>0.05?H/2-hdy/hdz*F:H*0.5;if(hy<H*0.1)hy=H*0.1;if(hy>H*0.98)hy=H*0.98;var hzcs='rgb('+hzc[0]+','+hzc[1]+','+hzc[2]+')';ctx.fillStyle=hzcs;ctx.fillRect(0,0,W,H);var grd=ctx.createLinearGradient(0,0,0,hy);grd.addColorStop(0,'rgb('+topc[0]+','+topc[1]+','+topc[2]+')');grd.addColorStop(0.58,'rgb('+bcg[0]+','+bcg[1]+','+bcg[2]+')');grd.addColorStop(1,hzcs);ctx.fillStyle=grd;ctx.fillRect(0,0,W,hy+1);drawClouds(W,H,F,hy,fw,rt,up);var SD=nrm([0.35,0.5,0.72]),sx2=SD[0]*rt[0]+SD[1]*rt[1]+SD[2]*rt[2],sy2=SD[0]*up[0]+SD[1]*up[1]+SD[2]*up[2],sz2=SD[0]*fw[0]+SD[1]*fw[1]+SD[2]*fw[2];if(sz2>0.05){var spx=W/2+sx2/sz2*F,spy=H/2-sy2/sz2*F,sr=H*0.42;var sg=ctx.createRadialGradient(spx,spy,0,spx,spy,sr);sg.addColorStop(0,'rgba(255,250,225,0.95)');sg.addColorStop(0.16,'rgba(255,245,205,0.7)');sg.addColorStop(0.45,'rgba(255,236,190,0.2)');sg.addColorStop(1,'rgba(255,236,190,0)');ctx.fillStyle=sg;ctx.beginPath();ctx.arc(spx,spy,sr,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fffbe8';ctx.beginPath();ctx.arc(spx,spy,Math.max(6,H*0.028),0,Math.PI*2);ctx.fill();}\n");
+    sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,bgc=BG,polys=[],grounds=[],i,o,cam=VC;cam[0]=0;cam[1]=4;cam[2]=12;cam[3]=0;cam[4]=1;cam[5]=0;for(i=0;i<ops.length;i++){o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}}VW=W;VH=H;VHW=W/2;VHH=H/2;VF=H*0.866;var F=VF,fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];VR=rt;VU=up;VFW=fw;var bcg=hexRGB(bgc);var topc=SKYTOP?hexRGB(SKYTOP):[bcg[0]*0.4|0,bcg[1]*0.55|0,bcg[2]*0.95|0];var hzc=SKYHOR?hexRGB(SKYHOR):[Math.min(255,bcg[0]*1.22+42)|0,Math.min(255,bcg[1]*1.12+28)|0,Math.min(255,bcg[2]*1.05+12)|0];FOG=[hzc[0],hzc[1],hzc[2]];var hfw=nrm([fw[0],0,fw[2]])||[0,0,1],hdz=hfw[0]*fw[0]+hfw[2]*fw[2],hdy=hfw[0]*up[0]+hfw[1]*up[1]+hfw[2]*up[2],hy=hdz>0.05?H/2-hdy/hdz*F:H*0.5;if(hy<H*0.1)hy=H*0.1;if(hy>H*0.98)hy=H*0.98;var hzcs='rgb('+hzc[0]+','+hzc[1]+','+hzc[2]+')';ctx.fillStyle=hzcs;ctx.fillRect(0,0,W,H);var grd=ctx.createLinearGradient(0,0,0,hy);grd.addColorStop(0,'rgb('+topc[0]+','+topc[1]+','+topc[2]+')');grd.addColorStop(0.58,'rgb('+((SKYTOP?((topc[0]+hzc[0])>>1):bcg[0]))+','+((SKYTOP?((topc[1]+hzc[1])>>1):bcg[1]))+','+((SKYTOP?((topc[2]+hzc[2])>>1):bcg[2]))+')');grd.addColorStop(1,hzcs);ctx.fillStyle=grd;ctx.fillRect(0,0,W,hy+1);drawClouds(W,H,F,hy,fw,rt,up);var SD=nrm([0.35,0.5,0.72]),sx2=SD[0]*rt[0]+SD[1]*rt[1]+SD[2]*rt[2],sy2=SD[0]*up[0]+SD[1]*up[1]+SD[2]*up[2],sz2=SD[0]*fw[0]+SD[1]*fw[1]+SD[2]*fw[2];if(sz2>0.05){var spx=W/2+sx2/sz2*F,spy=H/2-sy2/sz2*F,sr=H*0.42;var sg=ctx.createRadialGradient(spx,spy,0,spx,spy,sr);sg.addColorStop(0,'rgba(255,250,225,0.95)');sg.addColorStop(0.16,'rgba(255,245,205,0.7)');sg.addColorStop(0.45,'rgba(255,236,190,0.2)');sg.addColorStop(1,'rgba(255,236,190,0)');ctx.fillStyle=sg;ctx.beginPath();ctx.arc(spx,spy,sr,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fffbe8';ctx.beginPath();ctx.arc(spx,spy,Math.max(6,H*0.028),0,Math.PI*2);ctx.fill();}\n");
     sb_add(b, "for(i=0;i<ops.length;i++){o=ops[i];var t=o[0];if(t==='ground')grounds.push(o);else if(t==='rbox')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(t==='box')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(t==='block')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8],o[7]);else if(t==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(t==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(t==='tri')addFaceLive(polys,o,3);else if(t==='quad')addFaceLive(polys,o,4);}for(i=0;i<SCENE.length;i++){o=SCENE[i];if(o[0]==='cube')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}\n");
     sb_add(b, "grounds.sort(function(a,b){return a[5]-b[5];});for(i=0;i<grounds.length;i++){var g=grounds[i],gp=projGround(g[1],g[2],g[3],g[4],g[5]);if(gp)fillPoly(gp,g[6]);}\n");
     sb_add(b, "var out=[];for(i=0;i<polys.length;i++){var po=polys[i];if(po.s){out.push({s:1,x:po.x,y:po.y,r:po.r,d:po.d,cl:fogc(po.cl,po.d),cm:fogc(po.cm,po.d),cd:fogc(po.cd,po.d)});continue;}var pts=projPoly(po.p);if(!pts)continue;out.push({pts:pts,f:fogc(po.f,po.d),d:po.d});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var it=out[i];if(it.s)drawBall(it);else fillPoly(it.pts,it.f);}}\n");
@@ -2600,7 +2602,7 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
         sb_add(b, "function fitCanvas(){try{var cw=Math.max(320,Math.round(cv.clientWidth||window.innerWidth||960)),ch=Math.max(240,Math.round(cv.clientHeight||window.innerHeight||640));if(cv.width!==cw)cv.width=cw;if(cv.height!==ch)cv.height=ch;}catch(e){}}\n");
         sb_add(b, "fitCanvas();window.addEventListener('resize',function(){fitCanvas();});\n");
     }
-    sb_add(b, "var BG=\""); js_esc(b, bg); sb_add(b, "\",DEFC=\""); js_esc(b, defc); sb_add(b, "\",FPS="); sb_num(b, (double)g_fps); sb_add(b, ";\n");
+    sb_add(b, "var BG=\""); js_esc(b, bg); sb_add(b, "\",SKYTOP=\""); js_esc(b, g_skytop ? g_skytop : ""); sb_add(b, "\",SKYHOR=\""); js_esc(b, g_skyhor ? g_skyhor : ""); sb_add(b, "\",DEFC=\""); js_esc(b, defc); sb_add(b, "\",FPS="); sb_num(b, (double)g_fps); sb_add(b, ";\n");
     sb_add(b, "var COL={red:'#e5484d',green:'#30a46c',blue:'#3b82f6',white:'#ffffff',black:'#000000',yellow:'#f5d90a',orange:'#f76b15',purple:'#8e4ec6',pink:'#e93d82',gray:'#8b8d98',grey:'#8b8d98',cyan:'#00b8d9',brown:'#8b5e34',lime:'#84cc16',navy:'#1e3a8a',gold:'#ffc83d',skyblue:'#56b6f7',teal:'#0d9488',violet:'#a855f7',silver:'#c0c4cc',maroon:'#7f1d1d',olive:'#6b7a1e',aqua:'#22d3ee',magenta:'#d946ef',dark:'#0e1116',light:'#f4f6fb'};\n");
     sb_add(b, "function C(c){if(c===undefined||c===null||c==='')return DEFC;c=String(c);if(c.charAt(0)==='#')return c;return COL[c.toLowerCase()]||c;}\n");
     sb_add(b, "function S(x){if(typeof x==='number'){if(!isFinite(x))return 'nan';return String(Math.round(x*1e6)/1e6);}if(typeof x==='boolean')return x?'true':'false';if(Array.isArray(x))return '['+x.map(S).join(', ')+']';if(x===null||x===undefined)return 'nothing';return String(x);}\n");
@@ -3460,7 +3462,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.15.3 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.15.4 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3654,7 +3656,7 @@ static int cmd_addcompiler(const char *argv0) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.15.3 - the easy language that makes pages and games.\n"
+"RealScript 1.15.4 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -3776,11 +3778,11 @@ int main(int argc, char **argv) {
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     g_self_argv0 = argv[0];
     if (argc < 2) {
-        printf("RealScript 1.15.3\nType: realscript help\n");
+        printf("RealScript 1.15.4\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.15.3\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.15.4\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);

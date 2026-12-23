@@ -1,4 +1,4 @@
-# RealScript 1.15.3
+# RealScript 1.15.4
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,17 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.15.4: the Castle Realm example. RealScript Engine now opens with a
+voxel castle diorama: grassy cliffs with stone layers, two waterfalls, a round
+stone tower, a castle wall with a gate, a stone bridge with two arches, pine
+trees, floating islands and clouds. The hero wears a blue tunic and carries a
+sword. A new example game, `castle_realm.rs`, shows the same diorama in a real
+game window with the same camera: the hero walks with WASD or the arrow keys,
+Esc opens the Main Menu with Play Game and Settings, and Settings has a
+"Show hint" switch. New built-in settings `skytop` and `skyhorizon` set the top
+and horizon colors of the 3D sky. Text labels now draw on top of big 3D scenes
+with more than 4000 faces.
 
 New in 1.15.3: the game preview now looks like the 3D view of RealScript Engine.
 The exported preview script draws the same island: shaped sand and grass ground,
@@ -123,6 +134,7 @@ realscript examples/pong.rs run
 realscript examples/world3d.rsp run
 realscript examples/blockverse.rs run
 realscript examples/metro.rs run
+realscript examples/castle_realm.rs run
 realscript studio
 realscript agent
 ```
@@ -409,6 +421,7 @@ Run any of them with `realscript examples/<name>.rs run`. Every one has
 | 2D games | `snake.rs`, `flappy.rs`, `breakout.rs`, `spaceinvaders.rs`, `dodge.rs`, `tictactoe.rs`, `memorymatch.rs`, `rockpaperscissors.rs`, `hangman.rs`, `simon.rs`, `puzzle15.rs`, `minesweeper.rs`, `soundboard.rs` (new in 1.10.0, plays WAV sounds from `examples/sounds/`) |
 | 2D apps and pages | `paint.rs`, `calculator.rs`, `clock.rs`, `todolist.rs`, `quiz.rs`, `weatherpage.rs`, `portfoliopage.rs`, `invitation.rs` |
 | 3D games and worlds | `spacerun.rs`, `towerclimb.rs`, `racer.rs`, `blockcraft.rs`, `solar.rs`, `fpsrange.rs`, `roller.rs`, `maze3d.rs`, `flyover.rs`, `island.rs` |
+| Castle Realm (new in 1.15.4) | `castle_realm.rs` (voxel castle diorama game: cliffs, waterfalls, round stone tower, castle gate, stone bridge, pines, floating islands, clouds and a walking hero; Esc opens the Main Menu and Settings) |
 | 3D sandbox and open city (new in 1.11.0) | `blockverse.rs` (original voxel sandbox: endless seeded terrain, trees, water, mining, building, inventory, day and night), `metro.rs` (original open-world city: cars, carjacking, traffic, pedestrians, shooting, wanted police, delivery jobs, minimap, CityNet browser view from `web/metro_phone.html`) |
 
 These two new games are original games made with RealScript. They are not

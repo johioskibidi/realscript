@@ -31,10 +31,10 @@ private class Face(val pts: Array<Vec3>, val color: Color, val twoSided: Boolean
 
 /** The 3D scene view. Draws the island world with a software renderer and edits the scene. */
 class SceneView(val state: AppState) : JComponent() {
-    private var yaw = 21.0
-    private var pitch = 24.0
-    private var dist = 16.5
-    private var target = Vec3(0.0, 1.3, 0.5)
+    private var yaw = CastleDiorama.CAM_YAW
+    private var pitch = CastleDiorama.CAM_PITCH
+    private var dist = CastleDiorama.CAM_DIST
+    private var target = Vec3(CastleDiorama.CAM_TARGET.x, CastleDiorama.CAM_TARGET.y, CastleDiorama.CAM_TARGET.z)
     private var dragMode = 0 // 0 none, 1 orbit, 2 pan, 3 2D drag, 4 right-button look, 5 object drag
     private var dragAxis: String? = null
     private var hoverAxis: String? = null
@@ -245,7 +245,8 @@ class SceneView(val state: AppState) : JComponent() {
     private fun toolbarLabelAt(x: Int, y: Int): String? = null
 
     fun resetCamera() {
-        yaw = 21.0; pitch = 24.0; dist = 16.5; target = Vec3(0.0, 1.3, 0.5); repaint()
+        yaw = CastleDiorama.CAM_YAW; pitch = CastleDiorama.CAM_PITCH; dist = CastleDiorama.CAM_DIST
+        target = Vec3(CastleDiorama.CAM_TARGET.x, CastleDiorama.CAM_TARGET.y, CastleDiorama.CAM_TARGET.z); repaint()
     }
 
     /** Game keys while play mode runs, even if another panel has the focus. */
@@ -269,7 +270,8 @@ class SceneView(val state: AppState) : JComponent() {
         savedScene = state.project.roots.map { it.copy() }
         savedScore = state.score
         state.playing = true; state.paused = false; state.simTime = 0.0; velY = 0.0; grounded = true
-        state.project.find("Player")?.let { it.pos.y = 1.25 }
+        val startY = if (CastleDiorama.isDioramaProject(state.project)) CastleDiorama.GROUND_Y - 0.02 else 1.25
+        state.project.find("Player")?.let { it.pos.y = startY }
         state.log("[Engine] Play mode started. WASD to move, Space to jump, Esc to stop.")
         state.onRepaint(); requestFocusInWindow()
         (SwingUtilities.getWindowAncestor(this) as? java.awt.Window)?.toFront()
@@ -315,6 +317,7 @@ class SceneView(val state: AppState) : JComponent() {
         val dt = dt0.coerceAtMost(0.05)
         state.simTime += dt
         val proj = state.project
+        val diorama = CastleDiorama.isDioramaProject(proj)
         val player = proj.find("Player")
         if (player != null) {
             var mx = 0.0; var mz = 0.0
@@ -323,19 +326,19 @@ class SceneView(val state: AppState) : JComponent() {
             if (keys.contains(KeyEvent.VK_W) || keys.contains(KeyEvent.VK_UP)) mz -= 1.0
             if (keys.contains(KeyEvent.VK_S) || keys.contains(KeyEvent.VK_DOWN)) mz += 1.0
             if (mx != 0.0 || mz != 0.0) {
-                val a = Math.toRadians(yaw)
+                val a = Math.toRadians(if (diorama) 0.0 else yaw)
                 val wx = mx * Math.cos(a) - mz * Math.sin(a)
                 val wz = mx * Math.sin(a) + mz * Math.cos(a)
                 val l = Math.sqrt(wx * wx + wz * wz).coerceAtLeast(1e-6)
-                val sp = if (player.scriptSpeed > 0) player.scriptSpeed else 8.5
+                val sp = if (diorama) 6.3 else if (player.scriptSpeed > 0) player.scriptSpeed else 8.5
                 player.pos.x += wx / l * sp * dt
                 player.pos.z += wz / l * sp * dt
                 playerAngle = Math.toDegrees(Math.atan2(wx, wz))
-                player.rot.y = playerAngle
+                if (!diorama) player.rot.y = playerAngle
             }
             velY -= 9.81 * dt * 1.6
             player.pos.y += velY * dt
-            val ground = 1.25
+            val ground = if (diorama) CastleDiorama.GROUND_Y - 0.02 else 1.25
             if (player.pos.y <= ground) { player.pos.y = ground; velY = 0.0; grounded = true }
             // collect coins
             for (o in proj.all()) {
@@ -348,7 +351,17 @@ class SceneView(val state: AppState) : JComponent() {
                     }
                 }
             }
-            if (player.pos.y < -1.0) { player.pos.x = 0.0; player.pos.y = 1.25; player.pos.z = 0.6; velY = 0.0 }
+            if (diorama) {
+                if (player.pos.z < 3.1) { if (player.pos.x > -4.2) player.pos.x = -4.2 } else if (player.pos.x > -1.3) player.pos.x = -1.3
+                if (player.pos.x < -11.8) player.pos.x = -11.8
+                if (player.pos.z < 0.6) player.pos.z = 0.6
+                if (player.pos.z > 9.6) player.pos.z = 9.6
+            }
+            if (player.pos.y < -1.0) {
+                if (diorama) { player.pos.x = CastleDiorama.PLAYER_START.x; player.pos.y = CastleDiorama.GROUND_Y - 0.02; player.pos.z = CastleDiorama.PLAYER_START.z }
+                else { player.pos.x = 0.0; player.pos.y = 1.25; player.pos.z = 0.6 }
+                velY = 0.0
+            }
         }
         proj.find("Enemy_Orc_01")?.let { orc ->
             orc.pos.x = 4.6 + Math.sin(state.simTime * 0.9) * 1.2
@@ -400,7 +413,7 @@ class SceneView(val state: AppState) : JComponent() {
     // ---- geometry helpers ----
     private val faces = ArrayList<Face>()
     private val sun = Vec3(0.45, 0.8, 0.35).norm()
-    private val horizon = Color(0xcfe6f7)
+    private val horizon = Color(CastleDiorama.SKY_HORIZON)
 
     private fun addQuad(a: Vec3, b: Vec3, c: Vec3, d: Vec3, col: Color, two: Boolean = false, emissive: Boolean = false) {
         faces.add(Face(arrayOf(a, b, c, d), col, two, emissive))
@@ -446,7 +459,9 @@ class SceneView(val state: AppState) : JComponent() {
     private fun buildWorld() {
         faces.clear()
         val proj = state.project
+        val diorama = CastleDiorama.isDioramaProject(proj)
         val t = state.simTime
+        if (!diorama) {
         // Water plane (y = -0.45)
         val waterObj = proj.find("Water_Plane")
         val wy = waterObj?.pos?.y ?: -0.45
@@ -479,6 +494,9 @@ class SceneView(val state: AppState) : JComponent() {
                 prevInner = inner; prevOuter = outer
             }
         }
+        }
+
+        if (diorama) for (f in CastleDiorama.faces()) faces.add(Face(f.pts, f.col, f.two, f.em))
 
         for (o in proj.all()) {
             if (!o.active) continue
@@ -496,8 +514,7 @@ class SceneView(val state: AppState) : JComponent() {
                 "model" -> drawModel(o)
             }
         }
-        drawBridge(proj)
-        drawArch(proj)
+        if (!diorama) { drawBridge(proj); drawArch(proj) }
     }
 
     private fun drawTerrain(o: SceneObject) {
@@ -624,31 +641,13 @@ class SceneView(val state: AppState) : JComponent() {
 
     private fun drawPlayer(o: SceneObject, t: Double) {
         val moving = state.playing && (keys.contains(KeyEvent.VK_W) || keys.contains(KeyEvent.VK_A) || keys.contains(KeyEvent.VK_S) || keys.contains(KeyEvent.VK_D) || keys.contains(KeyEvent.VK_UP) || keys.contains(KeyEvent.VK_DOWN) || keys.contains(KeyEvent.VK_LEFT) || keys.contains(KeyEvent.VK_RIGHT))
-        val bob = if (moving) Math.abs(Math.sin(t * 10)) * 0.12 else Math.sin(t * 2.0) * 0.03
+        val bob = if (moving) Math.abs(Math.sin(t * 9)) * 0.09 else Math.sin(t * 2.0) * 0.025
         val base = o.pos + Vec3(0.0, bob, 0.0)
         val ry = o.rot.y + 180.0
-        fun wx(x: Double, y: Double, z: Double) = base + rotY(Vec3(x, y, z), ry)
-        // legs
-        boxFaces(wx(-0.16, 0.34, 0.0), Vec3(0.22, 0.68, 0.24), Vec3(0.0, ry, 0.0), Color(0x6b4a2f))
-        boxFaces(wx(0.16, 0.34, 0.0), Vec3(0.22, 0.68, 0.24), Vec3(0.0, ry, 0.0), Color(0x6b4a2f))
-        // torso armour
-        boxFaces(wx(0.0, 0.93, 0.0), Vec3(0.56, 0.62, 0.34), Vec3(0.0, ry, 0.0), Color(0x3b78c9))
-        boxFaces(wx(0.0, 0.92, 0.07), Vec3(0.6, 0.18, 0.38), Vec3(0.0, ry, 0.0), Color(0xb9c4cf))
-        // arms
-        boxFaces(wx(-0.38, 0.95, 0.0), Vec3(0.18, 0.56, 0.2), Vec3(0.0, ry, 12.0), Color(0x3569b0))
-        boxFaces(wx(0.38, 0.95, 0.02), Vec3(0.18, 0.56, 0.2), Vec3(0.0, ry, -18.0), Color(0x3569b0))
-        // head + hair
-        boxFaces(wx(0.0, 1.42, 0.0), Vec3(0.38, 0.38, 0.36), Vec3(0.0, ry, 0.0), Color(0xd9a77c))
-        boxFaces(wx(0.0, 1.6, -0.02), Vec3(0.42, 0.16, 0.4), Vec3(0.0, ry, 0.0), Color(0x4a3324))
-        // red cape behind
-        val cape = Color(0xc0392b)
-        addQuad(wx(-0.32, 1.2, -0.22) + Vec3(0.0, -0.14 * Math.sin(t * 5), 0.0), wx(0.32, 1.2, -0.22) + Vec3(0.0, -0.1 * Math.sin(t * 5), 0.0), wx(0.42, 0.35, -0.42), wx(-0.42, 0.35, -0.42), cape, true)
-        addQuad(wx(-0.42, 0.35, -0.42), wx(0.42, 0.35, -0.42), wx(0.34, 0.22, -0.36), wx(-0.34, 0.22, -0.36), cape.darken(0.8), true)
-        // sword in right hand
-        boxFaces(wx(0.48, 1.05, 0.42), Vec3(0.09, 1.05, 0.09), Vec3(-24.0, ry, -18.0), Color(0x9fd2ff))
-        boxFaces(wx(0.46, 0.94, 0.28), Vec3(0.34, 0.09, 0.12), Vec3(0.0, ry, 0.0), Color(0xc9a25a))
-        boxFaces(wx(-0.44, 0.86, 0.28), Vec3(0.34, 0.52, 0.08), Vec3(0.0, ry, 8.0), Color(0x3b6fb5))
-        boxFaces(wx(-0.44, 0.9, 0.31), Vec3(0.2, 0.2, 0.05), Vec3(0.0, ry, 45.0), Color(0xd8c27a))
+        for (pt in HeroModel.PARTS) {
+            val c = base + rotY(Vec3(pt.x, pt.y, pt.z), ry)
+            boxFaces(c, Vec3(pt.w, pt.h, pt.d), Vec3(0.0, ry, 0.0), Color(pt.col))
+        }
     }
 
     private fun drawOrc(o: SceneObject, t: Double) {
@@ -743,7 +742,7 @@ class SceneView(val state: AppState) : JComponent() {
         if (cam == null) { g.color = Theme.editorBg; g.fillRect(0, 0, w, h); g.dispose(); return }
 
         // sky
-        g.paint = GradientPaint(0f, 0f, Color(0x5aa7dd), 0f, h * 0.68f, Color(0xd8ecfb))
+        g.paint = GradientPaint(0f, 0f, Color(CastleDiorama.SKY_TOP), 0f, h * 0.72f, Color(CastleDiorama.SKY_HORIZON))
         g.fillRect(0, 0, w, h)
         // sun glow
         val sunX = w * 0.74; val sunY = h * 0.2
@@ -795,7 +794,7 @@ class SceneView(val state: AppState) : JComponent() {
                 col = if (((d.depth * 4).toInt() % 2) == 0) col else col.darken(0.92)
             }
             if (!f.emissive) {
-                val fog = ((d.depth - 16.0) / 75.0).coerceIn(0.0, 0.55)
+                val fog = ((d.depth - 45.0) / 280.0).coerceIn(0.0, 0.72)
                 if (fog > 0.01) col = Color((col.red + (horizonRgb.red - col.red) * fog).toInt(), (col.green + (horizonRgb.green - col.green) * fog).toInt(), (col.blue + (horizonRgb.blue - col.blue) * fog).toInt(), col.alpha)
             }
             val path = Path2D.Double()
@@ -804,6 +803,8 @@ class SceneView(val state: AppState) : JComponent() {
             path.closePath()
             g.color = col
             g.fill(path)
+            g.stroke = BasicStroke(1.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+            g.draw(path)
         }
         // water wave sparkles
         drawSparkles(g, cam, w, h)

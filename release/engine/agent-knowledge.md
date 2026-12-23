@@ -1,4 +1,4 @@
-# RealScript 1.15.3 — Knowledge for RealScript Agent
+# RealScript 1.15.4 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -35,6 +35,16 @@ New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
 
 New in 1.13.1: color words like `white` and `red` stay correct for the whole
 run. Text no longer changes color or blinks in live games.
+
+New in 1.15.4: RealScript Engine now opens with the Castle Realm voxel diorama
+(grassy cliffs with stone layers, two waterfalls, round stone tower, castle wall
+and gate, stone bridge with two arches, pine trees, floating islands, clouds and
+a hero with a sword). `castle_realm.rs` is an example game with the same world
+and camera: the hero walks with WASD or arrows, Esc opens the Main Menu (Play
+Game, Settings) and Settings has a `Show hint: On/Off` switch. New settings
+`skytop` and `skyhorizon` set the top and horizon colors of the 3D sky. The
+export command writes this game for the default CastleRealm project item
+`Environment/Castle_Diorama`. Text labels draw after 20000 3D faces now.
 
 New in 1.15.3: the game preview now looks like the 3D view of RealScript Engine.
 The exported preview script draws the same island: shaped sand and grass ground,
@@ -314,7 +324,7 @@ Run with `realscript file.rsp run` or open with `realscript studio file.rsp`.
 ```
 hello.rs story.rs guess.rs extension_demo.rs bounce.rs pong.rs
 editor.rs oceancity.rs blockworld.rs citydrive.rs world3d.rsp soundboard.rs
-blockverse.rs metro.rs web/metro_phone.html
+blockverse.rs metro.rs castle_realm.rs web/metro_phone.html
 # sound files used by soundboard.rs: examples/sounds/coin.wav jump.wav hit.wav win.wav
 # 2D games and apps:
 snake.rs flappy.rs breakout.rs spaceinvaders.rs dodge.rs tictactoe.rs

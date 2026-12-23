@@ -51,6 +51,9 @@ object PreviewExport {
             val pts = arrayOf(a, b, c, d)
             sb.append("quad(").append(coords(pts)).append(", \"").append(shadeColor(pts, col, two, em)).append("\")\n")
         }
+        fun face(pts: Array<Vec3>, col: Color, two: Boolean, em: Boolean) {
+            if (pts.size == 3) tri(pts[0], pts[1], pts[2], col, two, em) else quad(pts[0], pts[1], pts[2], pts[3], col, two, em)
+        }
         private fun coords(pts: Array<Vec3>): String = pts.joinToString(", ") { "${fmt(it.x)}, ${fmt(it.y)}, ${fmt(it.z)}" }
         private fun shadeColor(pts: Array<Vec3>, col: Color, two: Boolean, em: Boolean): String {
             val nRaw = cross3(pts[1] - pts[0], pts[2] - pts[0])
@@ -64,6 +67,7 @@ object PreviewExport {
     }
 
     fun build(p: Project): String {
+        if (CastleDiorama.isDioramaProject(p)) return buildCastleRealm(p)
         val static = Mesh()
         val grounds = StringBuilder()
         val world = World(p)
@@ -137,8 +141,187 @@ object PreviewExport {
         return sb.toString()
     }
 
+    private val FRAME_LOGIC = """  if menu == 0 then
+    moving = 0
+    if key("a") or key("left") then
+      px = px - 0.105
+      moving = 1
+    end
+    if key("d") or key("right") then
+      px = px + 0.105
+      moving = 1
+    end
+    if key("w") or key("up") then
+      pz = pz - 0.105
+      moving = 1
+    end
+    if key("s") or key("down") then
+      pz = pz + 0.105
+      moving = 1
+    end
+    if moving == 1 then
+      walked = walked + 1
+    end
+    if pz < 3.1 then
+      if px > -4.2 then
+        px = -4.2
+      end
+    else
+      if px > -1.3 then
+        px = -1.3
+      end
+    end
+    if px < -11.8 then
+      px = -11.8
+    end
+    if pz < 0.6 then
+      pz = 0.6
+    end
+    if pz > 9.6 then
+      pz = 9.6
+    end
+    if keypressed("escape") then
+      menu = 1
+      settings = 0
+    end
+  else
+    if clicked() then
+      if settings == 0 then
+        if mousex() > 350 and mousex() < 650 and mousey() > 400 and mousey() < 452 then
+          menu = 0
+          hint = 240
+        end
+        if mousex() > 350 and mousex() < 650 and mousey() > 468 and mousey() < 520 then
+          settings = 1
+        end
+      else
+        if mousex() > 350 and mousex() < 650 and mousey() > 400 and mousey() < 452 then
+          if hints == 1 then
+            hints = 0
+          else
+            hints = 1
+          end
+        end
+        if mousex() > 400 and mousex() < 600 and mousey() > 560 and mousey() < 602 then
+          settings = 0
+        end
+      end
+    end
+    if keypressed("escape") then
+      menu = 0
+    end
+  end
+  if hint > 0 then
+    hint = hint - 1
+  end
+  if moving == 1 then
+    bob = abs(sin(walked * 0.28)) * 0.08
+  else
+    bob = bob * 0.8
+  end
+"""
+
+    private val UI_DRAW = """  if menu == 1 then
+    roundrect(302, 292, 400, 340, 18, "#08101a")
+    roundrect(300, 290, 400, 340, 18, "#1b2536")
+    roundrect(310, 300, 380, 50, 10, "#2b3a55")
+    if settings == 0 then
+      label(430, 333, "MAIN MENU", 24, "#ffd35e")
+      label(436, 378, "Castle Realm", 16, "#9fb3cc")
+      pc = "#3a4d70"
+      pt = "white"
+      if mousex() > 350 and mousex() < 650 and mousey() > 400 and mousey() < 452 then
+        pc = "#ffd35e"
+        pt = "#141a24"
+      end
+      rect(350, 400, 300, 52, pc)
+      label(444, 434, "Play Game", 22, pt)
+      sc = "#3a4d70"
+      st = "white"
+      if mousex() > 350 and mousex() < 650 and mousey() > 468 and mousey() < 520 then
+        sc = "#ffd35e"
+        st = "#141a24"
+      end
+      rect(350, 468, 300, 52, sc)
+      label(456, 502, "Settings", 22, st)
+      label(384, 592, "WASD walk  -  F11 full screen", 14, "#8fa3bd")
+    else
+      label(444, 333, "SETTINGS", 24, "#ffd35e")
+      ht = "Off"
+      if hints == 1 then
+        ht = "On"
+      end
+      tc = "#3a4d70"
+      tt = "white"
+      if mousex() > 350 and mousex() < 650 and mousey() > 400 and mousey() < 452 then
+        tc = "#ffd35e"
+        tt = "#141a24"
+      end
+      rect(350, 400, 300, 52, tc)
+      label(378, 434, "Show hint: " + ht, 20, tt)
+      label(346, 486, "WASD or arrow keys: walk", 16, "#c8d6e8")
+      label(346, 512, "Esc: open and close the menu", 16, "#c8d6e8")
+      label(346, 538, "F11 or Alt and Enter: full screen", 16, "#c8d6e8")
+      bc = "#3a4d70"
+      bt = "white"
+      if mousex() > 400 and mousex() < 600 and mousey() > 560 and mousey() < 602 then
+        bc = "#ffd35e"
+        bt = "#141a24"
+      end
+      rect(400, 560, 200, 42, bc)
+      label(474, 588, "Back", 20, bt)
+    end
+  end
+  if menu == 0 and hints == 1 and hint > 0 then
+    roundrect(20, 846, 340, 38, 10, "#142335")
+    label(34, 872, "WASD or arrows: walk   Esc: menu", 15, "#e8f1fb")
+  end
+"""
+
     private fun appendBlock(sb: StringBuilder, block: String, indent: String) {
         for (ln in block.lineSequence()) if (ln.isNotEmpty()) sb.append(indent).append(ln).append('\n')
+    }
+
+    /** Exports the Castle Realm diorama as a playable example game with a menu, settings and a walking hero. */
+    private fun buildCastleRealm(p: Project): String {
+        val player = p.all().firstOrNull { it.kind == "player" && it.active }
+        val start = player?.pos ?: CastleDiorama.PLAYER_START
+        val m = Mesh()
+        for (f in CastleDiorama.faces()) m.face(f.pts, f.col, f.two, f.em)
+        val sb = StringBuilder()
+        sb.append("# Generated by RealScript Engine v2.4.0 for project ").append(p.name).append(" (").append(p.sceneName).append(")\n")
+        sb.append("# Castle Realm: terraced cliffs, waterfalls, a stone tower, a castle gate, a stone bridge,\n")
+        sb.append("# floating islands, pines, clouds and a hero with a sword.\n")
+        sb.append("# WASD or arrows: walk. Esc: Main Menu with Play Game and Settings.\n")
+        sb.append("title = \"Castle Realm\"\n")
+        sb.append("width = 1000\nheight = 900\ngame = enabled\nmode = \"3d\"\nfullapp = true\nfps = 60\n")
+        sb.append("background = \"#9ccfeb\"\nskytop = \"#9ccfeb\"\nskyhorizon = \"#cfe9f6\"\n\n")
+        sb.append("px = ").append(fmt(start.x)).append("\npz = ").append(fmt(start.z)).append("\npy = ").append(fmt(CastleDiorama.GROUND_Y)).append("\n")
+        sb.append("menu = 0\nsettings = 0\nhints = 1\nhint = 600\nbob = 0\nwalked = 0\nmoving = 0\n\n")
+        sb.append("when game starts\n")
+        sb.append("  say \"Castle Realm loaded.\"\n")
+        sb.append("  say \"WASD or arrow keys to walk. Esc opens the menu.\"\n")
+        sb.append("end\n\n")
+        sb.append("every frame\n")
+        sb.append(FRAME_LOGIC)
+        sb.append("  camera(").append(castleCameraArgs()).append(")\n")
+        appendBlock(sb, m.sb.toString(), "  ")
+        val ry = (player?.rot?.y ?: 0.0) + 180.0
+        appendBlock(sb, bodyOps(player ?: SceneObject("Player", "player"), "px", "py + bob", "pz", ry, true, "  ", null), "")
+        sb.append(UI_DRAW)
+        sb.append("end\n")
+        return sb.toString()
+    }
+
+    /** Camera with the same view as the engine 3D view for the Castle diorama. */
+    private fun castleCameraArgs(): String {
+        val yaw = Math.toRadians(CastleDiorama.CAM_YAW); val pitch = Math.toRadians(CastleDiorama.CAM_PITCH)
+        val fovScale = 0.866 / (0.5 / Math.tan(Math.toRadians(46.0 / 2.0)))
+        val dist = CastleDiorama.CAM_DIST * fovScale
+        val dir = Vec3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+        val target = CastleDiorama.CAM_TARGET
+        val eye = target + dir * dist
+        return "${fmt(eye.x)}, ${fmt(eye.y)}, ${fmt(eye.z)}, ${fmt(target.x)}, ${fmt(target.y)}, ${fmt(target.z)}"
     }
 
     /** Camera that gives the same view as the engine 3D view (fov 46 here, 60 in the game window). */
@@ -159,19 +342,7 @@ object PreviewExport {
         val parts = ArrayList<Part>()
         fun add(x: Double, y: Double, z: Double, w: Double, h: Double, d: Double, col: Color) { parts.add(Part(x, y, z, w, h, d, col)) }
         if (isPlayer) {
-            add(-0.16, 0.34, 0.0, 0.22, 0.68, 0.24, Color(0x6b4a2f))
-            add(0.16, 0.34, 0.0, 0.22, 0.68, 0.24, Color(0x6b4a2f))
-            add(0.0, 0.93, 0.0, 0.56, 0.62, 0.34, Color(0x3b78c9))
-            add(0.0, 0.92, 0.07, 0.6, 0.18, 0.38, Color(0xb9c4cf))
-            add(-0.38, 0.95, 0.0, 0.18, 0.56, 0.2, Color(0x3569b0))
-            add(0.38, 0.95, 0.02, 0.18, 0.56, 0.2, Color(0x3569b0))
-            add(0.0, 1.42, 0.0, 0.38, 0.38, 0.36, Color(0xd9a77c))
-            add(0.0, 1.6, -0.02, 0.42, 0.16, 0.4, Color(0x4a3324))
-            add(0.0, 0.78, -0.31, 0.78, 0.86, 0.06, Color(0xc0392b))
-            add(0.48, 1.05, 0.42, 0.09, 1.05, 0.09, Color(0x9fd2ff))
-            add(0.46, 0.94, 0.28, 0.34, 0.09, 0.12, Color(0xc9a25a))
-            add(-0.44, 0.86, 0.28, 0.34, 0.52, 0.08, Color(0x3b6fb5))
-            add(-0.44, 0.9, 0.31, 0.2, 0.2, 0.05, Color(0xd8c27a))
+            for (pt in HeroModel.PARTS) add(pt.x, pt.y, pt.z, pt.w, pt.h, pt.d, Color(pt.col))
         } else {
             val c = o.color
             add(-0.17, 0.32, 0.0, 0.24, 0.64, 0.26, Color(0x5d4a32))

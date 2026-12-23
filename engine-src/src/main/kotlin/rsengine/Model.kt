@@ -340,6 +340,8 @@ end
 
     fun scene(): Project {
         val p = Project()
+        p.name = "CastleRealm"
+        p.sceneName = "MainScene.rse"
         p.scripts["PlayerController.rs"] = PLAYER_SCRIPT
         p.scripts["EnemyAI.rs"] = ENEMY_SCRIPT
         p.scripts["CoinItem.rs"] = COIN_SCRIPT
@@ -347,34 +349,22 @@ end
         p.scripts["SwordWeapon.item"] = SWORD_SCRIPT
         p.scripts["Score_Text.rs"] = UI_SCRIPT
 
-        p.roots.add(SceneObject("Main Camera", "camera", Vec3(9.0, 7.5, 13.0), Vec3(-24.0, 28.0, 0.0), tag = "MainCamera", isStatic = true))
-        p.roots.add(SceneObject("Directional Light", "light", Vec3(0.0, 10.0, 0.0), Vec3(50.0, -30.0, 0.0), tag = "Light", isStatic = true))
+        p.roots.add(SceneObject("Main Camera", "camera", Vec3(-1.01, 10.97, 24.83), Vec3(-16.5, -4.0, 0.0), tag = "MainCamera", isStatic = true))
+        p.roots.add(SceneObject("Directional Light", "light", Vec3(0.0, 14.0, -4.0), Vec3(50.0, -30.0, 0.0), tag = "Light", isStatic = true))
 
         val env = SceneObject("Environment", "folder", expanded = true)
-        env.children.add(SceneObject("Terrain_Island", "terrain", Vec3(0.0, 0.0, 0.0), scale = Vec3(11.0, 1.9, 9.0), isStatic = true, tag = "Ground", hasCollider = true, colliderSize = Vec3(11.0, 1.6, 9.0), color = Color(0x6fae4e)))
-        env.children.add(SceneObject("Water_Plane", "water", Vec3(0.0, -0.4, 0.0), scale = Vec3(40.0, 0.2, 40.0), isStatic = true, tag = "Water", color = Color(0x2b7fbf)))
-        env.children.add(SceneObject("Rock_Formations", "rocks", Vec3(-5.0, 0.95, -2.4), scale = Vec3(1.4, 1.2, 1.4), isStatic = true, tag = "Ground", hasCollider = true, colliderSize = Vec3(1.6, 1.2, 1.6), color = Color(0x8a8f96)))
-        env.children.add(SceneObject("Foliage_Trees", "trees", Vec3(0.0, 1.02, -1.6), scale = Vec3(2.5, 1.15, 2.0), isStatic = true, color = Color(0x3f8a48)))
+        env.children.add(SceneObject("Castle_Diorama", "diorama", Vec3(0.0, 0.0, 0.0), scale = Vec3(1.0, 1.0, 1.0), isStatic = true, tag = "Environment", color = Color(0x8cc05c)))
         p.roots.add(env)
 
         val ent = SceneObject("Entities", "folder", expanded = true)
-        val player = SceneObject("Player", "player", Vec3(0.0, 1.2, 0.6), scale = Vec3(1.0, 1.0, 1.0), isStatic = false, tag = "Player", layer = "Default",
-            hasRigidbody = true, mass = 1.0, drag = 0.0, useGravity = true, hasCollider = true, colliderCenter = Vec3(0.0, 0.9, 0.0), colliderSize = Vec3(0.8, 1.8, 0.8),
-            script = "PlayerController.rs", scriptSpeed = 8.5, scriptJump = 12.0, scriptGrounded = true, color = Color(0x3f7fd0))
+        val player = SceneObject("Player", "player", Vec3(CastleDiorama.PLAYER_START.x, CastleDiorama.PLAYER_START.y, CastleDiorama.PLAYER_START.z), rot = Vec3(0.0, -22.0, 0.0), scale = Vec3(1.0, 1.0, 1.0), isStatic = false, tag = "Player", layer = "Default",
+            hasRigidbody = true, mass = 1.0, drag = 0.0, useGravity = true, hasCollider = true, colliderCenter = Vec3(0.0, 1.1, 0.0), colliderSize = Vec3(0.8, 2.4, 0.8),
+            script = "PlayerController.rs", scriptSpeed = 6.3, scriptJump = 12.0, scriptGrounded = true, color = Color(0x7c95aa))
         ent.children.add(player)
-        val orc = SceneObject("Enemy_Orc_01", "enemy", Vec3(4.6, 1.1, 2.2), rot = Vec3(0.0, -35.0, 0.0), scale = Vec3(1.0, 1.05, 1.0), isStatic = false, tag = "Enemy",
-            hasRigidbody = true, mass = 2.0, hasCollider = true, colliderSize = Vec3(0.8, 1.7, 0.8), script = "EnemyAI.rs", scriptSpeed = 2.5, color = Color(0x5b9a47))
-        ent.children.add(orc)
-        ent.children.add(SceneObject("SpawnPoint", "spawn", Vec3(-1.8, 1.0, 1.8), tag = "Spawn", color = Color(0xe06c75)))
-        val coins = SceneObject("FloatingCoins_Group", "folder", Vec3(0.0, 1.0, 0.0), expanded = true)
-        coins.children.add(SceneObject("Coin_01", "coin", Vec3(-2.2, 1.6, 1.2), scale = Vec3(0.45, 0.45, 0.45), hasCollider = true, colliderSize = Vec3(0.6, 0.6, 0.6), script = "CoinItem.rs", color = Color(0xf0b429)))
-        coins.children.add(SceneObject("Coin_02", "coin", Vec3(2.0, 1.6, 1.6), scale = Vec3(0.45, 0.45, 0.45), hasCollider = true, colliderSize = Vec3(0.6, 0.6, 0.6), script = "CoinItem.rs", color = Color(0xf0b429)))
-        ent.children.add(coins)
         p.roots.add(ent)
 
         val ui = SceneObject("UI_Canvas", "folder", expanded = true)
         ui.children.add(SceneObject("Score_Text", "ui", Vec3(0.0, 0.0, 0.0), script = "Score_Text.rs", color = Color(0xe8edf4)))
-        ui.children.add(SceneObject("HealthBar", "ui", Vec3(0.0, 0.0, 0.0), color = Color(0xe06c75)))
         p.roots.add(ui)
         return p
     }

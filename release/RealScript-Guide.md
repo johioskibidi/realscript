@@ -90,7 +90,7 @@ window with no browser. See section 8.
 | `realscript compile filename.rs` | Make an app from your script: Windows .exe + Setup, Linux tar.gz, Android .apk. See section 4. |
 | `realscript addcompiler` | Copy the RealScript `compiler` folder into the folder you are in, so `realscript compile` works there (new in 1.13.0). |
 | `realscript studio` | Open RealScript Studio, the game editor: build a 3D scene, import `.obj` models, write game code, save a `.rsp` project. See section 5. |
-| `realscript engine [file.rse]` | Open RealScript Engine v2.4.0 (updated in 1.15.3), the Kotlin 3D game editor: Scene Hierarchy, 3D Scene View, Inspector, Project & Asset Manager, Console and Script Editor with Tab autocomplete. Each object can have its own RealScript script. Press F5 to run the preview in the RealScript engine. Open loads `.rse` and `.rsp` projects. Drag the colored arrows to move, rotate or scale along one axis. Make many scripts with the + button on the Script Editor tab row. Run .rse projects with `realscript game.rse run`. Needs Java 17 or newer. |
+| `realscript engine [file.rse]` | Open RealScript Engine v2.4.0 (updated in 1.15.4), the Kotlin 3D game editor: Scene Hierarchy, 3D Scene View, Inspector, Project & Asset Manager, Console and Script Editor with Tab autocomplete. Each object can have its own RealScript script. Press F5 to run the preview in the RealScript engine. Open loads `.rse` and `.rsp` projects. Drag the colored arrows to move, rotate or scale along one axis. Make many scripts with the + button on the Script Editor tab row. Run .rse projects with `realscript game.rse run`. Needs Java 17 or newer. |
 | `realscript agent [folder]` | Open RealScript Agent, the AI helper. Give a folder to set the project at once. The alias `realscript ai` does the same. See section 14. |
 | `realscript usb` | Open RealUSB, the bootable USB and disk image maker. It works offline and makes MBR, GPT or super floppy FAT32 images and drives. See section 15. |
 | `realscript file.rsp run` | Run a RealScript Studio project (a 2D or 3D game). |
@@ -341,6 +341,12 @@ every frame
   label(20, 40, "My 2D game", 28, white)
 end
 ```
+
+Look at `examples/castle_realm.rs` for a Castle Realm voxel diorama game (new in
+1.15.4): the same world as the RealScript Engine 3D view, with a round stone
+tower, waterfalls, a stone bridge, floating islands, clouds, a walking hero,
+a Main Menu (Esc) and Settings. It uses `skytop` and `skyhorizon` to set the sky
+colors.
 
 Look at `examples/world3d.rsp` for a full 3D Studio project that uses a model.
 Open it with `realscript studio examples/world3d.rsp`, or run it with

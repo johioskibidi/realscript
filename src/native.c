@@ -559,6 +559,8 @@ static void rs_sky(const char *bghex) {
     hzc[0] = (int)(bcg.r * 1.22 + 42); if (hzc[0] > 255) hzc[0] = 255;
     hzc[1] = (int)(bcg.g * 1.12 + 28); if (hzc[1] > 255) hzc[1] = 255;
     hzc[2] = (int)(bcg.b * 1.05 + 12); if (hzc[2] > 255) hzc[2] = 255;
+    if (g_skytop && g_skytop[0]) { RsCol t = rs_col_hex(g_skytop, 1); topc[0] = (int)t.r; topc[1] = (int)t.g; topc[2] = (int)t.b; }
+    if (g_skyhor && g_skyhor[0]) { RsCol t = rs_col_hex(g_skyhor, 1); hzc[0] = (int)t.r; hzc[1] = (int)t.g; hzc[2] = (int)t.b; bcg = t; }
     rs_fog[0] = (double)hzc[0]; rs_fog[1] = (double)hzc[1]; rs_fog[2] = (double)hzc[2];
     hfw[0] = fw[0]; hfw[1] = 0; hfw[2] = fw[2];
     if (!rs_nrm(hfw)) { hfw[0] = 0; hfw[1] = 0; hfw[2] = 1; }
