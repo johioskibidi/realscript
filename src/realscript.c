@@ -3356,7 +3356,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.12.0 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.13.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3421,13 +3421,136 @@ static int cmd_ext_install(const char *path) {
     return 0;
 }
 
+/* ---- addcompiler: copy the compiler folder into the current folder ---- */
+static int rs_copy_file_w(const char *from, const char *to) {
+    FILE *fi = fopen(from, "rb"), *fo;
+    char buf[65536];
+    size_t n;
+    if (!fi) return 0;
+    fo = fopen(to, "wb");
+    if (!fo) { fclose(fi); return 0; }
+    while ((n = fread(buf, 1, sizeof(buf), fi)) > 0) {
+        if (fwrite(buf, 1, n, fo) != n) { fclose(fi); fclose(fo); return 0; }
+    }
+    fclose(fi);
+    return fclose(fo) == 0;
+}
+#ifdef _WIN32
+static int rs_copy_tree_w(const char *from, const char *to) {
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    char *pat = path_join(from, "*");
+    int ok = 1;
+    RS_MKDIR(to);
+    h = FindFirstFileA(pat, &fd);
+    free(pat);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do {
+        if (seq(fd.cFileName, ".") == 0 || seq(fd.cFileName, "..") == 0) continue;
+        {
+            char *s = path_join(from, fd.cFileName), *d = path_join(to, fd.cFileName);
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) { if (!rs_copy_tree_w(s, d)) ok = 0; }
+            else if (!rs_copy_file_w(s, d)) ok = 0;
+            free(s); free(d);
+        }
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return ok;
+}
+#else
+static int rs_copy_tree_w(const char *from, const char *to) {
+    DIR *d = opendir(from);
+    struct dirent *de;
+    int ok = 1;
+    if (!d) return 0;
+    RS_MKDIR(to);
+    while ((de = readdir(d)) != 0) {
+        char *s, *t;
+        struct stat st;
+        if (seq(de->d_name, ".") == 0 || seq(de->d_name, "..") == 0) continue;
+        s = path_join(from, de->d_name);
+        t = path_join(to, de->d_name);
+        if (stat(s, &st) == 0 && S_ISDIR(st.st_mode)) { if (!rs_copy_tree_w(s, t)) ok = 0; }
+        else if (!rs_copy_file_w(s, t)) ok = 0;
+        free(s); free(t);
+    }
+    closedir(d);
+    return ok;
+}
+#endif
+static int has_compiler_files(const char *dir) {
+    char *a = path_join(dir, "apk/AndroidManifest.xml");
+    char *b = path_join(dir, "stub-win.exe");
+    int ok = file_exists(a) && file_exists(b);
+    free(a); free(b);
+    return ok;
+}
+static int same_path_w(const char *a, const char *b) {
+#ifdef _WIN32
+    char fa[MAX_PATH], fb[MAX_PATH];
+    if (!GetFullPathNameA(a, MAX_PATH, fa, 0) || !GetFullPathNameA(b, MAX_PATH, fb, 0)) return 0;
+    return _stricmp(fa, fb) == 0;
+#else
+    char fa[4096], fb[4096];
+    if (!realpath(a, fa) || !realpath(b, fb)) return 0;
+    return strcmp(fa, fb) == 0;
+#endif
+}
+static int cmd_addcompiler(const char *argv0) {
+    char *src = 0;
+    char dir[1024];
+#ifdef _WIN32
+    {
+        const char *lad = getenv("LOCALAPPDATA");
+        if (lad) {
+            char *c = path_join(lad, "RealScript/compiler");
+            if (has_compiler_files(c)) src = c;
+            if (!src) { c = path_join(lad, "RealScript/bin/compiler"); if (has_compiler_files(c)) src = c; }
+        }
+    }
+#else
+    {
+        const char *hm = getenv("HOME");
+        if (hm) {
+            char *c = path_join(hm, ".realscript/compiler");
+            if (has_compiler_files(c)) src = c;
+            if (!src) { c = path_join(hm, ".local/bin/compiler"); if (has_compiler_files(c)) src = c; }
+        }
+    }
+#endif
+    if (!src) {
+        path_dir(argv0, dir, sizeof(dir));
+        if (seq(dir, ".") != 0) {
+            char *c = path_join(dir, "compiler");
+            if (has_compiler_files(c)) src = c;
+            if (!src) { c = path_join(path_join(dir, ".."), "compiler"); if (has_compiler_files(c)) src = c; }
+        }
+    }
+    if (!src && has_compiler_files("compiler")) src = sdup("compiler");
+    if (!src) {
+        printf("I can not find the RealScript compiler folder.\nInstall RealScript again, then try: realscript addcompiler\n");
+        return 1;
+    }
+    if (same_path_w(src, "compiler")) {
+        printf("The compiler folder is already here: ./compiler\n");
+        return 0;
+    }
+    if (!rs_copy_tree_w(src, "compiler")) {
+        printf("I could not copy the compiler folder here. Check that this folder can be written.\n");
+        return 1;
+    }
+    printf("Added the compiler folder: ./compiler\n");
+    printf("Now this works in this folder: realscript compile myfile.rs\n");
+    return 0;
+}
+
 #ifndef RS_APP
 #include "compiler.c"
 #endif
 
 static void print_help(void) {
     fputs(
-"RealScript 1.12.0 - the easy language that makes pages and games.\n"
+"RealScript 1.13.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -3439,6 +3562,7 @@ static void print_help(void) {
 "  realscript compile file        Make an app from a .rs file or .rsp project:\n"
 "                                 Windows .exe + Setup, Linux tar.gz, Android .apk\n"
 "                                 It asks for the app name and Android package name\n"
+"  realscript addcompiler         Copy the compiler folder here. Then 'compile' works here\n"
 "  realscript check filename.rs   Only look for mistakes\n"
 "  realscript repl                Chat mode: type code, see it work at once\n"
 "  realscript new mygame          Make a new starter file mygame.rs\n"
@@ -3542,11 +3666,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.12.0\nType: realscript help\n");
+        printf("RealScript 1.13.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.12.0\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.13.0\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
@@ -3558,6 +3682,7 @@ int main(int argc, char **argv) {
         if (argc < 3) { printf("Which file? Type: realscript check filename.rs\n"); return 1; }
         return cmd_check(argv[2]);
     }
+    if (seq(argv[1], "addcompiler") == 0) return cmd_addcompiler(argv[0]);
     if (seq(argv[1], "compile") == 0 || seq(argv[1], "build") == 0) {
         if (argc < 3) { printf("Which file? Type: realscript compile filename.rs\n"); return 1; }
         return cmd_compile(argv[2], argv[0]);

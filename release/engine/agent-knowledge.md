@@ -1,4 +1,4 @@
-# RealScript 1.12.0 — Knowledge for RealScript Agent
+# RealScript 1.13.0 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -16,6 +16,7 @@ realscript run filename.rs       same as above
 realscript studio [file.rsp]     open RealScript Studio (game editor)
 realscript agent [folder]        open RealScript Agent (AI helper)
 realscript usb                   open RealUSB (bootable USB and disk image maker)
+realscript addcompiler           copy the compiler folder from RealScript into the current folder
 realscript compile file          make an app (.exe, Setup, tar.gz, apk)
 realscript check filename.rs     look for spelling/layout mistakes only
 realscript repl                  chat mode in the terminal
@@ -25,6 +26,11 @@ realscript ext list | new | install   extensions (.rsx files with commands)
 realscript help                  list terminal commands
 realscript version               show version
 ```
+
+New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
+(`%LOCALAPPDATA%\RealScript\compiler` on Windows, `~/.realscript/compiler` or
+`~/.local/bin/compiler` on Linux) into `./compiler` in the folder you are in, so
+`realscript compile` works there.
 
 `realscript check file.rs` prints `OK: ...` when the script has no mistakes. Always
 use it to check RealScript code you write. It needs the `realscript` program on PATH

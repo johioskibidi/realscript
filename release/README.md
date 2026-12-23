@@ -1,4 +1,4 @@
-# RealScript 1.12.0
+# RealScript 1.13.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,10 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.13.0: the new terminal command `realscript addcompiler` copies the
+RealScript `compiler` folder into the folder you are in. After that
+`realscript compile myfile.rs` works from that folder.
 
 New in 1.12.0: games on Android can show touch controls. Set
 `mobilecontrols = true` in a game script and a joystick, a JUMP button (Space)
@@ -120,6 +124,7 @@ realscript filename.rs run     run a .rs script
 realscript file.rsp run        run a RealScript Studio project (2D or 3D game)
 realscript run filename.rs     the same
 realscript studio [file.rsp]   open the game editor: import 3D models, make projects
+realscript addcompiler         copy the compiler folder from RealScript into this folder
 realscript compile file        make apps from a .rs file or .rsp project:
                                Windows .exe + Setup, Linux tar.gz, Android .apk
 realscript agent [folder]      open RealScript Agent, the AI helper (alias: ai)

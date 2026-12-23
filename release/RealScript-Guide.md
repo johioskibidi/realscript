@@ -88,6 +88,7 @@ window with no browser. See section 8.
 | `realscript version` | Show the version. |
 | `realscript examples` | List the example scripts that come with RealScript. |
 | `realscript compile filename.rs` | Make an app from your script: Windows .exe + Setup, Linux tar.gz, Android .apk. See section 4. |
+| `realscript addcompiler` | Copy the RealScript `compiler` folder into the folder you are in, so `realscript compile` works there (new in 1.13.0). |
 | `realscript studio` | Open RealScript Studio, the game editor: build a 3D scene, import `.obj` models, write game code, save a `.rsp` project. See section 5. |
 | `realscript agent [folder]` | Open RealScript Agent, the AI helper. Give a folder to set the project at once. The alias `realscript ai` does the same. See section 14. |
 | `realscript usb` | Open RealUSB, the bootable USB and disk image maker. It works offline and makes MBR, GPT or super floppy FAT32 images and drives. See section 15. |
@@ -109,6 +110,19 @@ Games on Windows ignore this and open their own native window.
 into real app files.
 It works **offline**. You do not need Python, Android Studio, or any other tool.
 Everything it needs is in the `compiler` folder next to `realscript`.
+
+If `compile` says it can not find the compiler part, run this in your project
+folder (new in 1.13.0):
+
+```
+realscript addcompiler
+```
+
+It copies the compiler folder from `%LOCALAPPDATA%\RealScript\compiler` into a
+`compiler` folder in the folder you are in. On Linux it copies from
+`~/.realscript/compiler` or `~/.local/bin/compiler`. Then `realscript compile`
+finds the compiler there. Run it again in another folder if you need it there
+too.
 
 ```
 realscript compile hello.rs
