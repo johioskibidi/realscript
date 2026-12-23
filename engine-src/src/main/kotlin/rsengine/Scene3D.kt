@@ -36,6 +36,13 @@ class SceneView(val state: AppState) : JComponent() {
     private var dist = 16.5
     private var target = Vec3(0.0, 1.3, 0.5)
     private var dragMode = 0 // 0 none, 1 orbit, 2 pan, 3 2D drag, 4 right-button look, 5 object drag
+    private var dragAxis: String? = null
+    private var hoverAxis: String? = null
+    private var dragAxisScreenX = 1.0
+    private var dragAxisScreenY = 0.0
+    private var dragAxisPixels = 40.0
+    private var dragAxisWorld = 1.5
+    private var testHook: ((SceneObject, String) -> Unit)? = null
     private var moved = false
     private var lastX = 0; private var lastY = 0
     private var pressX = 0; private var pressY = 0
@@ -70,20 +77,37 @@ class SceneView(val state: AppState) : JComponent() {
                     MouseEvent.BUTTON3 -> dragMode = 4          // right button: look around with the camera
                     MouseEvent.BUTTON2 -> dragMode = 2          // middle button: pan
                     MouseEvent.BUTTON1 -> {
-                        val hit = pickAt(e.x, e.y)
-                        if (hit != null && state.playing.not()) {
-                            state.select(hit)
-                            dragMode = 5                        // drag the object with the active tool
-                        } else dragMode = 1                     // empty space: orbit the camera
+                        val o = state.selected
+                        val ax = if (o != null && state.gizmos && !state.playing) gizmoAxisAt(e.x, e.y) else null
+                        if (o != null && ax != null) {
+                            val geo = gizmoFor(camera() ?: return, o)
+                            val ga = geo?.second?.firstOrNull { it.label == ax }
+                            if (geo != null && ga != null) {
+                                val vx = ga.screen.x - geo.first.x; val vy = ga.screen.y - geo.first.y
+                                val len = Math.hypot(vx, vy).coerceAtLeast(1.0)
+                                dragMode = 6
+                                dragAxis = ax
+                                dragAxisScreenX = vx / len; dragAxisScreenY = vy / len
+                                dragAxisPixels = len; dragAxisWorld = ga.worldLen
+                                state.select(o)
+                            }
+                        } else {
+                            val hit = pickAt(e.x, e.y)
+                            if (hit != null && state.playing.not()) {
+                                state.select(hit)
+                                dragMode = 5                    // drag the object with the active tool
+                            } else dragMode = 1                 // empty space: orbit the camera
+                        }
                     }
                     else -> dragMode = 0
                 }
             }
             override fun mouseReleased(e: MouseEvent) {
                 if (state.mode2d) { dragMode = 0; return }
-                if (dragMode == 5 && moved) state.onProjectChanged()
+                if ((dragMode == 5 || dragMode == 6) && moved) state.onProjectChanged()
                 else if (dragMode == 1 && !moved) pick(e.x, e.y)
-                dragMode = 0; moved = false
+                dragMode = 0; dragAxis = null; moved = false
+                repaint()
             }
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) {
@@ -120,6 +144,51 @@ class SceneView(val state: AppState) : JComponent() {
                             state.project.dirty = true; state.onRepaint()
                         }
                     }
+                    6 -> {
+                        // drag along one gizmo axis arrow (X, Y or Z)
+                        val sel = state.selected
+                        val ax = dragAxis
+                        if (sel != null && ax != null) {
+                            val proj = dx * dragAxisScreenX + dy * dragAxisScreenY
+                            when (state.tool) {
+                                Tool.MOVE -> {
+                                    val delta = proj / dragAxisPixels * dragAxisWorld
+                                    when (ax) {
+                                        "X" -> sel.pos.x += delta
+                                        "Y" -> sel.pos.y += delta
+                                        "Z" -> sel.pos.z += delta
+                                    }
+                                    if (state.gridSnap) {
+                                        when (ax) {
+                                            "X" -> sel.pos.x = Math.round(sel.pos.x * 2) / 2.0
+                                            "Y" -> sel.pos.y = Math.round(sel.pos.y * 2) / 2.0
+                                            "Z" -> sel.pos.z = Math.round(sel.pos.z * 2) / 2.0
+                                        }
+                                    }
+                                }
+                                Tool.ROTATE -> {
+                                    var d = proj * 0.8
+                                    val before = when (ax) { "X" -> sel.rot.x; "Y" -> sel.rot.y; else -> sel.rot.z }
+                                    if (state.gridSnap) d = Math.round((before + d) / 15.0) * 15.0 - before
+                                    when (ax) {
+                                        "X" -> sel.rot.x += d
+                                        "Y" -> sel.rot.y += d
+                                        "Z" -> sel.rot.z += d
+                                    }
+                                }
+                                Tool.SCALE -> {
+                                    val f = (1.0 + proj * 0.012).coerceIn(0.5, 1.5)
+                                    when (ax) {
+                                        "X" -> sel.scale.x = (sel.scale.x * f).coerceIn(0.1, 10.0)
+                                        "Y" -> sel.scale.y = (sel.scale.y * f).coerceIn(0.1, 10.0)
+                                        "Z" -> sel.scale.z = (sel.scale.z * f).coerceIn(0.1, 10.0)
+                                    }
+                                }
+                            }
+                            testHook?.invoke(sel, ax)
+                            state.project.dirty = true; state.onRepaint()
+                        }
+                    }
                     2 -> {
                         val a = Math.toRadians(yaw)
                         target.x -= (Math.cos(a) * dx - Math.sin(a) * dy * 0.6) * dist * 0.0016
@@ -128,6 +197,17 @@ class SceneView(val state: AppState) : JComponent() {
                     }
                 }
                 repaint()
+            }
+        })
+        addMouseMotionListener(object : MouseAdapter() {
+            override fun mouseMoved(e: MouseEvent) {
+                if (state.mode2d || state.playing) { if (hoverAxis != null) { hoverAxis = null; cursor = Cursor.getDefaultCursor() }; return }
+                val ax = if (state.gizmos && state.selected != null) gizmoAxisAt(e.x, e.y) else null
+                if (ax != hoverAxis) {
+                    hoverAxis = ax
+                    cursor = if (ax != null) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getDefaultCursor()
+                    repaint()
+                }
             }
         })
         addMouseWheelListener { e ->
@@ -802,6 +882,63 @@ class SceneView(val state: AppState) : JComponent() {
         else -> if (o.hasCollider) Vec3(o.colliderSize.x * o.scale.x / 2, o.colliderSize.y * o.scale.y / 2, o.colliderSize.z * o.scale.z / 2) else Vec3(0.6 * o.scale.x, 0.6 * o.scale.y, 0.6 * o.scale.z)
     }
 
+    private data class GizmoAxis(val label: String, val screen: P, val worldLen: Double)
+    private fun gizmoCenter(o: SceneObject): Vec3 {
+        val r = boundsRadius(o)
+        return if (o.kind == "player" || o.kind == "enemy") o.pos + Vec3(0.0, r.y * 0.9, 0.0) else o.pos
+    }
+    private fun gizmoFor(cam: Cam, o: SceneObject): Pair<P, List<GizmoAxis>>? {
+        val r = boundsRadius(o)
+        val center = gizmoCenter(o)
+        val c = project(cam, center) ?: return null
+        val axisLen = (dist * 0.11).coerceIn(1.0, 3.0)
+        val worldLen = axisLen * (1.0 + 0.35 * r.length())
+        val dirs = listOf("X" to Vec3(1.0, 0.0, 0.0), "Y" to Vec3(0.0, 1.0, 0.0), "Z" to Vec3(0.0, 0.0, 1.0))
+        val list = dirs.mapNotNull { (label, dir) ->
+            val end = project(cam, center + dir * worldLen) ?: return@mapNotNull null
+            GizmoAxis(label, end, worldLen)
+        }
+        return Pair(c, list)
+    }
+    private fun distToArrow(px: Double, py: Double, ax: Double, ay: Double, bx: Double, by: Double, minT: Double): Double {
+        val vx = bx - ax; val vy = by - ay
+        val l2 = vx * vx + vy * vy
+        val t = if (l2 < 1e-9) 0.0 else (((px - ax) * vx + (py - ay) * vy) / l2).coerceIn(minT, 1.0)
+        val qx = ax + t * vx; val qy = ay + t * vy
+        return Math.hypot(px - qx, py - qy)
+    }
+    private fun gizmoAxisAt(sx: Int, sy: Int): String? {
+        val o = state.selected ?: return null
+        if (!state.gizmos || state.playing) return null
+        val cam = camera() ?: return null
+        val geo = gizmoFor(cam, o) ?: return null
+        var best: String? = null; var bestD = 13.0
+        for (a in geo.second) {
+            val d = distToArrow(sx.toDouble(), sy.toDouble(), geo.first.x, geo.first.y, a.screen.x, a.screen.y, 0.22)
+            if (d < bestD) { bestD = d; best = a.label }
+        }
+        return best
+    }
+
+    /** Test hook: press one gizmo arrow, drag it by pixels along its own screen direction, and release. */
+    fun simulateAxisDrag(axis: String, pixels: Double): Boolean {
+        val o = state.selected ?: return false
+        val cam = camera() ?: return false
+        val geo = gizmoFor(cam, o) ?: return false
+        val a = geo.second.firstOrNull { it.label == axis } ?: return false
+        val sx = geo.first.x + (a.screen.x - geo.first.x) * 0.7
+        val sy = geo.first.y + (a.screen.y - geo.first.y) * 0.7
+        val vx = a.screen.x - geo.first.x; val vy = a.screen.y - geo.first.y
+        val len = Math.hypot(vx, vy).coerceAtLeast(1.0)
+        val ex = sx + vx / len * pixels; val ey = sy + vy / len * pixels
+        val before = listOf(o.pos.x, o.pos.y, o.pos.z, o.rot.x, o.rot.y, o.rot.z, o.scale.x, o.scale.y, o.scale.z)
+        dispatchEvent(MouseEvent(this, MouseEvent.MOUSE_PRESSED, System.currentTimeMillis(), 0, sx.toInt(), sy.toInt(), 1, false, MouseEvent.BUTTON1))
+        dispatchEvent(MouseEvent(this, MouseEvent.MOUSE_DRAGGED, System.currentTimeMillis(), MouseEvent.BUTTON1_DOWN_MASK, ex.toInt(), ey.toInt(), 0, false, MouseEvent.BUTTON1))
+        dispatchEvent(MouseEvent(this, MouseEvent.MOUSE_RELEASED, System.currentTimeMillis(), 0, ex.toInt(), ey.toInt(), 1, false, MouseEvent.BUTTON1))
+        val after = listOf(o.pos.x, o.pos.y, o.pos.z, o.rot.x, o.rot.y, o.rot.z, o.scale.x, o.scale.y, o.scale.z)
+        return before != after
+    }
+
     private fun drawSelection(g: Graphics2D, cam: Cam, o: SceneObject) {
         val r = boundsRadius(o)
         val center = if (o.kind == "player" || o.kind == "enemy") o.pos + Vec3(0.0, r.y * 0.9, 0.0) else if (o.kind == "coin") o.pos else o.pos
@@ -819,24 +956,28 @@ class SceneView(val state: AppState) : JComponent() {
             for ((a, b) in edges) g.draw(Line2D.Double(corners[a].x, corners[a].y, corners[b].x, corners[b].y))
         }
         if (!state.gizmos) return
-        val c = project(cam, center) ?: return
-        val axisLen = (dist * 0.11).coerceIn(1.0, 3.0)
-        val axes = listOf(Triple(Vec3(1.0, 0.0, 0.0), Color(0xe5484d), "X"), Triple(Vec3(0.0, 1.0, 0.0), Color(0x4ec97a), "Y"), Triple(Vec3(0.0, 0.0, 1.0), Color(0x3b82f6), "Z"))
-        g.stroke = BasicStroke(2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+        val geo = gizmoFor(cam, o) ?: return
+        val c = geo.first
+        val cols = mapOf("X" to Color(0xe5484d), "Y" to Color(0x4ec97a), "Z" to Color(0x3b82f6))
         g.font = Theme.uiFont.deriveFont(Font.BOLD, 11f)
-        for ((dir, col, label) in axes) {
-            val end = project(cam, center + dir * axisLen * (1.0 + 0.35 * r.length())) ?: continue
-            g.color = col
+        for (a in geo.second) {
+            val active = dragMode == 6 && dragAxis == a.label
+            val hot = hoverAxis == a.label || active
+            val base = cols[a.label] ?: Color.WHITE
+            g.stroke = BasicStroke(if (hot) 3.6f else 2.2f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+            g.color = if (active) Color(0xffd35e) else if (hot) base.brighter() else base
+            val end = a.screen
             g.draw(Line2D.Double(c.x, c.y, end.x, end.y))
             val ang = Math.atan2(end.y - c.y, end.x - c.x)
-            val hs = 9.0
+            val hs = if (hot) 11.0 else 9.0
             val head = Path2D.Double()
             head.moveTo(end.x + Math.cos(ang) * hs, end.y + Math.sin(ang) * hs)
             head.lineTo(end.x + Math.cos(ang + 2.5) * hs, end.y + Math.sin(ang + 2.5) * hs)
             head.lineTo(end.x + Math.cos(ang - 2.5) * hs, end.y + Math.sin(ang - 2.5) * hs)
             head.closePath(); g.fill(head)
-            g.drawString(label, (end.x + Math.cos(ang) * 14).toInt() - 3, (end.y + Math.sin(ang) * 14).toInt() + 4)
+            g.drawString(a.label, (end.x + Math.cos(ang) * 14).toInt() - 3, (end.y + Math.sin(ang) * 14).toInt() + 4)
         }
+        g.stroke = BasicStroke(1f)
         g.color = Color(255, 255, 255, 220)
         g.fill(Ellipse2D.Double(c.x - 4, c.y - 4, 8.0, 8.0))
     }

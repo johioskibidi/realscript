@@ -30,6 +30,7 @@ fun main(args: Array<String>) {
     demoAdd = args.contains("--demo-add")
     demoNew = args.contains("--demo-new")
     demoScriptTab = args.contains("--demo-script-tab")
+    demoGizmo = args.contains("--demo-gizmo")
     openArg = args.firstOrNull { it.endsWith(".rse", true) || it.endsWith(".rsp", true) }
     SwingUtilities.invokeLater { MainWindow().show() }
 }
@@ -40,6 +41,7 @@ private var demoPlay = false
 private var demoAdd = false
 private var demoNew = false
 private var demoScriptTab = false
+private var demoGizmo = false
 
 class MainWindow {
     val state = AppState()
@@ -212,6 +214,25 @@ class MainWindow {
         if (demoAdd) { val t = Timer(700) { addFromMenu("Cube", "cube", Color(0xb0b6bf)) }; t.isRepeats = false; t.start() }
         if (demoNew) { val t = Timer(500) { createBlankProject("MyProject") }; t.isRepeats = false; t.start() }
         if (demoScriptTab) { val t = Timer(600) { state.centerTab = 1; state.onCenterTab(1) }; t.isRepeats = false; t.start() }
+        if (demoGizmo) {
+            val t1 = Timer(600) { addFromMenu("Cube", "cube", Color(0xb0b6bf)) }; t1.isRepeats = false; t1.start()
+            val t2 = Timer(1400) {
+                val cube = state.project.find("Cube")
+                if (cube != null) {
+                    state.select(cube)
+                    state.tool = Tool.MOVE
+                    val x0 = cube.pos.x; val okM = scene.simulateAxisDrag("X", 60.0); val x1 = cube.pos.x
+                    state.tool = Tool.ROTATE
+                    val r0 = cube.rot.y; val okR = scene.simulateAxisDrag("Y", 60.0); val r1 = cube.rot.y
+                    state.tool = Tool.SCALE
+                    val s0 = cube.scale.x; val okS = scene.simulateAxisDrag("X", 60.0); val s1 = cube.scale.x
+                    state.tool = Tool.MOVE
+                    val msg = "GIZMO TEST move=" + okM + " pos.x " + x0 + " -> " + x1 + " rotate=" + okR + " rot.y " + r0 + " -> " + r1 + " scale=" + okS + " scale.x " + s0 + " -> " + s1
+                    println(msg); state.log("[Test] " + msg)
+                    state.onRepaint(); state.onProjectChanged()
+                }
+            }; t2.isRepeats = false; t2.start()
+        }
         openArg?.let { path -> val f = File(path); if (f.isFile) SwingUtilities.invokeLater { openProjectFile(f) } }
     }
 

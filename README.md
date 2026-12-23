@@ -1,4 +1,4 @@
-# RealScript 1.15.0
+# RealScript 1.15.1
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,10 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.15.1: the Move, Rotate and Scale arrows on a selected object now work.
+Drag an arrow to move, rotate or scale the object along that one axis. Point at
+an arrow to see a hand cursor and a brighter arrow.
 
 New in 1.15.0: RealScript Engine fixes and upgrades. New objects now show in the
 Scene Hierarchy and in the 3D view. Hold the right mouse button and move the mouse
