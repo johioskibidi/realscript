@@ -1,4 +1,4 @@
-# RealScript 1.15.2 — Knowledge for RealScript Agent
+# RealScript 1.15.3 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -35,6 +35,15 @@ New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
 
 New in 1.13.1: color words like `white` and `red` stay correct for the whole
 run. Text no longer changes color or blinks in live games.
+
+New in 1.15.3: the game preview now looks like the 3D view of RealScript Engine.
+The exported preview script draws the same island: shaped sand and grass ground,
+checkered water with shore foam, pine trees, rocks, wooden bridge with rails, the
+stone arch, coins, the caped player and the orc enemy. The player walks with WASD,
+coins are collected when you touch them, and the orc walks on its own. New built-in
+words `tri(x1, y1, z1, x2, y2, z2, x3, y3, z3, color)` and
+`quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color)` draw any flat 3D
+triangle or four-sided face in the native window and in pages.
 
 New in 1.15.2: a faster Script Editor with no typing delay. Only the changed
 line is colored, so keys show up at once. Undo and Redo work with Ctrl+Z and
@@ -243,6 +252,8 @@ rbox(x, y, z, width, height, depth, turnDegrees, color)
 sphere(x, y, z, radius, color)
 ground(x1, z1, x2, z2, y, color)       # flat ground/water, drawn first
 model("name", x, y, z, size, turnDegrees, color)   # model from a .rsp project
+tri(x1, y1, z1, x2, y2, z2, x3, y3, z3, color)      # one flat triangle
+quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color)   # one flat 4-point face
 label(x, y, "text", size, color)       # HUD text over the 3D view
 ```
 

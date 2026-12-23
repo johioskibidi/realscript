@@ -467,6 +467,20 @@ static void rs_add_sphere(const char *colstr, double x, double y, double z, doub
     c = rs_col_hex(colstr, 1);
     rs_push_ball(px, py, rad, cz, rs_shade(c, 1.32), rs_shade(c, 0.95), rs_shade(c, 0.56));
 }
+static void rs_add_face(const char *colstr, const double *p, int n) {
+    double ux = p[3] - p[0], uy = p[4] - p[1], uz = p[5] - p[2];
+    double vx = p[6] - p[0], vy = p[7] - p[1], vz = p[8] - p[2];
+    double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    double nl = sqrt(nx * nx + ny * ny + nz * nz), lam, cx = 0, cy = 0, cz = 0, dep;
+    int i;
+    if (nl < 1e-9) return;
+    lam = (nx * 0.4581 + ny * 0.8144 + nz * 0.3563) / nl;
+    if (lam < 0) lam = -lam;
+    for (i = 0; i < n; i++) { cx += p[i * 3]; cy += p[i * 3 + 1]; cz += p[i * 3 + 2]; }
+    cx /= n; cy /= n; cz /= n;
+    dep = (cx - rs_vc[0]) * rs_vfw[0] + (cy - rs_vc[1]) * rs_vfw[1] + (cz - rs_vc[2]) * rs_vfw[2];
+    rs_push_poly(p, n, rs_shade(rs_col_hex(colstr, 1), 0.62 + 0.48 * lam), dep);
+}
 static void rs_add_model(const char *name, const char *colstr, double x, double y, double z, double size, double rot) {
     ModelDef *m = 0;
     int i, nt;
@@ -777,6 +791,8 @@ static void rs_render_3d(GOp *ops, int n, const char *bghex) {
         else if (seq(kd, "block") == 0) rs_add_box(o->s2 ? o->s2 : "", o->s ? o->s : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], 0);
         else if (seq(kd, "sphere") == 0) rs_add_sphere(o->s ? o->s : "", o->n[0], o->n[1], o->n[2], o->n[3]);
         else if (seq(kd, "model") == 0) rs_add_model(o->s ? o->s : "", o->s2 ? o->s2 : "", o->n[0], o->n[1], o->n[2], o->n[3], o->n[4]);
+        else if (seq(kd, "tri") == 0) rs_add_face(o->s ? o->s : "", o->n, 3);
+        else if (seq(kd, "quad") == 0) rs_add_face(o->s ? o->s : "", o->n, 4);
     }
     for (i = 0; i < g_nscene; i++) {
         SceneObj *o = &g_scene[i];

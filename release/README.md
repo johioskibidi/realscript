@@ -1,4 +1,4 @@
-# RealScript 1.15.2
+# RealScript 1.15.3
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,15 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.15.3: the game preview now looks like the 3D view of RealScript Engine.
+The exported preview script draws the same island: shaped sand and grass ground,
+checkered water with shore foam, pine trees, rocks, wooden bridge with rails, the
+stone arch, coins, the caped player and the orc enemy. The player walks with WASD,
+coins are collected when you touch them, and the orc walks on its own. New built-in
+words `tri(x1, y1, z1, x2, y2, z2, x3, y3, z3, color)` and
+`quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color)` draw any flat 3D
+triangle or four-sided face in the native window and in pages.
 
 New in 1.15.2: a faster Script Editor with no typing delay. Only the changed
 line is colored, so keys show up at once. Undo and Redo work with Ctrl+Z and
@@ -294,7 +303,8 @@ A live 3D game can also draw 2D HUD shapes (`rect`, `circle`, `line`, `label`,
 is a box turned around the up axis, and `ground(x1, z1, x2, z2, y, color)` is a
 flat ground or water rectangle drawn under everything. `block(x, y, z, w, h, d, topColor, sideColor)`
 draws a 3D box with one color on top and another on the sides, good for grass,
-grass blocks, crates and roofs. `clamp(x, a, b)` keeps a number in a range,
+grass blocks, crates and roofs. `tri(...)` and `quad(...)` draw one flat 3D
+triangle or four-sided face with its own color. `clamp(x, a, b)` keeps a number in a range,
 `lerp(a, b, t)` blends two numbers, `dist(x1, y1, x2, y2)` gives the distance
 between two points, `hash(x, y, seed)` gives a steady number from 0 to 1, and
 `noise2(x, z, seed)` / `noise3(x, y, z, seed)` give smooth steady noise. The same

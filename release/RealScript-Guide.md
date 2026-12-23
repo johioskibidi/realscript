@@ -90,7 +90,7 @@ window with no browser. See section 8.
 | `realscript compile filename.rs` | Make an app from your script: Windows .exe + Setup, Linux tar.gz, Android .apk. See section 4. |
 | `realscript addcompiler` | Copy the RealScript `compiler` folder into the folder you are in, so `realscript compile` works there (new in 1.13.0). |
 | `realscript studio` | Open RealScript Studio, the game editor: build a 3D scene, import `.obj` models, write game code, save a `.rsp` project. See section 5. |
-| `realscript engine [file.rse]` | Open RealScript Engine v2.4.0 (updated in 1.15.2), the Kotlin 3D game editor: Scene Hierarchy, 3D Scene View, Inspector, Project & Asset Manager, Console and Script Editor with Tab autocomplete. Each object can have its own RealScript script. Press F5 to run the preview in the RealScript engine. Open loads `.rse` and `.rsp` projects. Drag the colored arrows to move, rotate or scale along one axis. Make many scripts with the + button on the Script Editor tab row. Run .rse projects with `realscript game.rse run`. Needs Java 17 or newer. |
+| `realscript engine [file.rse]` | Open RealScript Engine v2.4.0 (updated in 1.15.3), the Kotlin 3D game editor: Scene Hierarchy, 3D Scene View, Inspector, Project & Asset Manager, Console and Script Editor with Tab autocomplete. Each object can have its own RealScript script. Press F5 to run the preview in the RealScript engine. Open loads `.rse` and `.rsp` projects. Drag the colored arrows to move, rotate or scale along one axis. Make many scripts with the + button on the Script Editor tab row. Run .rse projects with `realscript game.rse run`. Needs Java 17 or newer. |
 | `realscript agent [folder]` | Open RealScript Agent, the AI helper. Give a folder to set the project at once. The alias `realscript ai` does the same. See section 14. |
 | `realscript usb` | Open RealUSB, the bootable USB and disk image maker. It works offline and makes MBR, GPT or super floppy FAT32 images and drives. See section 15. |
 | `realscript file.rsp run` | Run a RealScript Studio project (a 2D or 3D game). |
@@ -712,6 +712,8 @@ from a point in space, toward another point.
 | `sphere(x, y, z, radius, color)` | A 3D ball. `x, y, z` is the middle of the ball. |
 | `ground(x1, z1, x2, z2, y, color)` | A flat ground or water rectangle from corner `x1, z1` to corner `x2, z2` at height `y`. Grounds are drawn first, so the 3D boxes stand on them. |
 | `model("name", x, y, z, size, turn, color)` | A model imported in RealScript Studio. `size` scales it, `turn` turns it around the up axis in degrees. |
+| `tri(x1, y1, z1, x2, y2, z2, x3, y3, z3, color)` | One flat 3D triangle from three points. Use it to draw any shape. |
+| `quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color)` | One flat 3D four-sided face from four points. |
 | `label(x, y, "text", size, color)` | Text on top of the 3D view (a HUD). |
 
 In a live 3D game you can also draw 2D HUD shapes (`rect`, `roundrect`, `circle`,

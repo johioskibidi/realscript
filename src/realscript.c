@@ -768,7 +768,7 @@ static void env_free(Env *e) {
 
 /* ============================ runtime state ============================ */
 typedef struct { int kind; double num; char *s; } GItem;      /* kind 0 = text, 1 = image, 2 = video */
-typedef struct { char *kind; double n[7]; char *s; char *s2; } GOp;
+typedef struct { char *kind; double n[12]; char *s; char *s2; } GOp;
 typedef struct { GOp *ops; int n; } GFrame;
 static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_renderfps = 0, g_width = 800, g_height = 600;
 static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
@@ -1804,6 +1804,35 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
         c = color_of(a[6]); op6("model", v[0], v[1], v[2], v[3], v[4], 0, mn, color_norm(c));
         return nul;
     }
+    if (seq(name, "tri") == 0) {
+        double v[9]; int k; char *c;
+        if (!need_args(name, n, 10, line)) return nul;
+        for (k = 0; k < 9; k++) if (!anum(a[k], &v[k])) { fail_at(line, "tri needs nine numbers and a color: tri(x1, y1, z1, x2, y2, z2, x3, y3, z3, color)."); return nul; }
+        c = color_of(a[9]);
+        if (cur_nops < 20000) {
+            GOp o; int q;
+            o.kind = "tri";
+            for (q = 0; q < 9; q++) o.n[q] = v[q];
+            for (q = 9; q < 12; q++) o.n[q] = 0;
+            o.s = sdup(color_norm(c)); o.s2 = 0;
+            op_push(o);
+        }
+        return nul;
+    }
+    if (seq(name, "quad") == 0) {
+        double v[12]; int k; char *c;
+        if (!need_args(name, n, 13, line)) return nul;
+        for (k = 0; k < 12; k++) if (!anum(a[k], &v[k])) { fail_at(line, "quad needs twelve numbers and a color: quad(x1, y1, z1, x2, y2, z2, x3, y3, z3, x4, y4, z4, color)."); return nul; }
+        c = color_of(a[12]);
+        if (cur_nops < 20000) {
+            GOp o; int q;
+            o.kind = "quad";
+            for (q = 0; q < 12; q++) o.n[q] = v[q];
+            o.s = sdup(color_norm(c)); o.s2 = 0;
+            op_push(o);
+        }
+        return nul;
+    }
     { SB b; sb_init(&b); sb_add(&b, "I do not know the command '"); sb_add(&b, name); sb_add(&b, "'. Check the spelling, or type 'realscript help'."); fail_at(line, b.s); }
     return nul;
 }
@@ -2541,6 +2570,9 @@ static void emit_live3d_js(SB *b) {
     sb_add(b, "function addBoxLive(polys,x,y,z,sx,sy,sz,rot,col,colTop){var ca=1,sa=0;if(rot){var ra=rot*Math.PI/180;ca=Math.cos(ra);sa=Math.sin(ra);}var hx=sx/2,hy=sy/2,hz=sz/2,w=BW,k,k3;for(k=0;k<8;k++){var b=BXC[k],lx=b[0]*hx,lz=b[2]*hz;k3=k*3;w[k3]=lx*ca+lz*sa+x;w[k3+1]=b[1]*hy+y;w[k3+2]=-lx*sa+lz*ca+z;}var cam=VC;for(k=0;k<6;k++){var f=BXF[k],nx=f[0]*ca+f[2]*sa,ny=f[1],nz=-f[0]*sa+f[2]*ca,i0=f[3]*3;if(nx*(cam[0]-w[i0])+ny*(cam[1]-w[i0+1])+nz*(cam[2]-w[i0+2])<=0)continue;var i1=f[4]*3,i2=f[5]*3,i3=f[6]*3;var ax=w[i0],ay=w[i0+1],az=w[i0+2],bx=w[i1],by=w[i1+1],bz=w[i1+2],cx=w[i2],cy=w[i2+1],cz=w[i2+2],dx=w[i3],dy=w[i3+1],dz=w[i3+2];var lam=nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2];if(lam<0)lam=0;var useCol=(k===2&&colTop)?colTop:col;var fx=(ax+bx+cx+dx)*0.25,fy=(ay+by+cy+dy)*0.25,fz=(az+bz+cz+dz)*0.25;var dep=(fx-cam[0])*VFW[0]+(fy-cam[1])*VFW[1]+(fz-cam[2])*VFW[2];polys.push({p:[ax,ay,az,bx,by,bz,cx,cy,cz,dx,dy,dz],f:shadeFace(useCol,lam),d:dep});}}\n");
     sb_add(b, "function addSphereLive(polys,x,y,z,r,col){var dx=x-VC[0],dy=y-VC[1],dz=z-VC[2];var cx=dx*VR[0]+dy*VR[1]+dz*VR[2],cy=dx*VU[0]+dy*VU[1]+dz*VU[2],cz=dx*VFW[0]+dy*VFW[1]+dz*VFW[2];if(cz<0.3)return;var px=VHW+cx/cz*VF,py=VHH-cy/cz*VF,rad=r*VF/cz;if(rad<0.4||px+rad<0||px-rad>VW||py+rad<0||py-rad>VH)return;var sc=SGC[col];if(!sc){var c=hexRGB(col);sc=[shade(c,1.32),shade(c,0.95),shade(c,0.56)];SGC[col]=sc;}polys.push({s:1,x:px,y:py,r:rad,d:cz,cl:sc[0],cm:sc[1],cd:sc[2]});}\n");
     sb_add(b, "function addModelLive(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;var ca=Math.cos(rot*Math.PI/180),sa=Math.sin(rot*Math.PI/180),gv=m.v,gt=m.f,w=[],i;for(i=0;i<gv.length;i+=3){var lx=gv[i]*size,lz=gv[i+2]*size;w.push(lx*ca+lz*sa+x,gv[i+1]*size+y,-lx*sa+lz*ca+z);}for(i=0;i<gt.length;i+=3){var ia=gt[i]*3,ib=gt[i+1]*3,id=gt[i+2]*3;var ax=w[ia],ay=w[ia+1],az=w[ia+2],bx=w[ib],by=w[ib+1],bz=w[ib+2],dx=w[id],dy=w[id+1],dz=w[id+2];var ux=bx-ax,uy=by-ay,uz=bz-az,vx=dx-ax,vy=dy-ay,vz=dz-az;var nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;var nl=Math.sqrt(nx*nx+ny*ny+nz*nz);if(nl<1e-9)continue;var lam=Math.abs((nx*LIGHT[0]+ny*LIGHT[1]+nz*LIGHT[2])/nl);var fx=(ax+bx+dx)/3,fy=(ay+by+dy)/3,fz=(az+bz+dz)/3;polys.push({p:[ax,ay,az,bx,by,bz,dx,dy,dz],f:shadeFace(col,lam),d:(fx-VC[0])*VFW[0]+(fy-VC[1])*VFW[1]+(fz-VC[2])*VFW[2]});}}\n");
+    sb_add(b, "var SUNL=[0.4581,0.8144,0.3563];\n");
+    sb_add(b, "function sunShade(col,lam){var f=0.62+0.48*lam;var c=hexRGB(col);return 'rgb('+Math.min(255,c[0]*f+0.5|0)+','+Math.min(255,c[1]*f+0.5|0)+','+Math.min(255,c[2]*f+0.5|0)+')';}\n");
+    sb_add(b, "function addFaceLive(polys,o,n){var p=[],i,cx=0,cy=0,cz=0,ux,uy,uz,vx,vy,vz,nx,ny,nz,nl,lam;for(i=0;i<n*3;i++)p.push(o[i+1]);for(i=0;i<n*3;i+=3){cx+=p[i];cy+=p[i+1];cz+=p[i+2];}cx/=n;cy/=n;cz/=n;ux=p[3]-p[0];uy=p[4]-p[1];uz=p[5]-p[2];vx=p[6]-p[0];vy=p[7]-p[1];vz=p[8]-p[2];nx=uy*vz-uz*vy;ny=uz*vx-ux*vz;nz=ux*vy-uy*vx;nl=Math.sqrt(nx*nx+ny*ny+nz*nz);lam=nl<1e-9?0:Math.abs((nx*SUNL[0]+ny*SUNL[1]+nz*SUNL[2])/nl);polys.push({p:p,f:sunShade(o[n*3+1],lam),d:(cx-VC[0])*VFW[0]+(cy-VC[1])*VFW[1]+(cz-VC[2])*VFW[2]});}\n");
     sb_add(b, "function clipCam(cs){var cl=[],j;for(j=0;j<cs.length;j++){var A=cs[j],B=cs[(j+1)%cs.length];var inA=A[2]>=0.2,inB=B[2]>=0.2;if(inA)cl.push(A);if(inA!==inB){var t=(0.2-A[2])/(B[2]-A[2]);cl.push([A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,0.2]);}}if(cl.length<3)return null;var pts=[],x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(j=0;j<cl.length;j++){var c=cl[j],x=VHW+c[0]/c[2]*VF,y=VHH-c[1]/c[2]*VF;pts.push(x,y);if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}if(x1<0||x0>VW||y1<0||y0>VH)return null;return pts;}\n");
     sb_add(b, "function projPoly(p){var n=p.length/3,i,pts=[],behind=false,x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(i=0;i<n;i++){var j=i*3,dx=p[j]-VC[0],dy=p[j+1]-VC[1],dz=p[j+2]-VC[2];var cx=dx*VR[0]+dy*VR[1]+dz*VR[2],cy=dx*VU[0]+dy*VU[1]+dz*VU[2],cz=dx*VFW[0]+dy*VFW[1]+dz*VFW[2];if(cz<0.2){behind=true;break;}var sx=VHW+cx/cz*VF,sy=VHH-cy/cz*VF;pts.push(sx,sy);if(sx<x0)x0=sx;if(sx>x1)x1=sx;if(sy<y0)y0=sy;if(sy>y1)y1=sy;}if(behind){var cs=[];for(i=0;i<n;i++){var k=i*3,dx2=p[k]-VC[0],dy2=p[k+1]-VC[1],dz2=p[k+2]-VC[2];cs.push([dx2*VR[0]+dy2*VR[1]+dz2*VR[2],dx2*VU[0]+dy2*VU[1]+dz2*VU[2],dx2*VFW[0]+dy2*VFW[1]+dz2*VFW[2]]);}return clipCam(cs);}if(x1<0||x0>VW||y1<0||y0>VH)return null;return pts;}\n");
     sb_add(b, "function projGround(x1,z1,x2,z2,gy){var ex=x2-x1,ez=z2-z1,dx1=x1-VC[0],dy1=gy-VC[1],dz1=z1-VC[2];var ax=dx1*VR[0]+dy1*VR[1]+dz1*VR[2],ay=dx1*VU[0]+dy1*VU[1]+dz1*VU[2],az=dx1*VFW[0]+dy1*VFW[1]+dz1*VFW[2];var szx=ez*VR[2],szy=ez*VU[2],szz=ez*VFW[2],sxx=ex*VR[0],sxy=ex*VU[0],sxz=ex*VFW[0];var bx=ax+szx,by=ay+szy,bz=az+szz,cx=bx+sxx,cy=by+sxy,cz=bz+sxz,dx=ax+sxx,dy=ay+sxy,dz=az+sxz;if(az<0.2||bz<0.2||cz<0.2||dz<0.2)return clipCam([[ax,ay,az],[bx,by,bz],[cx,cy,cz],[dx,dy,dz]]);var p0x=VHW+ax/az*VF,p0y=VHH-ay/az*VF,p1x=VHW+bx/bz*VF,p1y=VHH-by/bz*VF,p2x=VHW+cx/cz*VF,p2y=VHH-cy/cz*VF,p3x=VHW+dx/dz*VF,p3y=VHH-dy/dz*VF;var x0=p0x,x1s=p0x,y0=p0y,y1s=p0y;if(p1x<x0)x0=p1x;if(p1x>x1s)x1s=p1x;if(p2x<x0)x0=p2x;if(p2x>x1s)x1s=p2x;if(p3x<x0)x0=p3x;if(p3x>x1s)x1s=p3x;if(p1y<y0)y0=p1y;if(p1y>y1s)y1s=p1y;if(p2y<y0)y0=p2y;if(p2y>y1s)y1s=p2y;if(p3y<y0)y0=p3y;if(p3y>y1s)y1s=p3y;if(x1s<0||x0>VW||y1s<0||y0>VH)return null;return[p0x,p0y,p1x,p1y,p2x,p2y,p3x,p3y];}\n");
@@ -2549,7 +2581,7 @@ static void emit_live3d_js(SB *b) {
     sb_add(b, "function drawClouds(W,H,F,hy,fw,rt,up){ctx.save();ctx.beginPath();ctx.rect(0,0,W,Math.min(H,hy+1));ctx.clip();for(var i=0;i<CLOUDS.length;i++){var c=CLOUDS[i],v=nrm([c[0],c[1],c[2]]),z=v[0]*fw[0]+v[1]*fw[1]+v[2]*fw[2];if(z<0.08)continue;var sx=W/2+(v[0]*rt[0]+v[1]*rt[1]+v[2]*rt[2])/z*F,sy=H/2-(v[0]*up[0]+v[1]*up[1]+v[2]*up[2])/z*F,rx=c[3]*H,ry=c[4]*H;if(sx+rx*2<0||sx-rx*2>W||sy+ry*2<0||sy-ry*2>hy)continue;ctx.fillStyle='rgba(255,255,255,0.13)';ctx.beginPath();ctx.ellipse(sx,sy,rx,ry,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.19)';ctx.beginPath();ctx.ellipse(sx+rx*0.34,sy-ry*0.32,rx*0.62,ry*0.82,0,0,Math.PI*2);ctx.fill();ctx.fillStyle='rgba(255,255,255,0.15)';ctx.beginPath();ctx.ellipse(sx-rx*0.46,sy+ry*0.08,rx*0.5,ry*0.65,0,0,Math.PI*2);ctx.fill();}ctx.restore();}\n");
     sb_add(b, "function drawBall(it){var g=ctx.createRadialGradient(it.x-it.r*0.32,it.y-it.r*0.36,it.r*0.08,it.x,it.y,it.r);g.addColorStop(0,it.cl);g.addColorStop(0.55,it.cm);g.addColorStop(1,it.cd);ctx.fillStyle=g;ctx.beginPath();ctx.arc(it.x,it.y,it.r,0,Math.PI*2);ctx.fill();}\n");
     sb_add(b, "function render3d(ops){var W=cv.width,H=cv.height,bgc=BG,polys=[],grounds=[],i,o,cam=VC;cam[0]=0;cam[1]=4;cam[2]=12;cam[3]=0;cam[4]=1;cam[5]=0;for(i=0;i<ops.length;i++){o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}}VW=W;VH=H;VHW=W/2;VHH=H/2;VF=H*0.866;var F=VF,fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];VR=rt;VU=up;VFW=fw;var bcg=hexRGB(bgc);var topc=[bcg[0]*0.4|0,bcg[1]*0.55|0,bcg[2]*0.95|0];var hzc=[Math.min(255,bcg[0]*1.22+42)|0,Math.min(255,bcg[1]*1.12+28)|0,Math.min(255,bcg[2]*1.05+12)|0];FOG=[hzc[0],hzc[1],hzc[2]];var hfw=nrm([fw[0],0,fw[2]])||[0,0,1],hdz=hfw[0]*fw[0]+hfw[2]*fw[2],hdy=hfw[0]*up[0]+hfw[1]*up[1]+hfw[2]*up[2],hy=hdz>0.05?H/2-hdy/hdz*F:H*0.5;if(hy<H*0.1)hy=H*0.1;if(hy>H*0.98)hy=H*0.98;var hzcs='rgb('+hzc[0]+','+hzc[1]+','+hzc[2]+')';ctx.fillStyle=hzcs;ctx.fillRect(0,0,W,H);var grd=ctx.createLinearGradient(0,0,0,hy);grd.addColorStop(0,'rgb('+topc[0]+','+topc[1]+','+topc[2]+')');grd.addColorStop(0.58,'rgb('+bcg[0]+','+bcg[1]+','+bcg[2]+')');grd.addColorStop(1,hzcs);ctx.fillStyle=grd;ctx.fillRect(0,0,W,hy+1);drawClouds(W,H,F,hy,fw,rt,up);var SD=nrm([0.35,0.5,0.72]),sx2=SD[0]*rt[0]+SD[1]*rt[1]+SD[2]*rt[2],sy2=SD[0]*up[0]+SD[1]*up[1]+SD[2]*up[2],sz2=SD[0]*fw[0]+SD[1]*fw[1]+SD[2]*fw[2];if(sz2>0.05){var spx=W/2+sx2/sz2*F,spy=H/2-sy2/sz2*F,sr=H*0.42;var sg=ctx.createRadialGradient(spx,spy,0,spx,spy,sr);sg.addColorStop(0,'rgba(255,250,225,0.95)');sg.addColorStop(0.16,'rgba(255,245,205,0.7)');sg.addColorStop(0.45,'rgba(255,236,190,0.2)');sg.addColorStop(1,'rgba(255,236,190,0)');ctx.fillStyle=sg;ctx.beginPath();ctx.arc(spx,spy,sr,0,Math.PI*2);ctx.fill();ctx.fillStyle='#fffbe8';ctx.beginPath();ctx.arc(spx,spy,Math.max(6,H*0.028),0,Math.PI*2);ctx.fill();}\n");
-    sb_add(b, "for(i=0;i<ops.length;i++){o=ops[i];var t=o[0];if(t==='ground')grounds.push(o);else if(t==='rbox')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(t==='box')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(t==='block')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8],o[7]);else if(t==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(t==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}for(i=0;i<SCENE.length;i++){o=SCENE[i];if(o[0]==='cube')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}\n");
+    sb_add(b, "for(i=0;i<ops.length;i++){o=ops[i];var t=o[0];if(t==='ground')grounds.push(o);else if(t==='rbox')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(t==='box')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(t==='block')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8],o[7]);else if(t==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(t==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(t==='tri')addFaceLive(polys,o,3);else if(t==='quad')addFaceLive(polys,o,4);}for(i=0;i<SCENE.length;i++){o=SCENE[i];if(o[0]==='cube')addBoxLive(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphereLive(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModelLive(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);}\n");
     sb_add(b, "grounds.sort(function(a,b){return a[5]-b[5];});for(i=0;i<grounds.length;i++){var g=grounds[i],gp=projGround(g[1],g[2],g[3],g[4],g[5]);if(gp)fillPoly(gp,g[6]);}\n");
     sb_add(b, "var out=[];for(i=0;i<polys.length;i++){var po=polys[i];if(po.s){out.push({s:1,x:po.x,y:po.y,r:po.r,d:po.d,cl:fogc(po.cl,po.d),cm:fogc(po.cm,po.d),cd:fogc(po.cd,po.d)});continue;}var pts=projPoly(po.p);if(!pts)continue;out.push({pts:pts,f:fogc(po.f,po.d),d:po.d});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var it=out[i];if(it.s)drawBall(it);else fillPoly(it.pts,it.f);}}\n");
     sb_add(b, "function drawHud(ops){for(var i=0;i<ops.length;i++){var op=ops[i],k=op[0];if(k==='rect'){ctx.fillStyle=op[5];ctx.fillRect(op[1],op[2],op[3],op[4]);}else if(k==='circle'){ctx.fillStyle=op[4];ctx.beginPath();ctx.arc(op[1],op[2],Math.max(0,op[3]),0,Math.PI*2);ctx.fill();}else if(k==='line'){ctx.strokeStyle=op[5];ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(op[1],op[2]);ctx.lineTo(op[3],op[4]);ctx.stroke();}else if(k==='label'){ctx.fillStyle=op[5];ctx.font=(op[4]||20)+'px system-ui,Arial';ctx.fillText(op[3],op[1],op[2]);}else if(k==='mono'){ctx.fillStyle=op[5];ctx.font=(op[4]||18)+'px Consolas,\"Courier New\",monospace';ctx.fillText(op[3],op[1],op[2]);}else if(k==='roundrect'){ctx.fillStyle=op[6];ctx.beginPath();var rr=Math.min(op[5],op[3]/2,op[4]/2);ctx.moveTo(op[1]+rr,op[2]);ctx.arcTo(op[1]+op[3],op[2],op[1]+op[3],op[2]+op[4],rr);ctx.arcTo(op[1]+op[3],op[2]+op[4],op[1],op[2]+op[4],rr);ctx.arcTo(op[1],op[2]+op[4],op[1],op[2],rr);ctx.arcTo(op[1],op[2],op[1]+op[3],op[2],rr);ctx.closePath();ctx.fill();}else if(k==='pic'){var im=imgs[op[5]];if(im&&im.complete&&im.naturalWidth){ctx.drawImage(im,op[1],op[2],op[3],op[4]);}}}}\n");
@@ -2698,6 +2730,8 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_ground(x1,z1,x2,z2,y,c){OPS.push(['ground',+x1,+z1,+x2,+z2,+y,C(c)]);return null;}\n");
     sb_add(b, "function B_sphere(x,y,z,r,c){OPS.push(['sphere',+x,+y,+z,+r,C(c)]);return null;}\n");
     sb_add(b, "function B_model(n,x,y,z,s,r,c){OPS.push(['model',+x,+y,+z,+s,+r,C(c),S(n)]);return null;}\n");
+    sb_add(b, "function B_tri(a,b2,c,d,e,f,g,h,i,col){OPS.push(['tri',+a,+b2,+c,+d,+e,+f,+g,+h,+i,C(col)]);return null;}\n");
+    sb_add(b, "function B_quad(a,b2,c,d,e,f,g,h,i,j,k,l,col){OPS.push(['quad',+a,+b2,+c,+d,+e,+f,+g,+h,+i,+j,+k,+l,C(col)]);return null;}\n");
     if (is3d) {
         emit_live3d_js(b);
     } else {
@@ -2774,6 +2808,12 @@ static void add_game_script(SB *b) {
                 sb_ch(b, '"'); js_esc(b, o->s ? o->s : ""); sb_ch(b, '"');
             } else if (seq(o->kind, "camera") == 0) {
                 int q; for (q = 0; q < 6; q++) { if (q) sb_ch(b, ','); js_num_op(b, o->n[q]); }
+            } else if (seq(o->kind, "tri") == 0) {
+                int q; for (q = 0; q < 9; q++) { if (q) sb_ch(b, ','); js_num_op(b, o->n[q]); }
+                sb_ch(b, ','); sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#888888"); sb_ch(b, '"');
+            } else if (seq(o->kind, "quad") == 0) {
+                int q; for (q = 0; q < 12; q++) { if (q) sb_ch(b, ','); js_num_op(b, o->n[q]); }
+                sb_ch(b, ','); sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#888888"); sb_ch(b, '"');
             } else {
                 sb_ch(b, '"'); js_esc(b, o->s ? o->s : "#000000"); sb_ch(b, '"');
             }
@@ -2797,7 +2837,8 @@ static void add_game_script(SB *b) {
         sb_add(b, "function addBox(polys,x,y,z,sx,sy,sz,rot,col){addMesh(polys,CUBE,x,y,z,sx/2,sy/2,sz/2,rot,col);}\n");
         sb_add(b, "function addSphere(polys,x,y,z,r,col){addMesh(polys,sphereGeo(),x,y,z,r,r,r,0,col);}\n");
         sb_add(b, "function addModel(polys,name,x,y,z,size,rot,col){var m=MODELS[name];if(!m)return;addMesh(polys,{v:m.v,t:m.f},x,y,z,size,size,size,rot,col);}\n");
-        sb_add(b, "function render3d(ops){var cam=[0,4,12,0,1,0],bgc=BG,polys=[],labels=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(o[0]==='label')labels.push(o);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866,out=[];for(i=0;i<polys.length;i++){var p=polys[i].p,pts=[],depth=0,ok=true;for(var j=0;j<9;j+=3){var dx=p[j]-cam[0],dy=p[j+1]-cam[1],dz=p[j+2]-cam[2];var cx=dx*rt[0]+dy*rt[1]+dz*rt[2],cy=dx*up[0]+dy*up[1]+dz*up[2],cz=dx*fw[0]+dy*fw[1]+dz*fw[2];if(cz<0.2){ok=false;break;}pts.push(W/2+cx/cz*F,H/2-cy/cz*F);depth+=cz;}if(ok)out.push({pts:pts,f:polys[i].f,d:depth/3});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var q=out[i],pp=q.pts;ctx.fillStyle=q.f;ctx.beginPath();ctx.moveTo(pp[0],pp[1]);for(var j=2;j<pp.length;j+=2)ctx.lineTo(pp[j],pp[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=q.f;ctx.lineWidth=1;ctx.stroke();}for(i=0;i<labels.length;i++){var o=labels[i];ctx.fillStyle=o[5]||'#ffffff';ctx.font=(o[4]||20)+'px system-ui,Arial';ctx.fillText(o[3],o[1],o[2]);}}\n");
+        sb_add(b, "function addFaceStatic(polys,o,n){var p=[],i,cx=0,cy=0,cz=0,ux,uy,uz,vx,vy,vz,nx,ny,nz,nl,lam,f,c,col,t;for(i=0;i<n*3;i++)p.push(o[i+1]);for(i=0;i<n*3;i+=3){cx+=p[i];cy+=p[i+1];cz+=p[i+2];}cx/=n;cy/=n;cz/=n;ux=p[3]-p[0];uy=p[4]-p[1];uz=p[5]-p[2];vx=p[6]-p[0];vy=p[7]-p[1];vz=p[8]-p[2];nx=uy*vz-uz*vy;ny=uz*vx-ux*vz;nz=ux*vy-uy*vx;nl=Math.sqrt(nx*nx+ny*ny+nz*nz);lam=nl<1e-9?0:Math.abs((nx*0.4581+ny*0.8144+nz*0.3563)/nl);c=hexRGB(o[n*3+1]);col=shade(c,0.62+0.48*lam);if(n===3)polys.push({p:[p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[8]],f:col});else{polys.push({p:[p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[8]],f:col});polys.push({p:[p[0],p[1],p[2],p[6],p[7],p[8],p[9],p[10],p[11]],f:col});}}\n");
+        sb_add(b, "function render3d(ops){var cam=[0,4,12,0,1,0],bgc=BG,polys=[],labels=[],i;for(i=0;i<ops.length;i++){var o=ops[i];if(o[0]==='camera'){for(var k=0;k<6;k++)cam[k]=o[k+1];}else if(o[0]==='clear'){bgc=o[1]||BG;}else if(o[0]==='box')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],0,o[8]||o[7]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);else if(o[0]==='tri')addFaceStatic(polys,o,3);else if(o[0]==='quad')addFaceStatic(polys,o,4);else if(o[0]==='label')labels.push(o);}SCENE.forEach(function(o){if(o[0]==='cube')addBox(polys,o[1],o[2],o[3],o[4],o[5],o[6],o[7],o[8]);else if(o[0]==='sphere')addSphere(polys,o[1],o[2],o[3],o[4],o[5]);else if(o[0]==='model')addModel(polys,o[7],o[1],o[2],o[3],o[4],o[5],o[6]);});ctx.fillStyle=bgc;ctx.fillRect(0,0,W,H);var fw=nrm([cam[3]-cam[0],cam[4]-cam[1],cam[5]-cam[2]])||[0,0,1];var rt=nrm([-fw[2],0,fw[0]])||[1,0,0];var up=[rt[1]*fw[2]-rt[2]*fw[1],rt[2]*fw[0]-rt[0]*fw[2],rt[0]*fw[1]-rt[1]*fw[0]];var F=H*0.866,out=[];for(i=0;i<polys.length;i++){var p=polys[i].p,pts=[],depth=0,ok=true;for(var j=0;j<9;j+=3){var dx=p[j]-cam[0],dy=p[j+1]-cam[1],dz=p[j+2]-cam[2];var cx=dx*rt[0]+dy*rt[1]+dz*rt[2],cy=dx*up[0]+dy*up[1]+dz*up[2],cz=dx*fw[0]+dy*fw[1]+dz*fw[2];if(cz<0.2){ok=false;break;}pts.push(W/2+cx/cz*F,H/2-cy/cz*F);depth+=cz;}if(ok)out.push({pts:pts,f:polys[i].f,d:depth/3});}out.sort(function(a,b){return b.d-a.d;});for(i=0;i<out.length;i++){var q=out[i],pp=q.pts;ctx.fillStyle=q.f;ctx.beginPath();ctx.moveTo(pp[0],pp[1]);for(var j=2;j<pp.length;j+=2)ctx.lineTo(pp[j],pp[j+1]);ctx.closePath();ctx.fill();ctx.strokeStyle=q.f;ctx.lineWidth=1;ctx.stroke();}for(i=0;i<labels.length;i++){var o=labels[i];ctx.fillStyle=o[5]||'#ffffff';ctx.font=(o[4]||20)+'px system-ui,Arial';ctx.fillText(o[3],o[1],o[2]);}}\n");
         sb_add(b, "var W=cv.width,H=cv.height;\n");
         sb_add(b, "var f=0,last=0,acc=0;function frame(t){if(!last)last=t;acc+=t-last;last=t;var step=1000/FPS;while(acc>=step&&FRAMES.length>1){acc-=step;f++;if(f>=FRAMES.length)f=LOOP?0:FRAMES.length-1;}render3d(FRAMES[f]);requestAnimationFrame(frame);}requestAnimationFrame(frame);\n</script>\n");
     } else {
@@ -3419,7 +3460,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.15.2 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.15.3 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3451,7 +3492,7 @@ static void cmd_ext_list(const char *argv0) {
         n++;
     }
     if (!n) printf("  (none yet)  Make one with: realscript ext new mycommands\n");
-    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, clamp, lerp, dist, hash, noise2, noise3,\n  fetchfile, fetchaudio, fetchvideo, readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, block, rbox, sphere, ground, model (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, rightclicked, rightdown, wheel,\n  screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n  playsound, stopsound (live game sound)\n  webview, webviewclose (small browser view)\n");
+    printf("\nBuilt-in commands: say, ask, random, length, upper, lower, join, split, put, contains, number, str, now,\n  abs, round, floor, ceil, sqrt, sin, cos, min, max, clamp, lerp, dist, hash, noise2, noise3,\n  fetchfile, fetchaudio, fetchvideo, readfile, writefile, run,\n  rect, circle, line, pic, label, mono, monowidth, roundrect, clear\n  camera, box, block, rbox, sphere, ground, model, tri, quad (3D)\n  key, keypressed, mousex, mousey, mousedown, clicked, rightclicked, rightdown, wheel,\n  screenwidth, screenheight (live game input)\n  lockmouse, unlockmouse, locked, movedx, movedy (mouse lock and look, live game input)\n  savefile, asktext, openfile, filedone, filetext, filename, clipcopy, pasted (live page helpers)\n  playsound, stopsound (live game sound)\n  webview, webviewclose (small browser view)\n");
     printf("Built-in words: gui, game, text, fetchimage, title, theme, background, color, width, height, frames, fps, renderfps, loop, mode, fullapp\n");
 }
 static int cmd_ext_new(const char *name) {
@@ -3613,7 +3654,7 @@ static int cmd_addcompiler(const char *argv0) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.15.2 - the easy language that makes pages and games.\n"
+"RealScript 1.15.3 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -3681,6 +3722,8 @@ static void print_help(void) {
 "        rbox(x,y,z,w,h,d,turn,color) is a box turned around the up axis.\n"
 "        ground(x1,z1,x2,z2,y,color) is a flat ground or water rectangle.\n"
 "        sphere(x,y,z,r,color)  model(\"name\",x,y,z,size,turn,color)\n"
+"        tri(x1,y1,z1,x2,y2,z2,x3,y3,z3,color) is one flat triangle in 3D.\n"
+"        quad(x1,y1,z1,x2,y2,z2,x3,y3,z3,x4,y4,z4,color) is one flat four-sided face.\n"
 "  Input (in a game): key(\"left\") is true while a key is held. Names: left right up\n"
 "        down space enter or a letter like \"w\". keypressed(\"space\") is true only on the\n"
 "        frame the key goes down. mousex() mousey() give the mouse point on the game.\n"
@@ -3733,11 +3776,11 @@ int main(int argc, char **argv) {
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     g_self_argv0 = argv[0];
     if (argc < 2) {
-        printf("RealScript 1.15.2\nType: realscript help\n");
+        printf("RealScript 1.15.3\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.15.2\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.15.3\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
