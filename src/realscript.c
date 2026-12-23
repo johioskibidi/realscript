@@ -773,6 +773,7 @@ typedef struct { GOp *ops; int n; } GFrame;
 static int g_gui = 0, g_game = 0, g_loop = 1, g_set_frames = 240, g_fps = 60, g_renderfps = 0, g_width = 800, g_height = 600;
 static char *g_title = 0, *g_theme = 0, *g_bg = 0, *g_color = 0;
 static int g_fullapp = 0; /* 1 = show only the app canvas, with no page heading or badge */
+static int g_mobctl = 0; /* 1 = on-screen touch controls on Android (joystick, jump, shoot) */
 /* 3D scene and models from a RealScript Studio project (.rsp) */
 typedef struct { int kind; char *name; double n[7]; char *color; } SceneObj; /* kind 0 cube, 1 sphere, 2 model */
 typedef struct { char *name; double *verts; int nverts; int *faces; int nfaces; } ModelDef; /* verts: x,y,z flat; faces: 0-based triangle indices */
@@ -892,6 +893,7 @@ static void apply_setting(const char *name, Value v) {
     else if (seq(name, "fps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 500) x = 500; g_fps = (int)x; }
     else if (seq(name, "renderfps") == 0) { double x = v.num; if (x < 1) x = 1; if (x > 500) x = 500; g_renderfps = (int)x; }
     else if (seq(name, "fullapp") == 0) g_fullapp = truthy(v);
+    else if (seq(name, "mobilecontrols") == 0) g_mobctl = truthy(v);
     else if (seq(name, "mode") == 0) {
         if (v.type == V_STR) g_mode3d = (seq(v.str, "3d") == 0 || seq(v.str, "3D") == 0 || seq(v.str, "3") == 0);
         else g_mode3d = (v.num >= 2.5);
@@ -902,7 +904,7 @@ static void reset_run(void) {
     int i;
     genv = env_new(0);
     g_gui = 0; g_game = 0; g_loop = 1; g_set_frames = 240; g_fps = 60; g_renderfps = 0; g_width = 800; g_height = 600;
-    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0;
+    g_title = 0; g_theme = 0; g_bg = 0; g_color = 0; g_fullapp = 0; g_mobctl = 0;
     g_nscene = 0; g_nmodels = 0; g_mode3d = 0;
     g_nitems = 0; g_nmovie = 0; cur_nops = 0; g_finished = 0; g_live = 0;
     g_start = 0; g_frame = 0; g_prog = 0; had_error = 0; g_native = 0;
@@ -1660,6 +1662,17 @@ static Value call_builtin(const char *name, Value *a, int n, int line) {
 #endif
         return v_bool(1);
     }
+    if (seq(name, "mobilebutton") == 0) {
+        double bx = 0, by = 0, bs = 0;
+        if (n != 5) { fail_at(line, "Use: mobilebutton(\"label\", x, y, size, \"action\")."); return nul; }
+        if (!anum(a[1], &bx) || !anum(a[2], &by) || !anum(a[3], &bs)) { fail_at(line, "mobilebutton needs numbers for x, y and size."); return nul; }
+        (void)bx; (void)by; (void)bs;
+        return nul;
+    }
+    if (seq(name, "mobile") == 0) {
+        if (!need_args(name, n, 0, line)) return nul;
+        return v_bool(0);
+    }
     /* ---- game engine drawing ---- */
     if (seq(name, "rect") == 0) {
         if (!need_args(name, n, 5, line)) return nul;
@@ -1978,7 +1991,7 @@ static int is_setting_name(const char *n) {
     return seq(n, "gui") == 0 || seq(n, "game") == 0 || seq(n, "title") == 0 || seq(n, "theme") == 0 ||
            seq(n, "background") == 0 || seq(n, "color") == 0 || seq(n, "loop") == 0 || seq(n, "width") == 0 ||
            seq(n, "height") == 0 || seq(n, "frames") == 0 || seq(n, "fps") == 0 || seq(n, "renderfps") == 0 || seq(n, "mode") == 0 ||
-           seq(n, "fullapp") == 0;
+           seq(n, "fullapp") == 0 || seq(n, "mobilecontrols") == 0;
 }
 
 static int call_command(Cmd *c, Value *args, int argc, Value *out) {
@@ -2581,6 +2594,9 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "window.addEventListener('pointermove',function(e){setm(e);});\n");
     sb_add(b, "window.addEventListener('pointerup',function(){MD=false;RC=false;});\n");
     sb_add(b, "window.addEventListener('pointercancel',function(){MD=false;RC=false;});\n");
+    sb_add(b, "var TP={id:-1,x:0,y:0};cv.addEventListener('pointerdown',function(e){if(e.pointerType==='mouse')return;TP.id=e.pointerId;TP.x=e.clientX;TP.y=e.clientY;});\n");
+    sb_add(b, "window.addEventListener('pointermove',function(e){if(e.pointerType==='mouse'||e.pointerId!==TP.id)return;var r=cv.getBoundingClientRect(),s=cv.width/(r.width||1);MDX+=(e.clientX-TP.x)*s;MDY+=(e.clientY-TP.y)*s;TP.x=e.clientX;TP.y=e.clientY;});\n");
+    sb_add(b, "window.addEventListener('pointerup',function(e){if(e.pointerId===TP.id)TP.id=-1;});window.addEventListener('pointercancel',function(e){if(e.pointerId===TP.id)TP.id=-1;});\n");
     sb_add(b, "window.addEventListener('wheel',function(e){WH+=(e.deltaY||0);},{passive:true});\n");
     sb_add(b, "var IMGS={};\n");
     for (i = 0; i < g_nitems; i++) if (g_items[i].kind == 1) {
@@ -2600,9 +2616,27 @@ static void add_live_js(SB *b, int is3d, const char *bg) {
     sb_add(b, "function B_screenheight(){return cv.height;}\n");
     sb_add(b, "function B_lockmouse(){LOCKW=true;return null;}\n");
     sb_add(b, "function B_unlockmouse(){LOCKW=false;try{if(document.exitPointerLock)document.exitPointerLock();}catch(e){}return null;}\n");
-    sb_add(b, "function B_locked(){return document.pointerLockElement===cv;}\n");
+    sb_add(b, "function B_locked(){return document.pointerLockElement===cv||(typeof MOBON!=='undefined'&&MOBON&&LOCKW&&!document.pointerLockElement);}\n");
     sb_add(b, "function B_movedx(){return MDX;}\n");
     sb_add(b, "function B_movedy(){return MDY;}\n");
+    sb_add(b, "function B_mobile(){return /Android/i.test(navigator.userAgent)||!!window.RealScriptAndroid;}\n");
+    if (g_mobctl) {
+        sb_add(b, "var MOBON=(/Android/i.test(navigator.userAgent)||!!window.RealScriptAndroid);\n");
+        sb_add(b, "var MOB=null,MOBJS=[],MOBJ={id:-1,l:0,r:0,u:0,d:0};\n");
+        sb_add(b, "function mobKey(k,on){if(on){if(!KEY[k])PRESS[k]=true;KEY[k]=true;}else KEY[k]=false;}\n");
+        sb_add(b, "function mobDir(k,on){if(k==='left'){mobKey('left',on);mobKey('a',on);}else if(k==='right'){mobKey('right',on);mobKey('d',on);}else if(k==='up'){mobKey('up',on);mobKey('w',on);}else{mobKey('down',on);mobKey('s',on);}}\n");
+        sb_add(b, "function mobSet(k,on){if(on){if(!MOBJ[k]){MOBJ[k]=1;mobDir(k,true);}}else if(MOBJ[k]){MOBJ[k]=0;mobDir(k,false);}}\n");
+        sb_add(b, "function mobLayout(){if(!MOB)return;var r=cv.getBoundingClientRect(),sx=r.width/(cv.width||1),sy=r.height/(cv.height||1),s=Math.min(sx,sy);MOB.style.left=r.left+'px';MOB.style.top=r.top+'px';MOB.style.width=r.width+'px';MOB.style.height=r.height+'px';for(var i=0;i<MOBJS.length;i++){var b=MOBJS[i],e=b.el,d=b.r*2*s;e.style.left=(b.x*sx)+'px';e.style.top=(b.y*sy)+'px';e.style.width=d+'px';e.style.height=d+'px';e.style.fontSize=Math.max(10,Math.round(d*0.30))+'px';if(b.thumb){b.thumb.style.width=(d*0.42)+'px';b.thumb.style.height=(d*0.42)+'px';}}}\n");
+        sb_add(b, "function mobJoy(e,el,th){var r=el.getBoundingClientRect(),dx=(e.clientX-r.left-r.width/2)/(r.width/2||1),dy=(e.clientY-r.top-r.height/2)/(r.height/2||1);var l=Math.sqrt(dx*dx+dy*dy);if(l>1){dx/=l;dy/=l;}var dz=0.33;mobSet('left',dx<-dz);mobSet('right',dx>dz);mobSet('up',dy<-dz);mobSet('down',dy>dz);if(th)th.style.transform='translate(-50%,-50%) translate('+(dx*r.width*0.26)+'px,'+(dy*r.width*0.26)+'px)';}\n");
+        sb_add(b, "function mobAct(a){a=String(a||'').toLowerCase();if(a==='jump')return 'space';if(a==='shoot'||a==='fire'||a==='leftmouse'||a==='mouse'||a==='lmb')return 'leftmouse';if(a==='rightmouse'||a==='aim'||a==='rmb')return 'rightmouse';return KN(a);}\n");
+        sb_add(b, "function mobPress(b,on){var e=b.el;if(b.act==='leftmouse'){if(on){MD=true;CLICK=true;}else MD=false;}else if(b.act==='rightmouse'){if(on){RC=true;RCLICK=true;}else RC=false;}else mobKey(b.act,on);e.style.background=on?'rgba(255,255,255,0.42)':'rgba(255,255,255,0.16)';}\n");
+        sb_add(b, "function mobAdd(label,x,y,r,act,joy){if(!MOBON||!MOB)return null;x=+x||0;y=+y||0;r=+r||0;if(r<8)r=8;if(!joy){for(var i=0;i<MOBJS.length;i++)if(MOBJS[i].x===x&&MOBJS[i].y===y&&MOBJS[i].label===label)return null;}var el=document.createElement('div');el.id=joy?'rsjoy':('rsmob'+MOBJS.length);el.style.cssText='position:absolute;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,255,255,0.16);border:2px solid rgba(255,255,255,0.42);color:#fff;font-family:system-ui,Arial,sans-serif;font-weight:700;display:flex;align-items:center;justify-content:center;text-align:center;pointer-events:auto;touch-action:none;user-select:none;-webkit-user-select:none;box-sizing:border-box;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,0.55);';var thumb=null,b={el:el,x:x,y:y,r:r,label:String(label||''),act:act,thumb:null};if(joy){b.act='';el.style.background='rgba(255,255,255,0.08)';thumb=document.createElement('div');thumb.style.cssText='position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:rgba(255,255,255,0.38);border:2px solid rgba(255,255,255,0.6);pointer-events:none;box-sizing:border-box;';el.appendChild(thumb);b.thumb=thumb;el.addEventListener('pointerdown',function(e){e.preventDefault();e.stopPropagation();try{el.setPointerCapture(e.pointerId);}catch(_){} MOBJ.id=e.pointerId;mobJoy(e,el,thumb);});el.addEventListener('pointermove',function(e){if(MOBJ.id!==e.pointerId)return;e.preventDefault();e.stopPropagation();mobJoy(e,el,thumb);});var upj=function(e){if(MOBJ.id!==e.pointerId)return;MOBJ.id=-1;mobSet('left',false);mobSet('right',false);mobSet('up',false);mobSet('down',false);if(thumb)thumb.style.transform='translate(-50%,-50%)';};el.addEventListener('pointerup',upj);el.addEventListener('pointercancel',upj);}else{el.textContent=b.label;el.addEventListener('pointerdown',function(e){e.preventDefault();e.stopPropagation();try{el.setPointerCapture(e.pointerId);}catch(_){} mobPress(b,true);});el.addEventListener('pointerup',function(e){e.preventDefault();e.stopPropagation();mobPress(b,false);});el.addEventListener('pointercancel',function(){mobPress(b,false);});}MOB.appendChild(el);MOBJS.push(b);mobLayout();return b;}\n");
+        sb_add(b, "function mobInit(){if(!MOBON)return;MOB=document.createElement('div');MOB.id='rsmob';MOB.style.cssText='position:fixed;z-index:60;pointer-events:none;overflow:hidden;touch-action:none;';document.body.appendChild(MOB);var md=Math.min(cv.width,cv.height),jr=Math.max(34,Math.min(92,md*0.17)),br=Math.max(24,Math.min(54,md*0.085));mobAdd('',jr*1.65,cv.height-jr*1.65,jr,'',1);mobAdd('JUMP',cv.width-br*4.25,cv.height-br*1.6,br,'space');mobAdd('SHOOT',cv.width-br*1.65,cv.height-br*1.65,br,'leftmouse');mobLayout();window.addEventListener('resize',mobLayout);window.addEventListener('orientationchange',mobLayout);window.addEventListener('scroll',mobLayout,true);setTimeout(mobLayout,80);}\n");
+        sb_add(b, "function B_mobilebutton(l,x,y,r,a){try{if(typeof MOBON!=='undefined'&&MOBON)mobAdd(S(l),x,y,r,mobAct(a));}catch(e){}return null;}\n");
+        sb_add(b, "mobInit();\n");
+    } else {
+        sb_add(b, "function B_mobilebutton(l,x,y,r,a){return null;}\n");
+    }
     sb_add(b, "var FILETXT='',FILENAME='',FILEDONE=false,PASTED='';\n");
     sb_add(b, "function B_savefile(name,text){try{var b=new Blob([S(text)],{type:'text/plain;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=S(name)||'file.txt';a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){try{URL.revokeObjectURL(a.href);}catch(_){}if(a.parentNode)a.parentNode.removeChild(a);},800);return true;}catch(e){return false;}}\n");
     sb_add(b, "function B_asktext(msg,def){try{var r=window.prompt(S(msg),def===undefined?'':S(def));return r===null?'':String(r);}catch(e){return '';}}\n");
@@ -3322,7 +3356,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.11.0 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.12.0 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3393,7 +3427,7 @@ static int cmd_ext_install(const char *path) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.11.0 - the easy language that makes pages and games.\n"
+"RealScript 1.12.0 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
@@ -3440,6 +3474,9 @@ static void print_help(void) {
 "  frames = 300   fps = 60        How many frames to record, and how fast to play\n"
 "  loop = enabled                 Play the frames again and again\n"
 "  fullapp = true                 Show only the game or app. No page heading, no badge.\n"
+"  mobilecontrols = true          Add touch controls on Android only: a joystick,\n"
+"                                 a JUMP button (space) and a SHOOT button (left mouse).\n"
+"                                 On Windows and other systems nothing is added.\n"
 "                                 A live app fills the whole window, not stretched\n"
 "  if ... else ... end            Pick a path. Also: if ... then ... (one line)\n"
 "  repeat 10 times ... end        Loop. Also: repeat while ... end, repeat forever ... end\n"
@@ -3475,6 +3512,11 @@ static void print_help(void) {
 "        path or an http/https link (WAV or MP3). stopsound() stops it.\n"
 "        webview(\"page.html\", x, y, w, h) opens a small browser view over the\n"
 "        game. webviewclose() closes it.\n"
+"        mobilebutton(label, x, y, size, action) adds a round touch button on\n"
+"        Android when mobilecontrols is true. x, y is the button center in game\n"
+"        pixels and size is its radius. action is a key name like e or space,\n"
+"        or leftmouse / rightmouse. mobile() is true on Android and false on\n"
+"        other systems.\n"
 "        block(x,y,z,w,h,d,top,side) is a box with a top color and side colors.\n"
 "        hash(x,y,seed), noise2(x,z,seed) and noise3(x,y,z,seed) help make\n"
 "        procedural worlds. clamp(v,lo,hi), lerp(a,b,t), dist(x1,y1,z1,x2,y2,z2).\n"
@@ -3500,11 +3542,11 @@ int main(int argc, char **argv) {
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
     if (argc < 2) {
-        printf("RealScript 1.11.0\nType: realscript help\n");
+        printf("RealScript 1.12.0\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.11.0\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.12.0\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);

@@ -95,6 +95,7 @@ static HDC rs_memdc = 0;
 static HBITMAP rs_bmp = 0;
 static unsigned int *rs_fb = 0;
 static int rs_fbw = 0, rs_fbh = 0;
+static double rs_sc = 1.0; /* game pixels to framebuffer pixels */
 static int rs_quit = 0;
 static int rs_full = 0;
 static DWORD rs_saved_style = 0;
@@ -262,9 +263,8 @@ static void rs_fill_poly(const double *pts, int n, RsCol c) {
         for (i = 0; i + 1 < nx; i += 2) rs_span(xs[i], xs[i + 1], y, c);
     }
 }
-static void rs_fill_line(double x1, double y1, double x2, double y2, RsCol c) {
+static void rs_fill_line(double x1, double y1, double x2, double y2, RsCol c, double hw) {
     double dx = x2 - x1, dy = y2 - y1, len, nx, ny, q[8];
-    double hw = 1.0;
     if (c.a <= 0.002) return;
     if (dx == 0 && dy == 0) return;
     len = sqrt(dx * dx + dy * dy);
@@ -298,8 +298,8 @@ static void rs_fill_roundrect(double x, double y, double w, double h, double r, 
 }
 
 /* ---- GDI text ---- */
-static HFONT rs_font_cache_f[24];
-static int rs_font_cache_size[24], rs_font_cache_mono[24], rs_font_n = 0;
+static HFONT rs_font_cache_f[64];
+static int rs_font_cache_size[64], rs_font_cache_mono[64], rs_font_n = 0;
 static HFONT rs_get_font(int size, int mono) {
     int i;
     LOGFONTA lf;
@@ -318,7 +318,7 @@ static HFONT rs_get_font(int size, int mono) {
     else { lf.lfPitchAndFamily = DEFAULT_PITCH | FF_SWISS; strncpy(lf.lfFaceName, "Segoe UI", LF_FACESIZE - 1); }
     f = CreateFontIndirectA(&lf);
     if (!f) return 0;
-    if (rs_font_n < 24) {
+    if (rs_font_n < 64) {
         rs_font_cache_f[rs_font_n] = f;
         rs_font_cache_size[rs_font_n] = size;
         rs_font_cache_mono[rs_font_n] = mono;
@@ -716,12 +716,13 @@ static int rs_draw_cmp(const void *a, const void *b) {
 
 static void rs_draw_2d_op(const GOp *o, int allow_clear) {
     const char *k = o->kind;
-    if (seq(k, "rect") == 0) rs_fill_rect(o->n[0], o->n[1], o->n[2], o->n[3], rs_col_parse(o->s ? o->s : ""));
-    else if (seq(k, "circle") == 0) rs_fill_circle(o->n[0], o->n[1], o->n[2] < 0 ? 0 : o->n[2], rs_col_parse(o->s ? o->s : ""));
-    else if (seq(k, "line") == 0) rs_fill_line(o->n[0], o->n[1], o->n[2], o->n[3], rs_col_parse(o->s ? o->s : ""));
-    else if (seq(k, "roundrect") == 0) rs_fill_roundrect(o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], rs_col_parse(o->s ? o->s : ""));
-    else if (seq(k, "label") == 0) rs_draw_text(o->n[0], o->n[1], o->s ? o->s : "", o->n[4] ? o->n[4] : 20, 0, rs_col_parse(o->s2 ? o->s2 : "#ffffff"));
-    else if (seq(k, "mono") == 0) rs_draw_text(o->n[0], o->n[1], o->s ? o->s : "", o->n[4] ? o->n[4] : 18, 1, rs_col_parse(o->s2 ? o->s2 : "#ffffff"));
+    double s = rs_sc;
+    if (seq(k, "rect") == 0) rs_fill_rect(o->n[0] * s, o->n[1] * s, o->n[2] * s, o->n[3] * s, rs_col_parse(o->s ? o->s : ""));
+    else if (seq(k, "circle") == 0) rs_fill_circle(o->n[0] * s, o->n[1] * s, (o->n[2] < 0 ? 0 : o->n[2]) * s, rs_col_parse(o->s ? o->s : ""));
+    else if (seq(k, "line") == 0) rs_fill_line(o->n[0] * s, o->n[1] * s, o->n[2] * s, o->n[3] * s, rs_col_parse(o->s ? o->s : ""), s);
+    else if (seq(k, "roundrect") == 0) rs_fill_roundrect(o->n[0] * s, o->n[1] * s, o->n[2] * s, o->n[3] * s, o->n[4] * s, rs_col_parse(o->s ? o->s : ""));
+    else if (seq(k, "label") == 0) rs_draw_text(o->n[0] * s, o->n[1] * s, o->s ? o->s : "", (o->n[4] ? o->n[4] : 20) * s, 0, rs_col_parse(o->s2 ? o->s2 : "#ffffff"));
+    else if (seq(k, "mono") == 0) rs_draw_text(o->n[0] * s, o->n[1] * s, o->s ? o->s : "", (o->n[4] ? o->n[4] : 18) * s, 1, rs_col_parse(o->s2 ? o->s2 : "#ffffff"));
     else if (allow_clear && seq(k, "clear") == 0) rs_fill_rect(0, 0, rs_fbw, rs_fbh, rs_col_parse(o->s ? o->s : "#000000"));
     /* pic: internet images are not drawn in the native window */
 }
@@ -929,17 +930,17 @@ static int rs_fb_rect(RECT *out) {
 static double rs_mouse_scale(void) {
     RECT d;
     if (!rs_fb_rect(&d) || d.right <= d.left) return 1.0;
-    return (double)rs_fbw / (double)(d.right - d.left);
+    return (double)g_width / (double)(d.right - d.left);
 }
 static void rs_set_mouse(int x, int y) {
     RECT d;
     int w, h;
     if (!rs_fb_rect(&d)) { rs_mx = x; rs_my = y; return; }
     w = d.right - d.left; h = d.bottom - d.top;
-    rs_mx = (double)(x - d.left) * rs_fbw / w;
-    rs_my = (double)(y - d.top) * rs_fbh / h;
-    if (rs_mx < 0) rs_mx = 0; if (rs_mx > rs_fbw) rs_mx = rs_fbw;
-    if (rs_my < 0) rs_my = 0; if (rs_my > rs_fbh) rs_my = rs_fbh;
+    rs_mx = (double)(x - d.left) * g_width / w;
+    rs_my = (double)(y - d.top) * g_height / h;
+    if (rs_mx < 0) rs_mx = 0; if (rs_mx > g_width) rs_mx = g_width;
+    if (rs_my < 0) rs_my = 0; if (rs_my > g_height) rs_my = g_height;
 }
 static void rs_toggle_full(void) {
     if (!rs_hwnd) return;
@@ -1083,10 +1084,56 @@ static LRESULT CALLBACK rs_wndproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     return DefWindowProcA(h, m, w, l);
 }
+/* The framebuffer follows the window size so the picture stays sharp when the
+   window is maximized or fullscreen. Game code keeps the same game pixels;
+   drawing commands are scaled by rs_sc. */
+static int rs_resize_fb(int w, int h) {
+    BITMAPINFO bi;
+    unsigned char *bits = 0;
+    HBITMAP nb;
+    if (w < 1 || h < 1 || !rs_memdc) return 0;
+    if (w == rs_fbw && h == rs_fbh && rs_fb) return 1;
+    ZeroMemory(&bi, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    nb = CreateDIBSection(rs_memdc, &bi, DIB_RGB_COLORS, (void **)&bits, 0, 0);
+    if (!nb || !bits) { if (nb) DeleteObject(nb); return 0; }
+    SelectObject(rs_memdc, nb);
+    if (rs_bmp) DeleteObject(rs_bmp);
+    rs_bmp = nb; rs_fb = (unsigned int *)bits; rs_fbw = w; rs_fbh = h;
+    rs_sc = (double)w / (double)g_width;
+    return 1;
+}
+static void rs_fit_fb(void) {
+    RECT rc;
+    int cw, ch, sw, sh;
+    double k;
+    if (!rs_hwnd || !rs_memdc || g_width < 1 || g_height < 1) return;
+    GetClientRect(rs_hwnd, &rc);
+    cw = rc.right - rc.left; ch = rc.bottom - rc.top;
+    if (cw <= 0 || ch <= 0) return;
+    if ((long long)cw * g_height <= (long long)ch * g_width) { sw = cw; sh = (int)((double)g_height * cw / g_width + 0.5); }
+    else { sh = ch; sw = (int)((double)g_width * ch / g_height + 0.5); }
+    if (sw < 1) sw = 1; if (sh < 1) sh = 1;
+    /* Keep the pixel count under about 2.3 million so big 3D games stay fast. */
+    if ((double)sw * (double)sh > 2304000.0) {
+        k = sqrt(2304000.0 / ((double)sw * (double)sh));
+        sw = (int)(sw * k + 0.5);
+        sh = (int)((double)sw * g_height / g_width + 0.5);
+    }
+    if (sw < 1) sw = 1; if (sh < 1) sh = 1;
+    if (sw != rs_fbw || sh != rs_fbh) rs_resize_fb(sw, sh);
+}
 static void rs_present(void) {
     HDC dc;
     RECT d, rc;
     if (!rs_hwnd || !rs_memdc || !rs_fb) return;
+    rs_fit_fb();
+    if (!rs_fb) return;
     GdiFlush();
     dc = GetDC(rs_hwnd);
     if (!dc) return;
@@ -1143,6 +1190,7 @@ static int rs_create_window(const char *title) {
     if (!rs_bmp || !bits) { rs_hwnd = 0; return 0; }
     SelectObject(rs_memdc, rs_bmp);
     rs_fb = (unsigned int *)bits;
+    rs_sc = 1.0;
     rs_mx = rs_fbw / 2.0; rs_my = rs_fbh / 2.0;
     rs_quit = 0; rs_locked = 0; rs_lockw = 0; rs_md = 0; rs_click = 0; rs_rc = 0; rs_rclick = 0;
     rs_mdx = rs_mdy = rs_wh = 0;

@@ -1,4 +1,4 @@
-# RealScript 1.11.0
+# RealScript 1.12.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,14 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.12.0: games on Android can show touch controls. Set
+`mobilecontrols = true` in a game script and a joystick, a JUMP button (Space)
+and a SHOOT button (left mouse) appear on screen, but only on Android. Add
+your own buttons with `mobilebutton("label", x, y, size, "action")`; `mobile()`
+tells you if the game runs on Android. On Windows the picture now stays sharp
+when the game window is maximized or made fullscreen: the engine draws at the
+real window size instead of stretching a small picture.
 
 New in 1.11.0: more power for 3D games. There is a new two-color 3D block
 (`block`), right mouse button input (`rightclicked`, `rightdown`), math helpers
@@ -326,6 +334,9 @@ playsound("coin.wav")          play a WAV/MP3 sound in a live game (path or http
 stopsound()                    stop the sound
 webview("page.html", x, y, w, h)  open a small browser view over the game
 webviewclose()                 close the small browser view
+mobilecontrols = true          touch controls on Android only: joystick, JUMP, SHOOT
+mobilebutton("E", 700, 500, 34, "e")  add a round touch button on Android at game point x, y
+mobile()                       true on Android, false on other systems
 say "Hello"                    print a line
 name = ask("Name?")            ask a question
 if ... else ... end            choose
@@ -362,4 +373,5 @@ The Android app runs single `.rs` files with the same engine, inside a WebView
 terminal. It supports `say`, variables, lists, loops, `if`, commands, math, and text
 commands. `gui` and `game` pages are skipped on Android, and `ask(...)` returns
 empty text. Use **Save .rs** and **Files** to keep and open your scripts, and
-**Open .rs** to load a file from your phone.
+**Open .rs** to load a file from your phone. Games inside compiled Android
+apps can show touch controls when the script sets `mobilecontrols = true`.

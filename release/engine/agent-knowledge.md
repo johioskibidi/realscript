@@ -1,4 +1,4 @@
-# RealScript 1.11.0 — Knowledge for RealScript Agent
+# RealScript 1.12.0 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -108,6 +108,8 @@ say greet("Ada")
 | `stopsound()` | stop the sound |
 | `webview(source, x, y, w, h)` | open a small browser view over a live game; source is a file path or http/https/file link; returns true/false |
 | `webviewclose()` | close the small browser view |
+| `mobilebutton(label, x, y, size, action)` | add a round touch button on Android only when `mobilecontrols = true`; action is a key name, `"leftmouse"` or `"rightmouse"` |
+| `mobile()` | true on Android, false on other systems |
 
 Live page helpers (`savefile`, `asktext`, `openfile`, `clipcopy`, `pasted`,
 `playsound`, `stopsound`) work in live games; in native Windows game windows they
@@ -145,6 +147,7 @@ background = "#101830"     # background color
 color = "#e8edf4"          # default text color
 theme = dark or light      # page colors
 fullapp = true             # show only the game/app canvas, no heading/badge
+mobilecontrols = true      # add touch controls on Android only (joystick, JUMP, SHOOT)
 fps = 60                   # game steps per second (1 to 500)
 renderfps = 200            # display frames per second (1 to 500); camera interpolates
 frames = 300               # recorded frames for non-input animations
@@ -152,7 +155,18 @@ loop = enabled             # loop recorded frames
 ```
 
 Native game windows can be resized by dragging the edge, maximized, and made
-fullscreen with **F11** or **Alt+Enter**. The picture keeps its shape.
+fullscreen with **F11** or **Alt+Enter**. The picture keeps its shape. Since
+1.12.0 the engine draws at the real window size, so maximized and fullscreen
+games stay sharp instead of blocky. Mouse points and `screenwidth()` /
+`screenheight()` still use the script's `width` and `height`.
+
+New in 1.12.0: `mobilecontrols = true` adds on-screen touch controls only on
+Android: a joystick (arrow keys and W A S D), a JUMP button (Space) and a SHOOT
+button (left mouse). `mobilebutton("label", x, y, radius, "action")` adds your
+own round button at game point x, y; action is a key name, `"leftmouse"` or
+`"rightmouse"`. `mobile()` is true on Android. Touch drags give `movedx()` and
+`movedy()` for look. They were tested with an Android user agent in desktop
+Chrome, not on a real phone.
 
 A game that uses input (`key`, `mousex`, `clicked`, …) runs live while the window is
 open. Without input, `frames` / `fps` / `loop` record and play frames.

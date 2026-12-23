@@ -157,7 +157,8 @@ images from `fetchimage` are not drawn in the native window.
 The native game window can be resized by dragging its edge and maximized with
 its maximize button. Press F11 or Alt+Enter to switch between fullscreen and a
 window. The picture keeps its shape and scales to fit the window; mouse clicks
-still land on the right place.
+still land on the right place. Since 1.12.0 the engine draws at the real window
+size, so the picture stays sharp when the window is maximized or fullscreen.
 
 ### What the page app window is
 
@@ -493,6 +494,8 @@ A command without `return` gives `nothing`.
 | `stopsound()` | stop the sound that is playing | `stopsound()` |
 | `webview(source, x, y, w, h)` | open a small browser view over the game (new in 1.11.0). `source` is a file path or an `http://` / `https://` / `file://` link. Give `x, y, w, h` in game pixels. Without numbers the view fills the canvas. Gives `true` or `false`. | `webview("examples/web/metro_phone.html", 60, 60, 560, 420)` |
 | `webviewclose()` | close the small browser view | `webviewclose()` |
+| `mobilebutton(label, x, y, size, action)` | add a round touch button on Android (new in 1.12.0) when `mobilecontrols = true`. `x, y` is the button center in game pixels and `size` is its radius. `action` is a key name like `"e"` or `"space"`, or `"leftmouse"` / `"rightmouse"`. | `mobilebutton("E", 700, 500, 34, "e")` |
+| `mobile()` | `true` on Android, `false` on other systems (new in 1.12.0) | `if mobile() ... end` |
 
 `savefile`, `asktext`, `openfile`, `filedone`, `filetext`, `filename`, `clipcopy`,
 `pasted`, `playsound` and `stopsound` work in a live game (a game that uses
@@ -545,6 +548,7 @@ normal browser opens it.
 | `title = "..."` | `title = "My Page"` | Big heading and window title. |
 | `theme = dark` | or `theme = light` | Page colors. |
 | `fullapp = true` | | Show only the game or app. No page heading and no "Made with RealScript" badge. A live app fills the whole window at its real size. |
+| `mobilecontrols = true` | | Add touch controls on Android only (new in 1.12.0): a joystick, a JUMP button (Space) and a SHOOT button (left mouse). Other systems add nothing. |
 | `color = "#dbe7f5"` | | Default game text color. |
 | `background = "#101830"` | | Game background color. |
 | `width = 800` | `height = 600` | Game size. From 100 to 2000. |
@@ -1341,3 +1345,80 @@ Windows Edge app window was tested. The Android page app never starts Edge or
 Chrome.
 - The browser window needs Edge or Chrome installed on Windows. If neither is
 found, `webview` returns `false`.
+
+---
+
+## 17. Android touch controls and sharper fullscreen in 1.12.0
+
+Version 1.12.0 adds on-screen touch controls for Android and a sharper picture
+when a game window is maximized or made fullscreen.
+
+### Turn the touch controls on
+
+Add `mobilecontrols = true` to a game script:
+
+```
+game = enabled
+mode = "3d"
+mobilecontrols = true
+
+every frame
+  key("w")
+end
+```
+
+- On **Android** (a compiled `.apk` page or a live page in an Android browser),
+  the game shows a round joystick at the bottom left, a **JUMP** button that
+  presses Space and a **SHOOT** button that presses the left mouse button. The
+  joystick holds the arrow keys and W, A, S, D. Drag on the game to look around:
+  it gives `movedx()` and `movedy()`. `locked()` is also true on Android after
+  the script calls `lockmouse()`.
+- On **Windows**, Linux and other computers nothing is added. The controls show
+  only when the page detects Android.
+- `mobile()` gives `true` on Android and `false` on other systems.
+
+### Add your own buttons
+
+`mobilebutton("label", x, y, size, "action")` adds a round button on Android.
+`x` and `y` are the button center in game pixels (the same numbers as `rect`),
+and `size` is its radius in game pixels.
+
+| Action | What the button does |
+|---|---|
+| a key name like `"e"`, `"space"`, `"f"` or `"enter"` | holds that key while pressed (`key(...)`, `keypressed(...)`) |
+| `"leftmouse"` (also `"shoot"`, `"fire"`) | presses the left mouse button (`mousedown()`, `clicked()`) |
+| `"rightmouse"` (also `"aim"`) | presses the right mouse button (`rightdown()`, `rightclicked()`) |
+
+Example:
+
+```
+game = enabled
+mobilecontrols = true
+mode = "2d"
+width = 800
+height = 600
+
+mobilebutton("USE", 700, 500, 38, "e")
+mobilebutton("ACT", 610, 500, 38, "leftmouse")
+mobilebutton("AIM", 655, 410, 32, "rightmouse")
+```
+
+### Fullscreen and maximized picture
+
+Before 1.12.0 a native Windows game drew at its `width` by `height` size and
+stretched that picture to fill a maximized or fullscreen window, so edges and
+text looked blocky. Now the engine draws at the real window size, so the picture
+stays sharp. Game code still uses the same game pixels: `screenwidth()` and
+`screenheight()` do not change, and mouse clicks land on the same game points.
+The picture keeps its shape with black bars where needed, and the pixel count is
+capped near 1920 by 1200 so big 3D games stay fast.
+
+### Limits
+
+- The touch controls work in the page player (a compiled `.apk` or a live page
+  in an Android browser). The Windows native window never shows them.
+- The controls were tested in desktop Chrome with an Android user agent, not on
+  a real Android phone. The Android `.apk` files were not tested for 1.12.0.
+- The joystick presses the arrow keys and W, A, S, D. A game that uses only the
+  mouse for movement cannot be moved with the joystick.
+- The fullscreen quality change was tested on Windows with 2D and 3D games.
