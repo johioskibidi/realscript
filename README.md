@@ -1,4 +1,4 @@
-# RealScript 1.13.1
+# RealScript 1.14.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,16 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.14.0: the new terminal command `realscript engine` opens RealScript
+Engine v2.4.0, a visual 3D game editor with a Scene Hierarchy, a 3D Scene View,
+an Inspector, a Project & Asset Manager, a Console and a Script Editor. Attach a
+RealScript script to any object, edit it with the Tab autocomplete list, and
+press F5 to run the scene in the RealScript engine. It is made with Kotlin and
+Java and needs Java 17 or newer.
+
+To build RealScript Engine from source: open the `engine-src` folder, then run
+`gradle jar`. It makes `build/libs/RealScriptEngine.jar`. It needs JDK 17 or newer.
 
 New in 1.13.1: fixed a bug that made text colors blink or change in
 games after the program made more text. Color words like `white` and `red`
@@ -62,7 +72,7 @@ commands, and 30 more example games and apps.
 | `RealUSB.exe` | RealUSB, the bootable USB and disk image maker. Makes MBR/GPT FAT32 images and USB drives. Works offline. Start it with `realscript usb`. |
 | `realscript` | The RealScript engine for Linux (64-bit). |
 | `compiler/` | Files the `compile` command needs: native Windows app host (`stub-win.exe`), Linux engine copy, APK template. Keep it next to `realscript`. |
-| `engine/` | The RealScript Studio editor (`studio.html`) and the RealScript Agent files (`agent.html`, `agent-knowledge.md`). They come with RealScript. Do not delete them. |
+| `engine/` | The RealScript Studio editor (`studio.html`), RealScript Engine (`RealScriptEngine.jar`) and the RealScript Agent files (`agent.html`, `agent-knowledge.md`). They come with RealScript. Do not delete them. |
 | `install.sh` | Linux and macOS installer. Copies the engine, compiler and Studio editor to `~/.local/bin` and `~/.realscript`. |
 | `Realscript.apk` | Android app. Type `.rs` code in the terminal and tap Run. |
 | `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
@@ -128,6 +138,7 @@ realscript filename.rs run     run a .rs script
 realscript file.rsp run        run a RealScript Studio project (2D or 3D game)
 realscript run filename.rs     the same
 realscript studio [file.rsp]   open the game editor: import 3D models, make projects
+realscript engine [file.rse]   open RealScript Engine v2.4.0: 3D game editor and script editor
 realscript addcompiler         copy the compiler folder from RealScript into this folder
 realscript compile file        make apps from a .rs file or .rsp project:
                                Windows .exe + Setup, Linux tar.gz, Android .apk

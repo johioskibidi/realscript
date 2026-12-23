@@ -1,4 +1,4 @@
-# RealScript 1.13.1 — Knowledge for RealScript Agent
+# RealScript 1.14.0 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -14,6 +14,7 @@ realscript filename.rs run       run a .rs script (adds .html in the same folder
 realscript file.rsp run          run a Studio project (2D or 3D)
 realscript run filename.rs       same as above
 realscript studio [file.rsp]     open RealScript Studio (game editor)
+realscript engine [file.rse]     open RealScript Engine v2.4.0 (Kotlin 3D editor; needs Java 17+)
 realscript agent [folder]        open RealScript Agent (AI helper)
 realscript usb                   open RealUSB (bootable USB and disk image maker)
 realscript addcompiler           copy the compiler folder from RealScript into the current folder
@@ -34,6 +35,13 @@ New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
 
 New in 1.13.1: color words like `white` and `red` stay correct for the whole
 run. Text no longer changes color or blinks in live games.
+
+New in 1.14.0: `realscript engine` opens RealScript Engine v2.4.0, a 3D game
+editor written in Kotlin (source in `engine-src/`, jar in `engine/RealScriptEngine.jar`).
+It has a Scene Hierarchy, 3D Scene View, Inspector, Project & Asset Manager,
+Console and Script Editor with Tab autocomplete. Each object can have its own
+RealScript file. F5 exports the scene to a real `.rs` game and runs it with the
+RealScript engine.
 
 `realscript check file.rs` prints `OK: ...` when the script has no mistakes. Always
 use it to check RealScript code you write. It needs the `realscript` program on PATH
