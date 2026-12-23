@@ -1,4 +1,4 @@
-# RealScript 1.13.0
+# RealScript 1.13.1
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,10 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.13.1: fixed a bug that made text colors blink or change in
+games after the program made more text. Color words like `white` and `red`
+now keep their value for the whole run.
 
 New in 1.13.0: the new terminal command `realscript addcompiler` copies the
 RealScript `compiler` folder into the folder you are in. After that

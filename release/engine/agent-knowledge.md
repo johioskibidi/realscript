@@ -1,4 +1,4 @@
-# RealScript 1.13.0 — Knowledge for RealScript Agent
+# RealScript 1.13.1 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -31,6 +31,9 @@ New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
 (`%LOCALAPPDATA%\RealScript\compiler` on Windows, `~/.realscript/compiler` or
 `~/.local/bin/compiler` on Linux) into `./compiler` in the folder you are in, so
 `realscript compile` works there.
+
+New in 1.13.1: color words like `white` and `red` stay correct for the whole
+run. Text no longer changes color or blinks in live games.
 
 `realscript check file.rs` prints `OK: ...` when the script has no mistakes. Always
 use it to check RealScript code you write. It needs the `realscript` program on PATH
