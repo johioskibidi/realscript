@@ -929,7 +929,7 @@ New in 1.9.0 - more example scripts in `examples/` (also `examples/soundboard.rs
 | `examples/puzzle15.rs` | Puzzle 15: slide the numbered tiles in order. |
 | `examples/minesweeper.rs` | Mini Minesweeper: open all 56 safe squares. |
 | `examples/paint.rs` | Paint Pad: draw with the mouse and pick colors. |
-| `examples/calculator.rs` | Simple Calculator with big buttons. |
+| `examples/calculator.rs` | Simple Calculator with big buttons. Chain many numbers, like 7 + 8 + 9 =, and see the full math line. |
 | `examples/clock.rs` | Live analog clock with your computer's real time. |
 | `examples/todolist.rs` | My To-Do List with Add, tick off and Clear done. |
 | `examples/quiz.rs` | Quick Quiz with five questions and a score. |

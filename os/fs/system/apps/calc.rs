@@ -19,6 +19,11 @@ command press(k)
   end
   if k == "=" then
     if op != "" then
+      if fresh then
+        disp = str(acc)
+        op = ""
+        return
+      end
       v = number(disp)
       if op == "+" then
         disp = str(acc + v)
@@ -40,7 +45,30 @@ command press(k)
     return
   end
   if k == "+" or k == "-" or k == "*" or k == "/" then
-    acc = number(disp)
+    if op != "" and fresh == false then
+      v = number(disp)
+      if op == "+" then
+        acc = acc + v
+      else if op == "-" then
+        acc = acc - v
+      else if op == "*" then
+        acc = acc * v
+      else if op == "/" then
+        if v == 0 then
+          disp = "Cannot divide by 0"
+          acc = 0
+          op = ""
+          fresh = true
+          return
+        else
+          acc = acc / v
+        end
+      end
+      disp = str(acc)
+    else if op == "" then
+      acc = number(disp)
+      disp = str(acc)
+    end
     op = k
     fresh = true
     return
