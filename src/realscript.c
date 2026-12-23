@@ -3160,6 +3160,38 @@ static char *rsp_to_code(const char *raw) {
     free(rawcode.s);
     return sb_take(&code);
 }
+static const char *g_self_argv0 = 0;
+static char *find_engine_file(const char *argv0, const char *rel);
+/* Turn a RealScript Engine project (.rse) into a game script with the engine jar. */
+static char *rse_to_code(const char *path) {
+    char tmp[1200];
+    char *jar;
+    char cmd[3200];
+#ifdef _WIN32
+    char td[MAX_PATH];
+    if (!GetTempPathA(MAX_PATH, td)) strcpy(td, ".");
+    snprintf(tmp, sizeof(tmp), "%srealscript_rse_run_%lu.rs", td, (unsigned long)GetCurrentProcessId());
+#else
+    snprintf(tmp, sizeof(tmp), "/tmp/realscript_rse_run_%lu.rs", (unsigned long)getpid());
+#endif
+    jar = find_engine_file(g_self_argv0 ? g_self_argv0 : "realscript", "RealScriptEngine.jar");
+    if (!jar) {
+        printf("I can not find engine/RealScriptEngine.jar. Keep the 'engine' folder next to realscript, or install RealScript again.\n");
+        return 0;
+    }
+    remove(tmp);
+    snprintf(cmd, sizeof(cmd), "java -jar \"%s\" --export-preview \"%s\" \"%s\"", jar, tmp, path);
+    if (system(cmd) != 0) {
+        printf("Could not run this .rse project. Check that Java 17 or newer is installed.\n");
+        return 0;
+    }
+    {
+        char *code = read_file_text(tmp);
+        remove(tmp);
+        if (!code) { printf("Could not run this .rse project. Check that Java 17 or newer is installed.\n"); return 0; }
+        return code;
+    }
+}
 static char *source_for_file(const char *path) {
     char *raw = read_file_text(path);
     if (!raw) return 0;
@@ -3167,6 +3199,10 @@ static char *source_for_file(const char *path) {
         char *code = rsp_to_code(raw);
         free(raw);
         return code;
+    }
+    if (s_endswith(path, ".rse") || s_endswith(path, ".RSE")) {
+        free(raw);
+        return rse_to_code(path);
     }
     return raw;
 }
@@ -3383,7 +3419,7 @@ static void cmd_repl(const char *argv0) {
     reset_run();
     load_all_extensions(argv0);
     reset_run();
-    printf("RealScript 1.15.1 chat. Type code, press Enter. Type exit to leave.\n");
+    printf("RealScript 1.15.2 chat. Type code, press Enter. Type exit to leave.\n");
     for (;;) {
         Node *prog;
         size_t n;
@@ -3577,14 +3613,16 @@ static int cmd_addcompiler(const char *argv0) {
 
 static void print_help(void) {
     fputs(
-"RealScript 1.15.1 - the easy language that makes pages and games.\n"
+"RealScript 1.15.2 - the easy language that makes pages and games.\n"
 "\n"
 "TERMINAL COMMANDS\n"
 "  realscript filename.rs run     Run a .rs script\n"
 "  realscript file.rsp run        Run a RealScript Studio project (2D or 3D game)\n"
-"  realscript run filename.rs     Run a .rs script or .rsp project (same thing)\n"
+"  realscript game.rse run         Run a RealScript Engine project (.rse)\n"
+"  realscript run filename.rs     Run a .rs script, .rsp or .rse project (same thing)\n"
 "  realscript studio [file.rsp]   Open the game editor: import 3D models, make projects\n"
 "  realscript engine [file.rse]   Open RealScript Engine v2.4.0: 3D game editor and script editor\n"
+"                                 (also opens .rsp projects)\n"
 "  realscript agent [folder]      Open RealScript Agent: your AI helper for code and chat\n"
 "  realscript usb                 Open RealUSB: make bootable USB drives and disk images (MBR/GPT)\n"
 "  realscript compile file        Make an app from a .rs file or .rsp project:\n"
@@ -3693,12 +3731,13 @@ int main(int argc, char **argv) {
     srand((unsigned)time(0));
 #endif
     if (argc >= 0 && argv[0] && self_payload(argv[0])) return 0; /* a compiled app with a page at its end */
+    g_self_argv0 = argv[0];
     if (argc < 2) {
-        printf("RealScript 1.15.1\nType: realscript help\n");
+        printf("RealScript 1.15.2\nType: realscript help\n");
         return 0;
     }
     if (seq(argv[1], "help") == 0 || seq(argv[1], "--help") == 0 || seq(argv[1], "-h") == 0) { print_help(); return 0; }
-    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.15.1\n"); return 0; }
+    if (seq(argv[1], "version") == 0 || seq(argv[1], "--version") == 0) { printf("RealScript 1.15.2\n"); return 0; }
     if (seq(argv[1], "agent") == 0 || seq(argv[1], "ai") == 0) return cmd_agent(argc >= 3 ? argv[2] : 0, argv[0]);
     if (seq(argv[1], "usb") == 0 || seq(argv[1], "rufus") == 0) return cmd_usb(argv[0]);
     if (seq(argv[1], "studio") == 0 || seq(argv[1], "editor") == 0) return cmd_studio(argc >= 3 ? argv[2] : 0, argv[0]);
@@ -3730,7 +3769,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (argc >= 3 && seq(argv[2], "run") == 0) return cmd_run_file(argv[1], argv[0]);
-    if (s_endswith(argv[1], ".rs") || s_endswith(argv[1], ".rsp")) { printf("To run this file, type: realscript %s run\n", argv[1]); return 1; }
+    if (s_endswith(argv[1], ".rs") || s_endswith(argv[1], ".rsp") || s_endswith(argv[1], ".rse")) { printf("To run this file, type: realscript %s run\n", argv[1]); return 1; }
     printf("I do not know '%s'. Type: realscript help\n", argv[1]);
     return 1;
 }

@@ -31,6 +31,8 @@ fun main(args: Array<String>) {
     demoNew = args.contains("--demo-new")
     demoScriptTab = args.contains("--demo-script-tab")
     demoGizmo = args.contains("--demo-gizmo")
+    demoNewScripts = args.contains("--demo-newscripts")
+    demoType = args.contains("--demo-type")
     openArg = args.firstOrNull { it.endsWith(".rse", true) || it.endsWith(".rsp", true) }
     SwingUtilities.invokeLater { MainWindow().show() }
 }
@@ -42,6 +44,8 @@ private var demoAdd = false
 private var demoNew = false
 private var demoScriptTab = false
 private var demoGizmo = false
+private var demoNewScripts = false
+private var demoType = false
 
 class MainWindow {
     val state = AppState()
@@ -179,6 +183,7 @@ class MainWindow {
 
         scene.onRunPreview = { runPreview() }
         inspector.onObjectRenamed = { hierarchy.refresh() }
+        editor.onNewScript = { promptNewScript(state, frame) }
 
         frame.addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent) { SwingUtilities.invokeLater { applyLayout() } }
@@ -214,6 +219,26 @@ class MainWindow {
         if (demoAdd) { val t = Timer(700) { addFromMenu("Cube", "cube", Color(0xb0b6bf)) }; t.isRepeats = false; t.start() }
         if (demoNew) { val t = Timer(500) { createBlankProject("MyProject") }; t.isRepeats = false; t.start() }
         if (demoScriptTab) { val t = Timer(600) { state.centerTab = 1; state.onCenterTab(1) }; t.isRepeats = false; t.start() }
+        if (demoType) {
+            val t = Timer(900) {
+                state.centerTab = 1; state.onCenterTab(1)
+                editor.focusEditor()
+                val sample = "every frame\n  box(0, 1, 0, 1, 1, 1, \"#ffffff\")\nend\n"
+                val ms = editor.typeTest(sample)
+                val msg = "TYPE TEST " + sample.length + " keys in " + ms + " ms"
+                println(msg); state.log("[Test] " + msg)
+                state.onRepaint(); projectPanel.repaint()
+            }; t.isRepeats = false; t.start()
+        }
+        if (demoNewScripts) {
+            val t = Timer(700) {
+                createScript(state, "Walk.rs")
+                createScript(state, "Spin.rs")
+                state.centerTab = 1; state.onCenterTab(1)
+                state.log("[Test] Scripts now in project: " + state.project.scripts.keys.joinToString(", "))
+                projectPanel.repaint()
+            }; t.isRepeats = false; t.start()
+        }
         if (demoGizmo) {
             val t1 = Timer(600) { addFromMenu("Cube", "cube", Color(0xb0b6bf)) }; t1.isRepeats = false; t1.start()
             val t2 = Timer(1400) {
@@ -323,20 +348,16 @@ class MainWindow {
         mi(file, "Exit") { frame.dispose(); System.exit(0) }
 
         val edit = jmenu(bar, "Edit")
-        mi(edit, "Undo", "ctrl Z") { } // text components handle their own undo
-        mi(edit, "Cut", "ctrl X") { editor.focusEditor() }
-        mi(edit, "Copy", "ctrl C") { }
-        mi(edit, "Paste", "ctrl V") { }
+        mi(edit, "Undo", "ctrl Z") { editor.undo() }
+        mi(edit, "Redo", "ctrl Y") { editor.redo() }
+        edit.addSeparator()
+        mi(edit, "Cut", "ctrl X") { editor.doCut() }
+        mi(edit, "Copy", "ctrl C") { editor.doCopy() }
+        mi(edit, "Paste", "ctrl V") { editor.doPaste() }
+        mi(edit, "Select All", "ctrl A") { editor.doSelectAll() }
 
         val assets = jmenu(bar, "Assets")
-        mi(assets, "Create Script") {
-            var n = "NewScript"; var i = 1
-            while (state.project.scripts.containsKey("$n.rs")) { i++; n = "NewScript$i" }
-            val file2 = "$n.rs"
-            state.project.scripts[file2] = "# $file2\n# Write what this object does here.\nimport engine.core\n\ncommand onStart()\n  say \"Hello from $file2\"\nend\n"
-            state.openScript(file2)
-            state.log("[Editor] Created script $file2.")
-        }
+        mi(assets, "Create Script...", "ctrl shift N") { promptNewScript(state, frame) }
         mi(assets, "Import Script...") {
             val fc = JFileChooser()
             if (fc.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
@@ -344,6 +365,7 @@ class MainWindow {
                 if (f != null && f.name.endsWith(".rs")) {
                     state.project.scripts[f.name] = f.readText(); state.openScript(f.name)
                     state.log("[Editor] Imported ${f.name}.")
+                    state.onProjectChanged()
                 }
             }
         }

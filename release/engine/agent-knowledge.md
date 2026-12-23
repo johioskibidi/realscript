@@ -1,4 +1,4 @@
-# RealScript 1.15.1 — Knowledge for RealScript Agent
+# RealScript 1.15.2 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -36,6 +36,13 @@ New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
 New in 1.13.1: color words like `white` and `red` stay correct for the whole
 run. Text no longer changes color or blinks in live games.
 
+New in 1.15.2: a faster Script Editor with no typing delay. Only the changed
+line is colored, so keys show up at once. Undo and Redo work with Ctrl+Z and
+Ctrl+Y. Enter keeps the indentation and adds two spaces after block lines.
+Make many scripts: use Assets > Create Script, the + button on the Script
+Editor tab row, or Create + in Project & Asset Manager. Every script shows in
+the Scripts list. Run .rse projects from the terminal with
+`realscript game.rse run` or `realscript run game.rse`.
 New in 1.15.1: the Move, Rotate and Scale arrows on a selected object now work.
 Drag an arrow to move, rotate or scale the object along that one axis. Point at
 an arrow to see a hand cursor and a brighter arrow.

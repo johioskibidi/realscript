@@ -7,6 +7,7 @@ import javax.swing.*
 import javax.swing.event.DocumentEvent
 import javax.swing.event.DocumentListener
 import javax.swing.text.*
+import javax.swing.undo.UndoManager
 
 private data class Snippet(val name: String, val insert: String, val preview: String, val kind: String = "snippet")
 
@@ -83,6 +84,11 @@ class EditorPanel(val state: AppState) : JPanel(null) {
 
     private val tabStrip = TabStrip()
     private val status = StatusBar()
+    private val undo = UndoManager()
+    private val styleTimer = Timer(18) { applyPendingStyle() }
+    private var styleFrom = 0
+    private var styleTo = 0
+    var onNewScript: () -> Unit = {}
 
     private val normal = SimpleAttributeSet()
     private val kw = SimpleAttributeSet()
@@ -105,6 +111,8 @@ class EditorPanel(val state: AppState) : JPanel(null) {
         text.putClientProperty("caretWidth", 2)
         (text.document as AbstractDocument).putProperty(PlainDocument.tabSizeAttribute, 2)
         styleSetup()
+        styleTimer.isRepeats = false
+        text.document.addUndoableEditListener { e -> if (!loading) undo.addEdit(e.edit) }
 
         scroll.setBorder(BorderFactory.createEmptyBorder())
         scroll.setViewportView(text)
@@ -123,8 +131,8 @@ class EditorPanel(val state: AppState) : JPanel(null) {
         add(layered)
 
         text.document.addDocumentListener(object : DocumentListener {
-            override fun insertUpdate(e: DocumentEvent) { onEdit() }
-            override fun removeUpdate(e: DocumentEvent) { onEdit() }
+            override fun insertUpdate(e: DocumentEvent) { onEdit(e.offset, e.length) }
+            override fun removeUpdate(e: DocumentEvent) { onEdit(e.offset, 0) }
             override fun changedUpdate(e: DocumentEvent) { }
         })
         text.addCaretListener {
@@ -142,9 +150,14 @@ class EditorPanel(val state: AppState) : JPanel(null) {
                         KeyEvent.VK_ESCAPE -> { hidePopup(); e.consume(); return }
                     }
                 }
+                if (e.isControlDown && e.keyCode == KeyEvent.VK_Z) {
+                    if (e.isShiftDown) redo() else undo(); e.consume(); return
+                }
+                if (e.isControlDown && e.keyCode == KeyEvent.VK_Y) { redo(); e.consume(); return }
+                if (e.keyCode == KeyEvent.VK_ENTER) { autoIndentEnter(); e.consume(); return }
                 if (e.keyCode == KeyEvent.VK_TAB) {
                     if (e.isControlDown) { showPopupForWord(); e.consume() }
-                    else if (e.isShiftDown) return
+                    else if (e.isShiftDown) { unindentLine(); e.consume() }
                     else {
                         val ctx = wordAtCaret()
                         if (ctx != null && ctx.first.length >= 1) { popupStart = ctx.second; filterSuggestions(ctx.first); showPopup(); e.consume() }
@@ -186,23 +199,37 @@ class EditorPanel(val state: AppState) : JPanel(null) {
 
     fun restyle() {
         val doc = text.styledDocument
-        val s = doc.getText(0, doc.length)
-        doc.setCharacterAttributes(0, s.length, normal, true)
+        styleRegion(doc, 0, doc.length)
+    }
+
+    /** Color one line or a small changed range only. This keeps typing instant. */
+    private fun styleRegion(doc: StyledDocument, fromOff: Int, toOff: Int) {
+        val total = doc.length
+        if (total <= 0) return
+        val root = doc.defaultRootElement
+        val a = fromOff.coerceIn(0, total)
+        val b = toOff.coerceIn(a, total)
+        val start = root.getElement(root.getElementIndex(a)).startOffset
+        val endEl = root.getElement(root.getElementIndex(if (b >= total) (total - 1).coerceAtLeast(0) else b))
+        val end = endEl.endOffset.coerceAtMost(total)
+        if (end <= start) return
+        val s = doc.getText(start, end - start)
+        doc.setCharacterAttributes(start, s.length, normal, true)
         var i = 0
         while (i < s.length) {
             val c = s[i]
             if (c == '#') {
                 var j = i; while (j < s.length && s[j] != '\n') j++
-                doc.setCharacterAttributes(i, j - i, cmt, true); i = j; continue
+                doc.setCharacterAttributes(start + i, j - i, cmt, true); i = j; continue
             }
             if (c == '"') {
                 var j = i + 1; while (j < s.length && s[j] != '"' && s[j] != '\n') { if (s[j] == '\\') j++; j++ }
                 if (j < s.length && s[j] == '"') j++
-                doc.setCharacterAttributes(i, j - i, strAttr, true); i = j; continue
+                doc.setCharacterAttributes(start + i, j - i, strAttr, true); i = j; continue
             }
             if (c.isDigit()) {
                 var j = i; while (j < s.length && (s[j].isDigit() || s[j] == '.')) j++
-                doc.setCharacterAttributes(i, j - i, numAttr, true); i = j; continue
+                doc.setCharacterAttributes(start + i, j - i, numAttr, true); i = j; continue
             }
             if (c.isLetter() || c == '_') {
                 var j = i; while (j < s.length && (s[j].isLetterOrDigit() || s[j] == '_')) j++
@@ -213,23 +240,81 @@ class EditorPanel(val state: AppState) : JPanel(null) {
                     j < s.length && s[j] == '(' -> callAttr
                     else -> normal
                 }
-                if (attr !== normal) doc.setCharacterAttributes(i, j - i, attr, true)
+                if (attr !== normal) doc.setCharacterAttributes(start + i, j - i, attr, true)
                 i = j; continue
             }
             i++
         }
     }
 
-    private fun onEdit() {
+    private fun onEdit(off: Int, len: Int) {
         if (loading) return
-        gutter.repaint()
-        restyle()
         val tab = state.activeTab
         if (state.project.scripts.containsKey(tab)) {
             state.project.scripts[tab] = text.text
+            state.project.dirty = true
         }
-        state.project.dirty = true
+        val total = text.document.length
+        val a = off.coerceIn(0, total)
+        val b = (off + len).coerceIn(0, total)
+        if (styleTimer.isRunning) {
+            styleFrom = Math.min(styleFrom, a); styleTo = Math.max(styleTo, b)
+        } else { styleFrom = a; styleTo = b }
+        styleTimer.restart()
+        gutter.repaint()
     }
+
+    private fun applyPendingStyle() {
+        val doc = text.styledDocument
+        styleRegion(doc, styleFrom, styleTo)
+        gutter.repaint()
+    }
+
+    private fun autoIndentEnter() {
+        val doc = text.document
+        val caret = text.caretPosition
+        val root = doc.defaultRootElement
+        val lineEl = root.getElement(root.getElementIndex(caret.coerceIn(0, doc.length)))
+        val lineText = doc.getText(lineEl.startOffset, (caret - lineEl.startOffset).coerceAtLeast(0))
+        var indent = StringBuilder()
+        for (ch in lineText) { if (ch == ' ' || ch == '\t') indent.append(ch) else break }
+        val trimmed = lineText.trim()
+        val opensBlock = trimmed.endsWith(" then") || trimmed == "else" ||
+            trimmed.startsWith("every frame") || trimmed.startsWith("when ") ||
+            (trimmed.startsWith("command ") && (trimmed.endsWith(")") || trimmed.contains(")"))) ||
+            trimmed.startsWith("repeat ") || trimmed.startsWith("for ") || trimmed.startsWith("while ") ||
+            trimmed == "forever"
+        val ins = "\n" + indent.toString() + if (opensBlock) "  " else ""
+        try {
+            doc.insertString(caret, ins, null)
+            text.caretPosition = caret + ins.length
+        } catch (e: Exception) { }
+    }
+
+    private fun unindentLine() {
+        val doc = text.document
+        val caret = text.caretPosition
+        val root = doc.defaultRootElement
+        val lineEl = root.getElement(root.getElementIndex(caret.coerceIn(0, doc.length)))
+        val lineText = doc.getText(lineEl.startOffset, lineEl.endOffset - lineEl.startOffset)
+        val remove = when {
+            lineText.startsWith("  ") -> 2
+            lineText.startsWith(" ") || lineText.startsWith("\t") -> 1
+            else -> 0
+        }
+        if (remove > 0) {
+            loading = true
+            try { doc.remove(lineEl.startOffset, remove); text.caretPosition = (caret - remove).coerceAtLeast(lineEl.startOffset) }
+            catch (e: Exception) { } finally { loading = false }
+        }
+    }
+
+    fun undo() { if (undo.canUndo()) { try { undo.undo() } catch (e: Exception) { } } }
+    fun redo() { if (undo.canRedo()) { try { undo.redo() } catch (e: Exception) { } } }
+    fun doCut() { text.cut() }
+    fun doCopy() { text.copy() }
+    fun doPaste() { text.paste() }
+    fun doSelectAll() { text.selectAll() }
 
     private fun wordAtCaret(): Pair<String, Int>? {
         val pos = text.caretPosition
@@ -324,6 +409,7 @@ class EditorPanel(val state: AppState) : JPanel(null) {
             val code = state.project.scripts[name] ?: ""
             text.text = code
             text.caretPosition = 0
+            undo.discardAllEdits()
         } finally { loading = false }
         restyle()
         gutter.repaint()
@@ -338,6 +424,17 @@ class EditorPanel(val state: AppState) : JPanel(null) {
     fun focusEditor() { text.requestFocusInWindow() }
     fun currentText(): String = text.text
     fun openCompletion() { showPopupForAll(); text.requestFocusInWindow() }
+    /** Test helper: inserts text one key at a time and returns the time in milliseconds. */
+    fun typeTest(sample: String): Long {
+        val doc = text.document
+        val t0 = System.nanoTime()
+        for (ch in sample) {
+            val pos = text.caretPosition.coerceAtMost(doc.length)
+            doc.insertString(pos, ch.toString(), null)
+            text.caretPosition = pos + 1
+        }
+        return (System.nanoTime() - t0) / 1_000_000L
+    }
 
     override fun doLayout() {
         val w = width; val h = height
@@ -399,10 +496,12 @@ class EditorPanel(val state: AppState) : JPanel(null) {
     private inner class TabStrip : JComponent() {
         private val closeRects = HashMap<String, Rectangle>()
         private val tabRects = HashMap<String, Rectangle>()
+        private val plusRect = Rectangle(0, 0, 24, 28)
         init {
             isOpaque = true
             addMouseListener(object : MouseAdapter() {
                 override fun mousePressed(e: MouseEvent) {
+                    if (plusRect.contains(e.point)) { hidePopup(); onNewScript(); return }
                     for ((name, r) in closeRects) if (r.contains(e.point)) {
                         state.openTabs.remove(name)
                         if (state.activeTab == name) {
@@ -453,6 +552,14 @@ class EditorPanel(val state: AppState) : JPanel(null) {
                 g.font = Theme.uiFont.deriveFont(12f)
                 x += tw + 2
             }
+            // "+" button to make a new script
+            plusRect.setBounds(x + 2, 3, 24, height - 6)
+            g.color = Color(0x2d2f34); g.fillRoundRect(plusRect.x, plusRect.y, plusRect.width, plusRect.height, 5, 5)
+            g.color = Color(0x6f7681)
+            g.stroke = BasicStroke(1.6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND)
+            val px = plusRect.x + 12; val py = plusRect.y + plusRect.height / 2
+            g.drawLine(px - 5, py, px + 5, py); g.drawLine(px, py - 5, px, py + 5)
+            g.stroke = BasicStroke(1f)
             g.dispose()
         }
     }

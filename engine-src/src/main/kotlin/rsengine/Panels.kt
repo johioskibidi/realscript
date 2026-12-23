@@ -538,24 +538,51 @@ class InspectorPanel(val state: AppState) : JPanel(BorderLayout()) {
     }
 }
 
+
+/** Creates a new script in the project and opens it in the Script Editor. */
+fun createScript(state: AppState, rawName: String): String? {
+    val p = state.project
+    var name = rawName.trim().replace(" ", "_").replace(Regex("[^A-Za-z0-9_.-]"), "")
+    if (name.isEmpty()) return null
+    if (!name.endsWith(".rs") && !name.endsWith(".item")) name += ".rs"
+    if (p.scripts.containsKey(name)) { state.openScript(name); state.log("[Editor] Script $name already exists. Opened it."); return name }
+    p.scripts[name] = "# $name\n# Write what this object does here.\nimport engine.core\n\ncommand onStart()\n  say \"$name ready\"\nend\n\ncommand onUpdate(dt)\n  \nend\n"
+    p.dirty = true
+    state.openScript(name)
+    state.log("[Editor] Created script $name.")
+    state.onProjectChanged()
+    return name
+}
+
+/** Asks for a name, then creates a new script and opens it in the editor. */
+fun promptNewScript(state: AppState, parent: java.awt.Component): String? {
+    val p = state.project
+    var base = "NewScript"; var i = 1
+    while (p.scripts.containsKey("$base.rs")) { i++; base = "NewScript$i" }
+    val input = JOptionPane.showInputDialog(parent, "Name for the new script:", "$base.rs", JOptionPane.QUESTION_MESSAGE) ?: return null
+    return createScript(state, input.toString())
+}
+
 // ============================== Project & Asset Manager ==============================
 class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
     private class Asset(val name: String, val tab: String, val icon: String, val color: Color, val script: String? = null, val addKind: String? = null)
-    private val assets = listOf(
-        Asset("PlayerController.rs", "Scripts", "script", Color(0x5a94d6), script = "PlayerController.rs"),
-        Asset("CoinItem.rs", "Scripts", "script", Color(0x5a94d6), script = "CoinItem.rs"),
-        Asset("EnemyAI.rs", "Scripts", "script", Color(0x5a94d6), script = "EnemyAI.rs"),
-        Asset("Score_Text.rs", "Scripts", "script", Color(0x5a94d6), script = "Score_Text.rs"),
-        Asset("HealthPotion.item", "Scripts", "potion", Color(0xd9534f), script = "HealthPotion.item"),
-        Asset("SwordWeapon.item", "Scripts", "sword", Color(0x9aa3ad), script = "SwordWeapon.item"),
+    /** Script cards come from the project itself, so every new script appears here at once. */
+    private fun assetList(): List<Asset> {
+        val scriptAssets = state.project.scripts.keys.map { n ->
+            val isItem = n.endsWith(".item")
+            if (isItem) Asset(n, "Scripts", "potion", Color(0xd9534f), script = n)
+            else Asset(n, "Scripts", "script", Color(0x5a94d6), script = n)
+        }
+        val items = state.project.scripts.keys.filter { it.endsWith(".item") }.map { n ->
+            Asset(n, "Items", if (n.contains("Health", true)) "potion" else "sword", if (n.contains("Health", true)) Color(0xd9534f) else Color(0x9aa3ad), script = n)
+        }
+        return scriptAssets + items + listOf(
         Asset("Player", "Objects", "player", Color(0x3f7fd0), addKind = "player"),
         Asset("Coin", "Objects", "coin", Color(0xf0b429), addKind = "coin"),
         Asset("Enemy_Orc", "Objects", "enemy", Color(0x5b9a47), addKind = "enemy"),
         Asset("SpawnPoint", "Objects", "spawn", Color(0xe06c75), addKind = "spawn"),
         Asset("Main Camera", "Objects", "camera", Color(0x8a949f), addKind = "camera"),
         Asset("Directional Light", "Objects", "light", Color(0xe5c07b), addKind = "light"),
-        Asset("HealthPotion.item", "Items", "potion", Color(0xd9534f), script = "HealthPotion.item"),
-        Asset("SwordWeapon.item", "Items", "sword", Color(0x9aa3ad), script = "SwordWeapon.item"),
         Asset("Coin.prefab", "Prefabs", "coin", Color(0xf0b429), addKind = "coin"),
         Asset("Player.prefab", "Prefabs", "player", Color(0x3f7fd0), addKind = "player"),
         Asset("Chest.prefab", "Prefabs", "prefab", Color(0xc9a25a), addKind = "cube"),
@@ -567,7 +594,8 @@ class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
         Asset("coin.wav", "Audio", "coin", Color(0xe8b33a)),
         Asset("jump.wav", "Audio", "player", Color(0x4c9df0)),
         Asset("music_loop.wav", "Audio", "script", Color(0x8a7ad6))
-    )
+        )
+    }
     private val tabs = listOf("Scripts", "Objects", "Items", "Prefabs", "Textures", "Audio")
     private var search = ""
     private var tabRects = HashMap<String, Rectangle>()
@@ -639,7 +667,7 @@ class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
             val areaX = 84; val areaW = width - areaX - 6
             val cw = 76; val ch = 82; val gap = 8
             val cols = ((areaW + gap) / (cw + gap)).coerceAtLeast(1)
-            val list = assets.filter { it.tab == state.activeAssetTab && (search.isEmpty() || it.name.contains(search, true)) }
+            val list = assetList().filter { it.tab == state.activeAssetTab && (search.isEmpty() || it.name.contains(search, true)) }
             for ((i, a) in list.withIndex()) {
                 val col = i % cols; val row = i / cols
                 val x = areaX + col * (cw + gap); val y = 34 + row * (ch + gap)
@@ -726,14 +754,20 @@ class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
             override fun mousePressed(e: MouseEvent) {
                 if (tabRects["__create"]?.contains(e.point) == true) {
                     val m = darkMenu(listOf(
-                        "New Script" to {
-                            var n = "NewScript"; var i = 1
-                            while (state.project.scripts.containsKey("$n.rs")) { i++; n = "NewScript$i" }
-                            val file = "$n.rs"
-                            state.project.scripts[file] = "# $file\n# Write what this object does here.\nimport engine.core\n\ncommand onStart()\n  say \"Hello from $file\"\nend\n"
-                            state.project.dirty = true; state.openScript(file); state.log("[Editor] Created script $file."); repaint()
-                        },
-                        "New Scene" to { state.onProjectChanged() }
+                        "New Script" to { promptNewScript(state, this@ProjectPanel) },
+                        "Import Script..." to {
+                            val fc = JFileChooser()
+                            fc.fileSelectionMode = JFileChooser.FILES_ONLY
+                            if (fc.showOpenDialog(this@ProjectPanel) == JFileChooser.APPROVE_OPTION) {
+                                val f = fc.selectedFile
+                                if (f != null && f.name.endsWith(".rs")) {
+                                    state.project.scripts[f.name] = f.readText()
+                                    state.project.dirty = true; state.openScript(f.name)
+                                    state.log("[Editor] Imported ${f.name}.")
+                                    state.onProjectChanged()
+                                } else if (f != null) state.log("[Editor] ${f.name} was not imported. Only .rs scripts can be imported.", 1)
+                            }
+                        }
                     ))
                     m.show(body, 6, 28)
                 } else if (tabRects["__import"]?.contains(e.point) == true) {
@@ -745,7 +779,7 @@ class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
                             state.project.scripts[f.name] = f.readText()
                             state.project.dirty = true; state.openScript(f.name)
                             state.log("[Editor] Imported ${f.name}.")
-                            repaint()
+                            state.onProjectChanged()
                         } else if (f != null) state.log("[Editor] ${f.name} was not imported. Only .rs scripts can be imported.", 1)
                     }
                 }

@@ -70,7 +70,7 @@ int main(void) {
     char exe[MAX_PATH], src[MAX_PATH], lad[MAX_PATH], root[MAX_PATH], bin[MAX_PATH];
     char from[MAX_PATH], to[MAX_PATH];
     const char *p;
-    printf("RealScript Installer 1.15.1\n\n");
+    printf("RealScript Installer 1.15.2\n\n");
     GetModuleFileNameA(0, exe, MAX_PATH);
     exe_dir(exe, src);
     p = getenv("LOCALAPPDATA");
