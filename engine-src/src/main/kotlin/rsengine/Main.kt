@@ -13,18 +13,33 @@ fun main(args: Array<String>) {
     if (args.contains("--export-preview")) {
         val i = args.indexOf("--export-preview")
         val out = args.getOrNull(i + 1) ?: "MainScene_preview.rs"
-        try { File(out).writeText(PreviewExport.build(Defaults.scene())); println("Exported preview script: $out"); return } catch (e: Exception) { System.err.println("Export failed: " + e.message); kotlin.system.exitProcess(1) }
+        val src = args.getOrNull(i + 2)
+        try {
+            val proj = when {
+                src == null -> Defaults.scene()
+                src == "blank" -> Defaults.blank("MyProject")
+                src.endsWith(".rsp", true) -> Project().also { it.loadRsp(File(src)) }
+                else -> Project().also { it.load(File(src)) }
+            }
+            File(out).writeText(PreviewExport.build(proj)); println("Exported preview script: $out"); return
+        } catch (e: Exception) { System.err.println("Export failed: " + e.message); kotlin.system.exitProcess(1) }
     }
     try { UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName()) } catch (e: Exception) { }
     demoPopup = args.contains("--demo-popup")
     demoPlay = args.contains("--demo-play")
-    openArg = args.firstOrNull { it.endsWith(".rse", true) }
+    demoAdd = args.contains("--demo-add")
+    demoNew = args.contains("--demo-new")
+    demoScriptTab = args.contains("--demo-script-tab")
+    openArg = args.firstOrNull { it.endsWith(".rse", true) || it.endsWith(".rsp", true) }
     SwingUtilities.invokeLater { MainWindow().show() }
 }
 
 private var demoPopup = false
 private var openArg: String? = null
 private var demoPlay = false
+private var demoAdd = false
+private var demoNew = false
+private var demoScriptTab = false
 
 class MainWindow {
     val state = AppState()
@@ -35,7 +50,12 @@ class MainWindow {
     val inspector = InspectorPanel(state)
     val projectPanel = ProjectPanel(state)
     val console = ConsolePanel(state)
-    private val sceneHeader = SceneHeader()
+    private val centerTabs = SceneHeader()
+    private val centerLayout = CardLayout()
+    private val centerCards = JPanel(centerLayout)
+    private val sceneCard = JPanel(BorderLayout())
+    private val editorTopCard = JPanel(BorderLayout())
+    private val editorDock = JPanel(BorderLayout())
     private val sceneToolbar = SceneToolbar()
     private val topToolbar = TopToolbar()
     private val statusLabel = JLabel("Ready")
@@ -50,11 +70,11 @@ class MainWindow {
         state.onLog = { msg, level -> addLog(msg, level) }
         state.onRepaint = {
             scene.repaint(); hierarchy.repaint(); projectPanel.repaint(); console.repaint()
-            topToolbar.repaint(); sceneHeader.repaint(); sceneToolbar.repaint(); inspector.repaint(); frame.repaint()
+            topToolbar.repaint(); centerTabs.repaint(); sceneToolbar.repaint(); inspector.repaint(); frame.repaint()
         }
         state.onProjectChanged = {
             scene.repaint(); inspector.rebuild(); hierarchy.refresh(); projectPanel.repaint(); console.repaint()
-            topToolbar.repaint(); sceneHeader.repaint(); updateTitle()
+            topToolbar.repaint(); centerTabs.repaint(); updateTitle()
         }
         state.onTabsChanged = {
             if (state.activeTab.isNotEmpty()) editor.selectTab(state.activeTab)
@@ -62,6 +82,8 @@ class MainWindow {
             state.onRepaint()
         }
         state.onStatus = { msg -> statusLabel.text = msg }
+        state.onCenterTab = { applyCenterTab() }
+        state.onObjectAdded = { o -> hierarchy.reveal(o) }
 
         // initial console lines, like the screenshot
         addLog("[RealScript Compiler] Build succeeded (0.18s) - 0 errors, 0 warnings")
@@ -72,22 +94,28 @@ class MainWindow {
 
         frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
         frame.background = Theme.window
-        frame.minimumSize = Dimension(1080, 680)
-        frame.setSize(1334, 780)
+        frame.minimumSize = Dimension(1080, 700)
+        frame.setSize(1360, 820)
         frame.setLocationRelativeTo(null)
         frame.jMenuBar = buildMenuBar()
         frame.jMenuBar.background = Color(0x232529)
 
-        val scenePanel = JPanel(BorderLayout()).apply {
+        sceneCard.background = Theme.panel
+        sceneCard.add(sceneToolbar, BorderLayout.NORTH)
+        sceneCard.add(scene, BorderLayout.CENTER)
+        editorTopCard.background = Theme.editorBg
+        centerCards.background = Theme.panel
+        centerCards.add(sceneCard, "scene")
+        centerCards.add(editorTopCard, "editor")
+        val topHost = JPanel(BorderLayout()).apply {
             background = Theme.panel
-            add(sceneHeader, BorderLayout.NORTH)
-            val inner = JPanel(BorderLayout())
-            inner.add(sceneToolbar, BorderLayout.NORTH)
-            inner.add(scene, BorderLayout.CENTER)
-            add(inner, BorderLayout.CENTER)
+            add(centerTabs, BorderLayout.NORTH)
+            add(centerCards, BorderLayout.CENTER)
         }
-        centerSplit.topComponent = scenePanel
-        centerSplit.bottomComponent = editor
+        editorDock.background = Theme.editorBg
+        editorDock.add(editor, BorderLayout.CENTER)
+        centerSplit.topComponent = topHost
+        centerSplit.bottomComponent = editorDock
         centerSplit.resizeWeight = 0.50
         centerSplit.border = BorderFactory.createEmptyBorder()
         centerSplit.dividerSize = 4
@@ -174,9 +202,50 @@ class MainWindow {
     fun show() {
         frame.isVisible = true
         scene.requestFocusInWindow()
+        applyCenterTab()
+        val dispatcher = KeyEventDispatcher { e ->
+            if (state.playing && (e.id == KeyEvent.KEY_PRESSED || e.id == KeyEvent.KEY_RELEASED)) scene.globalKey(e) else false
+        }
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(dispatcher)
         if (demoPopup) { val t = Timer(700) { editor.focusEditor(); editor.openCompletion() }; t.isRepeats = false; t.start() }
         if (demoPlay) { val t = Timer(900) { scene.startPlay() }; t.isRepeats = false; t.start() }
+        if (demoAdd) { val t = Timer(700) { addFromMenu("Cube", "cube", Color(0xb0b6bf)) }; t.isRepeats = false; t.start() }
+        if (demoNew) { val t = Timer(500) { createBlankProject("MyProject") }; t.isRepeats = false; t.start() }
+        if (demoScriptTab) { val t = Timer(600) { state.centerTab = 1; state.onCenterTab(1) }; t.isRepeats = false; t.start() }
         openArg?.let { path -> val f = File(path); if (f.isFile) SwingUtilities.invokeLater { openProjectFile(f) } }
+    }
+
+    /** Shows the Script Editor in the top tab (instead of the scene view) or puts it back below. */
+    private fun applyCenterTab() {
+        val top = state.centerTab == 1
+        if (top) {
+            if (editor.parent !== editorTopCard) {
+                (editor.parent as? java.awt.Container)?.remove(editor)
+                editorTopCard.removeAll(); editorTopCard.add(editor, BorderLayout.CENTER)
+                editorDock.removeAll()
+                editorDock.add(object : JComponent() {
+                    override fun paintComponent(g0: Graphics) {
+                        val g = g0.create() as Graphics2D
+                        g.color = Theme.editorBg; g.fillRect(0, 0, width, height)
+                        g.font = Theme.uiFont; g.color = Theme.textDim
+                        val lines = arrayOf("Script Editor is open in the top tab.", "Click 'Scene View (3D)' to go back to the scene.")
+                        var yy = height / 2 - 8
+                        for (l in lines) { g.drawString(l, (width - g.fontMetrics.stringWidth(l)) / 2, yy); yy += 20 }
+                        g.dispose()
+                    }
+                }, BorderLayout.CENTER)
+            }
+        } else {
+            if (editor.parent !== editorDock) {
+                (editor.parent as? java.awt.Container)?.remove(editor)
+                editorDock.removeAll(); editorDock.add(editor, BorderLayout.CENTER)
+                editorTopCard.removeAll()
+            }
+        }
+        centerLayout.show(centerCards, if (top) "editor" else "scene")
+        editorDock.revalidate(); editorTopCard.revalidate(); centerCards.revalidate()
+        editorDock.repaint(); editorTopCard.repaint(); centerCards.repaint(); centerTabs.repaint()
+        if (top) editor.focusEditor() else scene.requestFocusInWindow()
     }
 
     private fun addLog(msg: String, level: Int = 0) {
@@ -222,8 +291,9 @@ class MainWindow {
         bar.border = EmptyBorder(1, 6, 1, 6)
 
         val file = jmenu(bar, "File")
-        mi(file, "New Project", "ctrl N") { newProject() }
-        mi(file, "Open Project...", "ctrl O") { openProject() }
+        mi(file, "New Project...", "ctrl N") { newProject() }
+        mi(file, "New Sample Project (IslandQuest3D)") { openSampleProject() }
+        mi(file, "Open Project (.rse, .rsp)...", "ctrl O") { openProject() }
         mi(file, "Save Project", "ctrl S") { saveProject(false) }
         mi(file, "Save Project As...", "ctrl shift S") { saveProject(true) }
         file.addSeparator()
@@ -261,7 +331,7 @@ class MainWindow {
         val go = jmenu(bar, "GameObject")
         mi(go, "Create Empty") { addFromMenu("GameObject", "cube", Color(0x9aa0aa)) }
         mi(go, "3D Object > Cube") { addFromMenu("Cube", "cube", Color(0xb0b6bf)) }
-        mi(go, "3D Object > Sphere") { addFromMenu("Sphere", "coin", Color(0x4c9df0)) }
+        mi(go, "3D Object > Sphere") { addFromMenu("Sphere", "sphere", Color(0x4c9df0)) }
         mi(go, "Game > Coin") { addFromMenu("Coin", "coin", Color(0xf0b429), "CoinItem.rs") }
         mi(go, "Game > Player") { addFromMenu("Player", "player", Color(0x3f7fd0), "PlayerController.rs", true, true) }
         mi(go, "Game > Enemy Orc") { addFromMenu("Enemy_Orc", "enemy", Color(0x5b9a47), "EnemyAI.rs", true, true) }
@@ -282,10 +352,13 @@ class MainWindow {
         mi(rs, "Check Scene Scripts") { checkPreviewScript() }
         mi(rs, "Run Preview in RealScript Engine", "F5") { runPreview() }
         mi(rs, "Compile Preview to .rs") { exportPreviewFile() }
-        mi(rs, "Open Script Editor") { editor.focusEditor() }
+        mi(rs, "Open Script Editor Tab") { state.centerTab = 1; state.onCenterTab(1) }
+        mi(rs, "Show Scene View Tab") { state.centerTab = 0; state.onCenterTab(0) }
 
         val win = jmenu(bar, "Window")
         mi(win, "Reset Layout") { SwingUtilities.invokeLater { applyLayout() } }
+        mi(win, "Script Editor Tab (top)") { state.centerTab = 1; state.onCenterTab(1) }
+        mi(win, "Scene View Tab (top)") { state.centerTab = 0; state.onCenterTab(0) }
         mi(win, "Toggle 2D / 3D View") { state.mode2d = !state.mode2d; state.onRepaint() }
         mi(win, "Toggle Console") { console.isVisible = !console.isVisible; frame.revalidate() }
         mi(win, "Maximize") { frame.extendedState = Frame.MAXIMIZED_BOTH }
@@ -309,31 +382,55 @@ class MainWindow {
         val p = state.project
         var name = base; var n = 1
         while (p.find(name) != null) { n++; name = base + "_" + n.toString().padStart(2, '0') }
-        val o = SceneObject(name, kind, Vec3(0.0, 1.2, 1.0), color = color, script = script, hasRigidbody = rb, hasCollider = col,
-            colliderSize = if (kind == "player" || kind == "enemy") Vec3(0.8, 1.8, 0.8) else Vec3(0.8, 0.8, 0.8))
+        val y = if (kind == "folder" || kind == "ui" || kind == "spawn" || kind == "light" || kind == "camera") 1.2 else 1.7
+        val o = SceneObject(name, kind, Vec3(0.6 + ((n - 1) % 4) * 1.1, y, 1.4 + ((n - 1) / 4) * 1.1), color = color, script = script, hasRigidbody = rb, hasCollider = col,
+            colliderSize = if (kind == "player" || kind == "enemy") Vec3(0.8, 1.8, 0.8) else Vec3(1.0, 1.0, 1.0))
         if (script != null && !p.scripts.containsKey(script)) p.scripts[script] = Defaults.PLAYER_SCRIPT
-        val parent = p.roots.firstOrNull { it.name == "Entities" }
+        val parent = p.roots.firstOrNull { it.name == "Entities" } ?: p.roots.firstOrNull { it.kind == "folder" }
+        if (parent != null) parent.expanded = true
         p.add(parent, o); p.dirty = true
         state.select(o)
+        state.onObjectAdded(o)
         state.log("[Editor] Created ${o.name} in the scene.")
-        state.onProjectChanged()
     }
 
     // ---- project actions ----
     private fun newProject() {
+        val input = JOptionPane.showInputDialog(frame, "Name for the new project:", "New Project", JOptionPane.QUESTION_MESSAGE, null, null, "MyProject")
+        val nm = input?.toString()?.trim() ?: return
+        if (nm.isEmpty()) return
+        createBlankProject(nm)
+    }
+
+    private fun createBlankProject(nm: String) {
+        state.project = Defaults.blank(nm)
+        state.selected = null
+        state.openTabs.clear(); state.openTabs.add("Main.rs"); state.activeTab = "Main.rs"
+        state.score = 0
+        editor.selectTab("Main.rs")
+        scene.resetCamera()
+        state.centerTab = 0; state.onCenterTab(0)
+        state.log("[Engine] New blank project '$nm' created. Add objects from the Hierarchy or menu.")
+        state.onProjectChanged()
+    }
+
+    private fun openSampleProject() {
         state.project = Defaults.scene()
         state.selected = null
         state.openTabs.clear(); state.openTabs.add("PlayerController.rs"); state.activeTab = "PlayerController.rs"
         state.score = 0
         editor.selectTab("PlayerController.rs")
+        scene.resetCamera()
+        state.centerTab = 0; state.onCenterTab(0)
         state.select(state.project.find("Player"))
-        state.log("[Engine] New project created. Scene 'MainScene.rss' loaded successfully.")
+        state.log("[Engine] Sample project IslandQuest3D loaded. Scene 'MainScene.rss' loaded successfully.")
         state.onProjectChanged()
     }
 
     private fun openProject() {
         val fc = JFileChooser(lastSaveFolder ?: File(System.getProperty("user.home")))
-        fc.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("RealScript Engine project (*.rse)", "rse")
+        fc.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("RealScript Engine and Studio projects (*.rse, *.rsp)", "rse", "rsp")
+        fc.isAcceptAllFileFilterUsed = true
         if (fc.showOpenDialog(frame) != JFileChooser.APPROVE_OPTION) return
         val f = fc.selectedFile ?: return
         openProjectFile(f)
@@ -341,16 +438,21 @@ class MainWindow {
 
     private fun openProjectFile(f: File) {
         try {
-            state.project.load(f)
+            val isRsp = f.name.lowercase().endsWith(".rsp")
+            if (isRsp) state.project.loadRsp(f) else state.project.load(f)
             lastSaveFolder = f.parentFile
             state.selected = null
             state.openTabs.clear()
-            val first = state.project.scripts.keys.firstOrNull() ?: ""
-            if (first.isNotEmpty()) state.openTabs.add(first)
+            val first = if (isRsp) "MainScene.rs" else state.project.scripts.keys.firstOrNull() ?: ""
+            if (first.isNotEmpty() && state.project.scripts.containsKey(first)) state.openTabs.add(first)
             state.activeTab = first
             editor.selectTab(first)
+            scene.resetCamera()
+            state.score = 0
+            state.centerTab = 0; state.onCenterTab(0)
             state.select(state.project.find("Player"))
-            state.log("[Engine] Loaded project ${f.name}. Scene '${state.project.sceneName}' loaded successfully.")
+            if (isRsp) state.log("[Engine] Loaded Studio project '${f.name}'. ${state.project.all().count { it.kind != "folder" }} objects in the scene. Use Save to keep it as .rse.")
+            else state.log("[Engine] Loaded project ${f.name}. Scene '${state.project.sceneName}' loaded successfully.")
             state.onProjectChanged()
         } catch (e: Exception) { state.log("[Engine] Could not open project: ${e.message}", 2) }
     }
@@ -532,12 +634,14 @@ class MainWindow {
             cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
             addMouseListener(object : MouseAdapter() {
                 override fun mousePressed(e: MouseEvent) {
+                    val cx0 = width / 2 - 52
+                    val playR = trans(rPlay, cx0); val pauseR = trans(rPause, cx0); val stepR = trans(rStep, cx0)
                     when {
                         r2d.contains(e.point) -> { state.mode2d = true; state.onRepaint() }
                         r3d.contains(e.point) -> { state.mode2d = false; state.onRepaint() }
-                        rPlay.contains(e.point) -> scene.startPlay()
-                        rPause.contains(e.point) -> scene.pausePlay()
-                        rStep.contains(e.point) -> scene.stepPlay()
+                        playR.contains(e.point) -> if (state.playing) scene.stopPlay() else scene.startPlay()
+                        pauseR.contains(e.point) -> scene.pausePlay()
+                        stepR.contains(e.point) -> scene.stepPlay()
                         rLayout1.contains(e.point) -> darkMenu(listOf("Default Layout" to { applyLayout() }, "Tall Scene View" to { gridSplit.dividerLocation = (gridSplit.height * 0.70).toInt(); centerSplit.dividerLocation = (centerSplit.height * 0.62).toInt() }, "Tall Script Editor" to { centerSplit.dividerLocation = (centerSplit.height * 0.35).toInt() })).show(this@TopToolbar, rLayout1.x, 34)
                         rLayout2.contains(e.point) -> darkMenu(listOf("Layout 1: Engine Default" to { applyLayout() }, "Layout 2: Wide Inspector" to { applyLayout() })).show(this@TopToolbar, rLayout2.x, 34)
                     }
@@ -584,19 +688,44 @@ class MainWindow {
     }
 
     private inner class SceneHeader : JComponent() {
-        init { isOpaque = true; preferredSize = Dimension(10, 28) }
+        private val viewTab = Rectangle(0, 0, 170, 28)
+        private val scriptTab = Rectangle(170, 0, 132, 28)
+        init {
+            isOpaque = true; preferredSize = Dimension(10, 28)
+            cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
+            addMouseListener(object : MouseAdapter() {
+                override fun mousePressed(e: MouseEvent) {
+                    if (scriptTab.contains(e.point)) { state.centerTab = 1; state.onCenterTab(1) }
+                    else if (viewTab.contains(e.point)) { state.centerTab = 0; state.onCenterTab(0) }
+                }
+            })
+        }
         override fun paintComponent(g0: Graphics) {
             val g = g0.create() as Graphics2D
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
             g.color = Color(0x26282c); g.fillRect(0, 0, width, height)
             g.color = Color(0x1b1c1f); g.fillRect(0, height - 1, width, 1)
-            val label = if (state.mode2d) "Scene View (2D)" else "Scene View (3D)"
-            val tw = g.getFontMetrics(Theme.uiBold).stringWidth(label) + 46
-            g.color = Color(0x1e1f22); g.fillRect(0, 0, tw, height)
-            g.color = Theme.accentBright; g.fillRect(0, height - 2, tw, 2)
-            Icons.draw(g, if (state.mode2d) "ui" else "vp", 9, 7, 14, Color(0x9fc3ef))
-            g.font = Theme.uiBold.deriveFont(12f); g.color = Color(0xe8edf4)
-            g.drawString(label, 29, 19)
+            val sceneActive = state.centerTab == 0
+            val viewLabel = if (state.mode2d) "Scene View (2D)" else "Scene View (3D)"
+            // Scene View tab
+            g.color = if (sceneActive) Color(0x1e1f22) else Color(0x2b2d31); g.fillRect(viewTab.x, 0, viewTab.width, height)
+            if (sceneActive) { g.color = Theme.accentBright; g.fillRect(viewTab.x, height - 2, viewTab.width, 2) }
+            Icons.draw(g, if (state.mode2d) "ui" else "vp", 9, 7, 14, if (sceneActive) Color(0x9fc3ef) else Theme.textDim)
+            g.font = if (sceneActive) Theme.uiBold.deriveFont(12f) else Theme.uiFont.deriveFont(12f); g.color = if (sceneActive) Color(0xe8edf4) else Theme.textDim
+            g.drawString(viewLabel, 29, 19)
+            // Script Editor tab
+            val scriptActive = state.centerTab == 1
+            g.color = if (scriptActive) Color(0x1e1f22) else Color(0x2b2d31); g.fillRect(scriptTab.x, 0, scriptTab.width, height)
+            if (scriptActive) { g.color = Theme.accentBright; g.fillRect(scriptTab.x, height - 2, scriptTab.width, 2) }
+            g.color = Color(0x3a3d44); g.drawLine(scriptTab.x, 4, scriptTab.x, height - 5)
+            Icons.draw(g, "script", scriptTab.x + 10, 6, 15)
+            g.font = if (scriptActive) Theme.uiBold.deriveFont(12f) else Theme.uiFont.deriveFont(12f); g.color = if (scriptActive) Color(0xe8edf4) else Theme.textDim
+            g.drawString("Script Editor", scriptTab.x + 31, 19)
+            if (!scriptActive) {
+                g.font = Theme.uiFont.deriveFont(10.5f); g.color = Theme.textFaint
+                val hint = "click to open here"
+                g.drawString(hint, scriptTab.x + 111, 19)
+            }
             g.dispose()
         }
     }

@@ -224,14 +224,6 @@ class EditorPanel(val state: AppState) : JPanel(null) {
         if (loading) return
         gutter.repaint()
         restyle()
-        if (!popupOpen) {
-            val ctx = wordAtCaret()
-            if (ctx != null && ctx.first.length >= 2) {
-                popupStart = ctx.second
-                filterSuggestions(ctx.first, auto = true)
-                if (suggestions.isNotEmpty()) showPopup() else hidePopup()
-            }
-        }
         val tab = state.activeTab
         if (state.project.scripts.containsKey(tab)) {
             state.project.scripts[tab] = text.text
@@ -337,7 +329,6 @@ class EditorPanel(val state: AppState) : JPanel(null) {
         gutter.repaint()
         tabStrip.repaint()
         status.repaint()
-        text.requestFocusInWindow()
     }
 
     fun selectTab(name: String) {

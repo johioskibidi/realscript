@@ -13,6 +13,7 @@ class AppState {
     var shaded = true
     var gizmos = true
     var mode2d = false
+    var centerTab = 0
     var playing = false
     var paused = false
     var stepOnce = false
@@ -30,6 +31,8 @@ class AppState {
     var onProjectChanged: () -> Unit = {}
     var onTabsChanged: () -> Unit = {}
     var onStatus: (String) -> Unit = {}
+    var onObjectAdded: (SceneObject) -> Unit = {}
+    var onCenterTab: (Int) -> Unit = {}
 
     fun log(msg: String, level: Int = 0) { onLog(msg, level) }
 

@@ -4,6 +4,7 @@ import java.awt.*
 import java.awt.event.*
 import java.awt.geom.*
 import javax.swing.JComponent
+import javax.swing.SwingUtilities
 import javax.swing.Timer
 
 private fun v(x: Double, y: Double, z: Double) = Vec3(x, y, z)
@@ -34,7 +35,8 @@ class SceneView(val state: AppState) : JComponent() {
     private var pitch = 24.0
     private var dist = 16.5
     private var target = Vec3(0.0, 1.3, 0.5)
-    private var dragMode = 0 // 0 none, 1 orbit, 2 pan, 3 object drag
+    private var dragMode = 0 // 0 none, 1 orbit, 2 pan, 3 2D drag, 4 right-button look, 5 object drag
+    private var moved = false
     private var lastX = 0; private var lastY = 0
     private var pressX = 0; private var pressY = 0
     private var velY = 0.0
@@ -58,22 +60,30 @@ class SceneView(val state: AppState) : JComponent() {
         addMouseListener(object : MouseAdapter() {
             override fun mousePressed(e: MouseEvent) {
                 requestFocusInWindow()
-                lastX = e.x; lastY = e.y; pressX = e.x; pressY = e.y
+                lastX = e.x; lastY = e.y; pressX = e.x; pressY = e.y; moved = false
                 if (state.mode2d) {
                     handle2DClick(e.x, e.y, false)
                     if (e.button == MouseEvent.BUTTON1) dragMode = 3
                     return
                 }
-                if (e.button == MouseEvent.BUTTON3) { dragMode = 2; return }
-                if (e.button == MouseEvent.BUTTON2) { dragMode = 2; return }
-                if (e.button == MouseEvent.BUTTON1) {
-                    dragMode = 1
+                when (e.button) {
+                    MouseEvent.BUTTON3 -> dragMode = 4          // right button: look around with the camera
+                    MouseEvent.BUTTON2 -> dragMode = 2          // middle button: pan
+                    MouseEvent.BUTTON1 -> {
+                        val hit = pickAt(e.x, e.y)
+                        if (hit != null && state.playing.not()) {
+                            state.select(hit)
+                            dragMode = 5                        // drag the object with the active tool
+                        } else dragMode = 1                     // empty space: orbit the camera
+                    }
+                    else -> dragMode = 0
                 }
             }
             override fun mouseReleased(e: MouseEvent) {
                 if (state.mode2d) { dragMode = 0; return }
-                if (dragMode == 1 && Math.abs(e.x - pressX) < 4 && Math.abs(e.y - pressY) < 4) pick(e.x, e.y)
-                dragMode = 0
+                if (dragMode == 5 && moved) state.onProjectChanged()
+                else if (dragMode == 1 && !moved) pick(e.x, e.y)
+                dragMode = 0; moved = false
             }
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount == 2 && e.button == MouseEvent.BUTTON1) {
@@ -83,35 +93,38 @@ class SceneView(val state: AppState) : JComponent() {
             }
         })
         addMouseMotionListener(object : MouseAdapter() {
-            override fun mouseMoved(e: MouseEvent) {
-                val h = toolbarLabelAt(e.x, e.y)
-                if (h != hoverLabel) { hoverLabel = h; repaint() }
-            }
             override fun mouseDragged(e: MouseEvent) {
                 val dx = e.x - lastX; val dy = e.y - lastY
                 lastX = e.x; lastY = e.y
+                if (dx != 0 || dy != 0) moved = true
                 if (state.mode2d && dragMode == 3) { handle2DClick(e.x, e.y, true); state.onRepaint(); return }
                 when (dragMode) {
-                    1 -> {
+                    1, 4 -> { // orbit (left on empty) and look around (right button held)
+                        yaw -= dx * 0.45
+                        pitch = (pitch + dy * 0.35).coerceIn(4.0, 85.0)
+                    }
+                    5 -> {
                         val sel = state.selected
                         if (sel != null) {
                             when (state.tool) {
                                 Tool.MOVE -> {
                                     val s = (dist * 0.0016).coerceIn(0.01, 0.2)
-                                    sel.pos.x += dx * s; sel.pos.z += dy * s
+                                    val a = Math.toRadians(yaw)
+                                    sel.pos.x += (dx * Math.cos(a) + dy * Math.sin(a)) * s
+                                    sel.pos.z += (-dx * Math.sin(a) + dy * Math.cos(a)) * s
                                     if (state.gridSnap) { sel.pos.x = Math.round(sel.pos.x * 2) / 2.0; sel.pos.z = Math.round(sel.pos.z * 2) / 2.0 }
                                 }
                                 Tool.ROTATE -> sel.rot.y += dx * 0.7
                                 Tool.SCALE -> { val f = (1.0 + dx * 0.006).coerceIn(0.5, 1.5); sel.scale.x *= f; sel.scale.y *= f; sel.scale.z *= f }
                             }
                             state.project.dirty = true; state.onRepaint()
-                        } else { yaw -= dx * 0.45; pitch = (pitch + dy * 0.35).coerceIn(6.0, 78.0) }
+                        }
                     }
                     2 -> {
                         val a = Math.toRadians(yaw)
                         target.x -= (Math.cos(a) * dx - Math.sin(a) * dy * 0.6) * dist * 0.0016
                         target.z += (Math.sin(a) * dx + Math.cos(a) * dy * 0.6) * dist * 0.0016
-                        target.y = (target.y - dy * 0.0).coerceIn(-2.0, 12.0)
+                        target.y = target.y.coerceIn(-2.0, 12.0)
                     }
                 }
                 repaint()
@@ -151,6 +164,26 @@ class SceneView(val state: AppState) : JComponent() {
     }
     private fun toolbarLabelAt(x: Int, y: Int): String? = null
 
+    fun resetCamera() {
+        yaw = 21.0; pitch = 24.0; dist = 16.5; target = Vec3(0.0, 1.3, 0.5); repaint()
+    }
+
+    /** Game keys while play mode runs, even if another panel has the focus. */
+    fun globalKey(e: KeyEvent): Boolean {
+        if (!state.playing) return false
+        val c = e.keyCode
+        val gameKey = c == KeyEvent.VK_ESCAPE || c == KeyEvent.VK_SPACE || c in intArrayOf(KeyEvent.VK_W, KeyEvent.VK_A, KeyEvent.VK_S, KeyEvent.VK_D, KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT)
+        when (e.id) {
+            KeyEvent.KEY_PRESSED -> {
+                if (c == KeyEvent.VK_ESCAPE) { stopPlay(); return true }
+                keys.add(c)
+                if (c == KeyEvent.VK_SPACE && grounded && !state.paused) { velY = 6.8; grounded = false }
+            }
+            KeyEvent.KEY_RELEASED -> keys.remove(c)
+        }
+        return gameKey
+    }
+
     fun startPlay() {
         if (state.playing) return
         savedScene = state.project.roots.map { it.copy() }
@@ -159,6 +192,7 @@ class SceneView(val state: AppState) : JComponent() {
         state.project.find("Player")?.let { it.pos.y = 1.25 }
         state.log("[Engine] Play mode started. WASD to move, Space to jump, Esc to stop.")
         state.onRepaint(); requestFocusInWindow()
+        (SwingUtilities.getWindowAncestor(this) as? java.awt.Window)?.toFront()
         if (animTimer == null) {
             animTimer = Timer(16) { tick() }
             animTimer!!.start()
@@ -243,16 +277,20 @@ class SceneView(val state: AppState) : JComponent() {
         repaint()
     }
 
-    private fun pick(sx: Int, sy: Int) {
-        val cam = camera() ?: return
+    private fun pickAt(sx: Int, sy: Int): SceneObject? {
+        val cam = camera() ?: return null
         var best: SceneObject? = null; var bestD = Double.MAX_VALUE
         for (o in state.project.all()) {
             if (o.kind == "folder" || !o.active) continue
             val p = project(cam, o.pos) ?: continue
             val r = Math.hypot((p.x - sx).toDouble(), (p.y - sy).toDouble())
-            val hitR = when (o.kind) { "player", "enemy" -> 34.0; "coin" -> 18.0; "camera", "light", "spawn" -> 26.0; "terrain", "water" -> 28.0; else -> 30.0 }
+            val hitR = when (o.kind) { "player", "enemy" -> 34.0; "coin", "sphere" -> 22.0; "camera", "light", "spawn" -> 26.0; "terrain", "water" -> 28.0; else -> 30.0 }
             if (r < hitR && p.z < bestD) { best = o; bestD = p.z }
         }
+        return best
+    }
+    private fun pick(sx: Int, sy: Int) {
+        val best = pickAt(sx, sy)
         state.select(best)
         if (best != null) state.onStatus("Selected: ${best.name}")
     }
@@ -373,6 +411,9 @@ class SceneView(val state: AppState) : JComponent() {
                 "enemy" -> drawOrc(o, t)
                 "spawn" -> drawSpawn(o)
                 "light" -> drawSunIcon(o)
+                "cube" -> boxFaces(o.pos, Vec3(o.scale.x, o.scale.y, o.scale.z), o.rot, o.color)
+                "sphere" -> drawSphere(o)
+                "model" -> drawModel(o)
             }
         }
         drawBridge(proj)
@@ -443,6 +484,40 @@ class SceneView(val state: AppState) : JComponent() {
             cone(base + Vec3(0.0, 0.75 * s.y, 0.0), 0.82 * s.x, 1.05 * s.y, 8, green, i * 0.4)
             cone(base + Vec3(0.0, 1.35 * s.y, 0.0), 0.62 * s.x, 0.95 * s.y, 8, green.lighten(1.1), i * 0.7)
             cone(base + Vec3(0.0, 1.9 * s.y, 0.0), 0.4 * s.x, 0.8 * s.y, 8, green.lighten(1.2), i * 1.1)
+        }
+    }
+
+    private fun drawSphere(o: SceneObject) {
+        val rx = 0.5 * o.scale.x; val ry = 0.5 * o.scale.y; val rz = 0.5 * o.scale.z
+        val latN = 7; val lonN = 12
+        fun pt(i: Int, j: Int): Vec3 {
+            val theta = Math.PI * i / latN; val phi = 2.0 * Math.PI * j / lonN
+            val p = Vec3(Math.sin(theta) * Math.cos(phi) * rx, Math.cos(theta) * ry, Math.sin(theta) * Math.sin(phi) * rz)
+            return o.pos + rotY(rotX(rotZ(p, o.rot.z), o.rot.x), o.rot.y)
+        }
+        for (i in 0 until latN) for (j in 0 until lonN) {
+            val a = pt(i, j); val b = pt(i + 1, j); val c2 = pt(i + 1, j + 1); val d2 = pt(i, j + 1)
+            if (i == 0) addTri(a, b, c2, o.color, true)
+            else if (i == latN - 1) addTri(a, c2, d2, o.color, true)
+            else addQuad(a, b, c2, d2, o.color, true)
+        }
+    }
+
+    private fun drawModel(o: SceneObject) {
+        val def = state.project.models[o.model]
+        if (def == null || def.verts.isEmpty() || def.faces.isEmpty()) {
+            boxFaces(o.pos, Vec3(o.scale.x.coerceAtLeast(0.4), o.scale.y.coerceAtLeast(0.4), o.scale.z.coerceAtLeast(0.4)), o.rot, o.color)
+            return
+        }
+        val wp = Array(def.verts.size) { i ->
+            val v = def.verts[i]
+            val sp = Vec3(v.x * o.scale.x, v.y * o.scale.y, v.z * o.scale.z)
+            o.pos + rotY(rotX(rotZ(sp, o.rot.z), o.rot.x), o.rot.y)
+        }
+        for (f in def.faces) {
+            if (f.size == 3 && f.all { it in wp.indices }) addTri(wp[f[0]], wp[f[1]], wp[f[2]], o.color, true)
+            else if (f.size == 4 && f.all { it in wp.indices }) addQuad(wp[f[0]], wp[f[1]], wp[f[2]], wp[f[3]], o.color, true)
+            else if (f.size > 4 && f.all { it in wp.indices }) for (k in 1 until f.size - 1) addTri(wp[f[0]], wp[f[k]], wp[f[k + 1]], o.color, true)
         }
     }
 
@@ -721,6 +796,9 @@ class SceneView(val state: AppState) : JComponent() {
         "enemy" -> Vec3(0.5 * o.scale.x, 0.95 * o.scale.y, 0.4 * o.scale.z)
         "coin" -> Vec3(0.55 * o.scale.x, 0.55 * o.scale.x, 0.12 * o.scale.x)
         "trees" -> Vec3(1.3 * o.scale.x, 1.4 * o.scale.y, 1.3 * o.scale.z)
+        "cube" -> Vec3(0.5 * o.scale.x, 0.5 * o.scale.y, 0.5 * o.scale.z)
+        "sphere" -> Vec3(0.5 * o.scale.x, 0.5 * o.scale.y, 0.5 * o.scale.z)
+        "model" -> Vec3(0.7 * o.scale.x, 1.1 * o.scale.y, 0.7 * o.scale.z)
         else -> if (o.hasCollider) Vec3(o.colliderSize.x * o.scale.x / 2, o.colliderSize.y * o.scale.y / 2, o.colliderSize.z * o.scale.z / 2) else Vec3(0.6 * o.scale.x, 0.6 * o.scale.y, 0.6 * o.scale.z)
     }
 

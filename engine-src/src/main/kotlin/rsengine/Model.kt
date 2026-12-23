@@ -49,6 +49,11 @@ class SceneObject(
     }
 }
 
+class ModelDef(val name: String) {
+    val verts = ArrayList<Vec3>()
+    val faces = ArrayList<List<Int>>()
+}
+
 data class LogLine(val source: String, val message: String, val level: Int = 0)
 
 class Project {
@@ -56,6 +61,7 @@ class Project {
     var sceneName = "MainScene.rss"
     val roots = ArrayList<SceneObject>()
     val scripts = LinkedHashMap<String, String>()
+    val models = LinkedHashMap<String, ModelDef>()
     var scenePath: String? = null
     var dirty = false
 
@@ -92,6 +98,62 @@ class Project {
         for ((n, code) in scripts) sb.append("SCRIPT|").append(n).append('|').append(Base64.getEncoder().encodeToString(code.toByteArray(Charsets.UTF_8))).append('\n')
         file.writeText(sb.toString(), Charsets.UTF_8)
         scenePath = file.absolutePath; dirty = false
+    }
+
+
+    // ---- load a RealScript Studio project (.rsp): scene, models and game code ----
+    fun loadRsp(file: File) {
+        roots.clear(); scripts.clear(); models.clear()
+        val lines = file.readLines(Charsets.UTF_8)
+        var section = ""
+        var curModel: ModelDef? = null
+        val folder = SceneObject("Imported_Scene", "folder", expanded = true)
+        val code = StringBuilder()
+        var count = 0
+        fun d(x: String) = x.toDoubleOrNull() ?: 0.0
+        fun col(x: String): Color = try { Color(Integer.parseInt(x.removePrefix("#"), 16)) } catch (e: Exception) { Color(0x9aa0aa) }
+        for (raw in lines) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            when (section) {
+                "code" -> { if (line == "endcode") section = "" else code.append(raw).append('\n') }
+                "scene" -> {
+                    val w = line.split(Regex("\\s+"))
+                    when {
+                        w[0] == "endscene" -> section = ""
+                        w[0] == "cube" && w.size >= 9 -> { count++; folder.children.add(SceneObject("Cube_$count", "cube", Vec3(d(w[1]), d(w[2]), d(w[3])), rot = Vec3(0.0, d(w[7]), 0.0), scale = Vec3(d(w[4]), d(w[5]), d(w[6])), color = col(w[8]))) }
+                        w[0] == "sphere" && w.size >= 6 -> { count++; val r = d(w[4]); folder.children.add(SceneObject("Sphere_$count", "sphere", Vec3(d(w[1]), d(w[2]), d(w[3])), scale = Vec3(r * 2, r * 2, r * 2), color = col(w[5]))) }
+                        w[0] == "model" && w.size >= 8 -> { count++; val sz = d(w[5]); folder.children.add(SceneObject("Model_${w[1]}_$count", "model", Vec3(d(w[2]), d(w[3]), d(w[4])), rot = Vec3(0.0, d(w[6]), 0.0), scale = Vec3(sz, sz, sz), color = col(w[7]), model = w[1])) }
+                    }
+                }
+                "models" -> {
+                    val w = line.split(Regex("\\s+"))
+                    if (w[0] == "endmodels") section = ""
+                    else if (w[0] == "model" && w.size >= 2) { val m = ModelDef(w[1]); models[w[1]] = m; curModel = m; section = "model" }
+                }
+                "model" -> {
+                    val w = line.split(Regex("\\s+"))
+                    if (w[0] == "endmodel") { section = "models"; curModel = null }
+                    else if (w[0] == "v" && w.size >= 4) curModel?.verts?.add(Vec3(d(w[1]), d(w[2]), d(w[3])))
+                    else if (w[0] == "f" && w.size >= 4) { val ids = w.drop(1).mapNotNull { it.toIntOrNull()?.minus(1) }; if (ids.size >= 3) curModel?.faces?.add(ids) }
+                }
+                else -> {
+                    val w = line.split(Regex("\\s+"))
+                    when (w[0]) {
+                        "name" -> name = line.removePrefix("name").trim()
+                        "scene" -> section = "scene"
+                        "models" -> section = "models"
+                        "code" -> section = "code"
+                    }
+                }
+            }
+        }
+        if (folder.children.isNotEmpty()) { folder.script = "MainScene.rs"; roots.add(folder) }
+        val scriptName = "MainScene.rs"
+        scripts[scriptName] = if (code.isNotEmpty()) code.toString() else "# $scriptName\n# Game code from ${file.name}\n"
+        sceneName = file.name
+        scenePath = null
+        dirty = false
     }
 
     fun load(file: File) {
@@ -251,6 +313,30 @@ command refresh()
   label(18, 46, "Health: " + str(health), 18, "yellow")
 end
 """
+
+
+    fun blank(name: String): Project {
+        val p = Project()
+        p.name = name
+        p.sceneName = "MainScene.rse"
+        p.roots.add(SceneObject("Main Camera", "camera", Vec3(9.0, 7.5, 13.0), Vec3(-24.0, 28.0, 0.0), tag = "MainCamera", isStatic = true))
+        p.roots.add(SceneObject("Directional Light", "light", Vec3(0.0, 10.0, 0.0), Vec3(50.0, -30.0, 0.0), tag = "Light", isStatic = true))
+        val env = SceneObject("Environment", "folder", expanded = true)
+        env.children.add(SceneObject("Ground", "cube", Vec3(0.0, 0.1, 0.0), scale = Vec3(14.0, 0.4, 14.0), isStatic = true, tag = "Ground", hasCollider = true, colliderSize = Vec3(14.0, 0.4, 14.0), color = Color(0x6fae4e)))
+        p.roots.add(env)
+        p.roots.add(SceneObject("Entities", "folder", expanded = true))
+        val ui = SceneObject("UI_Canvas", "folder", expanded = true)
+        ui.children.add(SceneObject("Score_Text", "ui", color = Color(0xe8edf4)))
+        p.roots.add(ui)
+        val starter = "# Main.rs - game code for " + name + "\n" +
+            "title = \"" + name + "\"\n" +
+            "game = enabled\nmode = \"3d\"\nfullapp = true\n" +
+            "background = \"#6db7e8\"\n\n" +
+            "when game starts\n  say \"" + name + " started!\"\nend\n\n" +
+            "every frame\n  camera(8, 5, 10, 0, 1, 0)\n  ground(-12, -12, 12, 12, 0, \"#6fae4e\")\n  box(0, 1.2, 0, 1.2, 1.2, 1.2, \"#3b82f6\")\nend\n"
+        p.scripts["Main.rs"] = starter
+        return p
+    }
 
     fun scene(): Project {
         val p = Project()

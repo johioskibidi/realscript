@@ -860,7 +860,7 @@ async function connectMcp(spec) {
   spec = String(spec || '').trim();
   if (!spec) return 'No MCP server command or URL was given.';
   if (/^https?:\/\//i.test(spec)) {
-    var initR = await mcpHttpRpc(spec, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'RealScript Agent', version: '1.14.0' } }, false);
+    var initR = await mcpHttpRpc(spec, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'RealScript Agent', version: '1.15.0' } }, false);
     if (initR && initR.error) return 'MCP error: ' + (initR.error.message || JSON.stringify(initR.error));
     try { await mcpHttpRpc(spec, 'notifications/initialized', {}, true); } catch (e) { /* ok */ }
     var listR = await mcpHttpRpc(spec, 'tools/list', {}, false);
@@ -1120,7 +1120,7 @@ function buildSystemPrompt() {
     full: 'FULL PERMISSION MODE: Do everything yourself without asking. Make a plan, write the files, run checks, fix errors, test, repeat until the job is finished. The user may leave the computer.'
   })[perm] || '';
   return [
-    'You are RealScript Agent, the built-in AI helper of RealScript 1.14.0. You are friendly, patient and very good at coding, games, apps and explaining things simply.',
+    'You are RealScript Agent, the built-in AI helper of RealScript 1.15.0. You are friendly, patient and very good at coding, games, apps and explaining things simply.',
     'Answer in the same language as the user. For children and beginners, use short simple sentences.',
     'You know everything about this app: RealScript Agent has Chat mode and Code mode, Plan / Ask / Auto / Full Permission modes, an F12 small terminal, a preview pane for HTML apps, image and file attachments, a task queue (new messages wait until the current task ends), chat history with saved names, web search, and MCP servers.',
     'Current mode: ' + (cfg.mode === 'code' ? 'CODE MODE (file tools and terminal tools are available)' : 'CHAT MODE (talk and answer; file tools are not available)') + '.',

@@ -1,4 +1,4 @@
-# RealScript 1.14.0 — Knowledge for RealScript Agent
+# RealScript 1.15.0 — Knowledge for RealScript Agent
 
 RealScript is an easy programming language for pages and games. Scripts end with `.rs`.
 The engine is written in C. On Windows, games open in their own real window (no
@@ -36,6 +36,13 @@ New in 1.13.0: `realscript addcompiler` copies the installed compiler folder
 New in 1.13.1: color words like `white` and `red` stay correct for the whole
 run. Text no longer changes color or blinks in live games.
 
+New in 1.15.0: RealScript Engine fixes and upgrades. New objects now show in the
+Scene Hierarchy and in the 3D view. Hold the right mouse button and move the mouse
+to look around the camera. Play mode takes WASD, Space and Esc keys for playtesting.
+New Project makes a blank project from the name you type. Open also loads
+RealScript Studio `.rsp` projects. The Script Editor has its own tab next to
+Scene View, so you can click it and edit there instead of the scene preview.
+Preview export now follows your own scene.
 New in 1.14.0: `realscript engine` opens RealScript Engine v2.4.0, a 3D game
 editor written in Kotlin (source in `engine-src/`, jar in `engine/RealScriptEngine.jar`).
 It has a Scene Hierarchy, 3D Scene View, Inspector, Project & Asset Manager,

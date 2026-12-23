@@ -70,21 +70,29 @@ class HierarchyPanel(val state: AppState) : JPanel(BorderLayout()) {
         border = EmptyBorder(4, 6, 4, 6)
         add(addBtn, BorderLayout.WEST)
     }
+    private val scroll = JScrollPane(tree)
     init {
         background = Theme.panel
         add(HeaderBar("Scene Hierarchy", "vp"), BorderLayout.NORTH)
         add(top, BorderLayout.SOUTH)
-        val sp = JScrollPane(tree)
-        sp.border = BorderFactory.createEmptyBorder(); sp.background = Theme.panel
-        sp.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
-        add(sp, BorderLayout.CENTER)
+        scroll.border = BorderFactory.createEmptyBorder(); scroll.background = Theme.panel
+        scroll.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+        scroll.verticalScrollBar.unitIncrement = 16
+        add(scroll, BorderLayout.CENTER)
     }
-    fun refresh() { tree.revalidate(); tree.repaint() }
+    fun refresh() { tree.flatten(); tree.revalidate(); tree.repaint() }
+    fun reveal(o: SceneObject) {
+        var p = state.project.parentOf(o)
+        while (p != null) { p.expanded = true; p = state.project.parentOf(p) }
+        refresh()
+        val idx = tree.rowIndexOf(o)
+        if (idx >= 0) scroll.viewport.setViewPosition(Point(0, Math.max(0, idx * 23 - 60)))
+    }
 
     private fun showAddMenu(c: Component, x: Int, y: Int) {
         val items = listOf(
             "Cube" to { addObject("Cube", "cube", Color(0xb0b6bf)) },
-            "Sphere" to { addObject("Sphere", "coin", Color(0x4c9df0)) },
+            "Sphere" to { addObject("Sphere", "sphere", Color(0x4c9df0)) },
             "Coin" to { addObject("Coin", "coin", Color(0xf0b429), script = "CoinItem.rs") },
             "Player" to { addObject("Player", "player", Color(0x3f7fd0), script = "PlayerController.rs", rb = true, col = true) },
             "Enemy Orc" to { addObject("Enemy_Orc", "enemy", Color(0x5b9a47), script = "EnemyAI.rs", rb = true, col = true) },
@@ -103,15 +111,18 @@ class HierarchyPanel(val state: AppState) : JPanel(BorderLayout()) {
         var name = base; var n = 1
         while (p.find(name) != null) { n++; name = base + "_" + n.toString().padStart(2, '0') }
         val sel = state.selected
-        val parent = if (sel != null && sel.kind == "folder") sel else p.roots.firstOrNull { it.name == "Entities" }
-        val o = SceneObject(name, kind, Vec3(((n - 2) * 1.3).coerceAtLeast(0.0), 1.2, 0.5), color = color, script = script, hasRigidbody = rb, hasCollider = col,
-            colliderSize = if (kind == "player" || kind == "enemy") Vec3(0.8, 1.8, 0.8) else Vec3(0.8, 0.8, 0.8), tag = if (kind == "player") "Player" else "Untagged")
+        val parent = if (sel != null && sel.kind == "folder") sel else (p.roots.firstOrNull { it.name == "Entities" } ?: p.roots.firstOrNull { it.kind == "folder" })
+        if (parent != null) parent.expanded = true
+        val posY = if (kind == "folder" || kind == "ui" || kind == "spawn") 1.2 else 1.7
+        val o = SceneObject(name, kind, Vec3(0.6 + ((n - 1) % 4) * 1.1, posY, 1.4 + ((n - 1) / 4) * 1.1), color = color, script = script, hasRigidbody = rb, hasCollider = col,
+            colliderSize = if (kind == "player" || kind == "enemy") Vec3(0.8, 1.8, 0.8) else Vec3(1.0, 1.0, 1.0), tag = if (kind == "player") "Player" else "Untagged")
         if (script != null && !p.scripts.containsKey(script)) p.scripts[script] = Defaults.PLAYER_SCRIPT
         p.add(parent, o)
         p.dirty = true
         state.select(o)
+        state.onObjectAdded(o)
         state.log("[Editor] Created ${o.name} in the scene.")
-        state.onProjectChanged(); refresh()
+        refresh()
     }
 
     private inner class TreeBody : JComponent() {
@@ -160,8 +171,8 @@ class HierarchyPanel(val state: AppState) : JPanel(BorderLayout()) {
             walk(state.project.roots, 0, null)
             rows = out
             preferredSize = Dimension(180, out.size * rowH + 8)
-            revalidate(); repaint()
         }
+        fun rowIndexOf(o: SceneObject): Int = rows.indexOfFirst { it.obj === o }
         private fun deleteObject(o: SceneObject) {
             if (!state.project.remove(o)) return
             if (state.selected === o) state.select(null)
@@ -570,7 +581,7 @@ class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
             isOpaque = true
             addMouseListener(object : MouseAdapter() {
                 override fun mousePressed(e: MouseEvent) {
-                    for ((name, r) in tabRects) if (r.contains(e.point)) { state.activeAssetTab = name; repaint(); return }
+                    for ((name, r) in tabRects) if (!name.startsWith("__") && r.contains(e.point)) { state.activeAssetTab = name; repaint(); return }
                     for ((name, r) in catRects) if (r.contains(e.point)) { state.activeAssetTab = name; repaint(); return }
                     for ((a, r) in cardRects) if (r.contains(e.point)) {
                         state.selectedAsset = a.name
@@ -691,11 +702,13 @@ class ProjectPanel(val state: AppState) : JPanel(BorderLayout()) {
             script = if (kind == "player") "PlayerController.rs" else if (kind == "coin") "CoinItem.rs" else if (kind == "enemy") "EnemyAI.rs" else null,
             hasCollider = true, hasRigidbody = kind == "player" || kind == "enemy", colliderSize = if (kind == "player" || kind == "enemy") Vec3(0.8, 1.8, 0.8) else Vec3(0.8, 0.8, 0.8),
             scale = if (kind == "coin") Vec3(0.45, 0.45, 0.45) else Vec3(1.0, 1.0, 1.0))
-        val parent = p.roots.firstOrNull { it.name == "Entities" }
+        val parent = p.roots.firstOrNull { it.name == "Entities" } ?: p.roots.firstOrNull { it.kind == "folder" }
+        if (parent != null) parent.expanded = true
+        if (o.kind == "cube") { o.scale = Vec3(1.0, 1.0, 1.0); o.color = Color(0xc9a25a); o.pos.y = 1.6 }
         p.add(parent, o); p.dirty = true
         state.select(o)
+        state.onObjectAdded(o)
         state.log("[Editor] Added ${o.name} from ${a.name} to the scene.")
-        state.onProjectChanged()
         repaint()
     }
 

@@ -1,4 +1,4 @@
-# RealScript 1.14.0
+# RealScript 1.15.0
 
 RealScript is an easy programming language for pages and games. Scripts are
 files that end with `.rs`. The language has its own game engine, written in C.
@@ -8,6 +8,14 @@ WebView is needed for a game. Pages (`gui = enabled`) and RealScript Studio stil
 open in an app window. No Python or other language runs your scripts. RealScript also comes with
 **RealScript Studio**, a visual game editor where you can import 3D models,
 build a 3D scene, and save a project as a `.rsp` file.
+
+New in 1.15.0: RealScript Engine fixes and upgrades. New objects now show in the
+Scene Hierarchy and in the 3D view. Hold the right mouse button and move the mouse
+to look around the camera. Play mode takes WASD, Space and Esc keys for playtesting.
+New Project makes a blank project from the name you type. Open also loads
+RealScript Studio `.rsp` projects. The Script Editor has its own tab next to
+Scene View, so you can click it and edit there instead of the scene preview.
+Preview export now follows your own scene.
 
 New in 1.14.0: the new terminal command `realscript engine` opens RealScript
 Engine v2.4.0, a visual 3D game editor with a Scene Hierarchy, a 3D Scene View,
