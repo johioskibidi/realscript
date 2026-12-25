@@ -18,6 +18,7 @@ struct BootInfo {
     u32 magic;
     u32 bootdrv;
     u32 fb_addr, fb_w, fb_h, fb_pitch, fb_bpp, font_addr, flags;
+    u32 part_lba;    /* start LBA of the ROS partition, 0 for a whole-disk install */
 };
 
 #define BI_FLAG_UEFI 1   /* booted from USB by the UEFI loader: live mode */
@@ -132,6 +133,12 @@ int ata_init(void);
 int ata_present(void);
 u32 ata_sectors(void);
 const char *ata_model(void);
+int disk_count(void);
+int disk_select(int i);
+int disk_active(void);
+const char *disk_model_at(int i);
+u32 disk_sectors_at(int i);
+int disk_is_ahci(int i);
 int ata_read(u32 lba, void *buf, u32 count);
 int ata_write(u32 lba, const void *buf, u32 count);
 void ata_flush(void);
@@ -145,6 +152,7 @@ extern int fs_installed;
 int fs_init(void);
 void fs_save(void);
 int fs_write_disk(void);
+int fs_write_disk_at(u32 base);
 void fs_reload_default(void);
 int fs_abs(const char *path, char *out, int outcap);
 int fs_find(const char *path);
@@ -377,6 +385,9 @@ int ui_mouse_moved(void);
 void wifi_init(void);
 int wifi_manager(void);
 const char *wifi_status_line(void);
+const char *wifi_short_status(void);
+const char *wifi_hw_name(void);
+int wifi_hw_present(void);
 const char *wifi_connected_ssid(void);
 int wifi_is_connected(void);
 void wifi_cli_status(void);

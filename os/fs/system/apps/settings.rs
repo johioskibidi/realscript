@@ -86,7 +86,7 @@ every frame
           label(360, y + 7, "connected", 16, rgb(130, 235, 180))
         end
       end
-      label(24, 410, "ROS 1.0.0 has no Wi-Fi driver. Real networking uses the e1000 Ethernet card.", 16, rgb(140, 160, 200))
+      label(24, 410, "ROS 1.0.0 detects the Wi-Fi card but has no Wi-Fi driver. Real networking uses Ethernet.", 16, rgb(140, 160, 200))
     else
       label(24, 160, "Type netinfo or wifi in the terminal for the real network status.", 16, rgb(140, 160, 200))
     end
@@ -136,10 +136,10 @@ every frame
     label(28, 162, "Kernel: 32-bit x86 C code. Own boot loader. No Linux.", 16, rgb(214, 224, 244))
     label(28, 192, "RealScript: native RealOS subset runtime (.rs apps).", 16, rgb(214, 224, 244))
     label(28, 222, "Python: native subset interpreter (not full Python).", 16, rgb(214, 224, 244))
-    label(28, 252, "Network: real Intel e1000 Ethernet with DHCP. No Wi-Fi driver.", 16, rgb(250, 200, 120))
+    label(28, 252, "Network: real Intel e1000/e1000e Ethernet with DHCP. No Wi-Fi driver.", 16, rgb(250, 200, 120))
     label(28, 282, "Browser: local HTML pages and real http:// web pages.", 16, rgb(250, 200, 120))
     label(28, 312, "Desktop: windows, taskbar, start menu, 8 app windows.", 16, rgb(214, 224, 244))
-    label(28, 342, "Disks: ATA PIO. CD: live mode. Disk: installed mode.", 16, rgb(214, 224, 244))
+    label(28, 342, "Disks: IDE PIO and AHCI SATA. CD: live mode. Disk: installed mode.", 16, rgb(214, 224, 244))
   end
   rect(0, 432, 660, 28, rgb(18, 28, 52))
   if msg != "" then

@@ -104,7 +104,9 @@ static int e1000_init(void) {
         u16 ven, did;
         if (id == 0xFFFFFFFFu) continue;
         ven = (u16)(id & 0xFFFF); did = (u16)(id >> 16);
-        if (ven == 0x8086 && (did == 0x100E || did == 0x100F || did == 0x1004 || did == 0x10D3 || did == 0x1000)) {
+        if (ven == 0x8086 && (did == 0x100E || did == 0x100F || did == 0x1004 || did == 0x10D3 || did == 0x1000 ||
+            did == 0x10EA || did == 0x10EB || did == 0x10EF || did == 0x10F0 || did == 0x1502 || did == 0x1503 ||
+            did == 0x150C || did == 0x153A || did == 0x153B || did == 0x15A0 || did == 0x15A1)) {
             cmd = pci_read32((u8)dev, 4);
             pci_write32((u8)dev, 4, cmd | 0x6u);   /* memory space + bus master */
             bar0 = pci_read32((u8)dev, 0x10);
@@ -1173,6 +1175,6 @@ const char *net_dns_text(void) {
     return b;
 }
 const char *net_link_text(void) { return nic_ok ? (nic_kind == 2 ? "rtl8139" : nic_kind == 3 ? "virtio-net" : "e1000") : "offline"; }
-const char *net_nic_name(void) { return nic_kind == 2 ? "Realtek RTL8139 (PCI)" : nic_kind == 3 ? "Virtio network device (PCI)" : "Intel e1000 (PCI)"; }
+const char *net_nic_name(void) { return nic_kind == 2 ? "Realtek RTL8139 (PCI)" : nic_kind == 3 ? "Virtio network device (PCI)" : "Intel e1000/e1000e (PCI)"; }
 u32 net_resolve(const char *host) { return dns_resolve(host); }
 int net_http_get(const char *url, u8 **out, u32 *len) { return net_fetch(url, out, len); }

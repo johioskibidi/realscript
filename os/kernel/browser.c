@@ -105,7 +105,7 @@ static void br_builtin(const char *which, const char *extra) {
     else if (streq(which, "packages"))
         ksnprintf(b, sizeof(b), "SOFTWARE STORE\n\n* RealScript examples (cd /examples)\n* Text editor: edit <file>\n* Web browser: startbrowser\n* DOS runner: dos start example.exe\n* Settings: startdesktop then Settings\n");
     else if (streq(which, "forum"))
-        ksnprintf(b, sizeof(b), "DEVELOPER FORUMS\n\n* ROS (RealOS) terminal, network and RealScript topics.\n* Type help in the terminal for the full command list.\n* Type wifi to connect to a 2.4 GHz or 5 GHz network.\n* Type sshenable to allow SSH logins from the same network.\n");
+        ksnprintf(b, sizeof(b), "DEVELOPER FORUMS\n\n* ROS (RealOS) terminal, network and RealScript topics.\n* Type help in the terminal for the full command list.\n* Type netinfo to see the real Ethernet card and DHCP address.\n* Wi-Fi: type wifi to see the Wi-Fi card. ROS 1.0.0 has no Wi-Fi driver.\n* Type sshenable to allow SSH logins from the same network.\n");
     else if (streq(which, "weather")) {
         char n[160];
         ksnprintf(n, sizeof(n), "NETWORK STATUS\n\n* Network card: %s\n* Link: %s\n* IP address: %s (DHCP)\n* Gateway: %s\n* DNS server: %s\n* Wi-Fi: %s\n", net_nic_name(), net_link_text(), net_ip_text(), net_gw_text(), net_dns_text(), wifi_status_line());
@@ -223,7 +223,7 @@ static int br_page_lines(void) {
 static void br_draw(void) {
     char b[260];
     int x, y, i;
-    gfx_target_screen(); gfx_noclip();
+    gfx_backbuffer(); gfx_noclip();
     gfx_fill(0, 0, gfx_w, gfx_h, BR_BG);
     /* ----- top chrome box ----- */
     gfx_fill(8, 8, gfx_w - 16, 2, BR_LINE);
@@ -353,6 +353,7 @@ static void br_draw(void) {
     ui_hotkey_poll();
     ui_cursor_draw();
     gfx_present();
+    gfx_target_screen();
 }
 
 /* ---------- navigation ---------- */

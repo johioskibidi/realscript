@@ -88,10 +88,7 @@ void kmain(void) {
     if (fs_installed && setting_get_int("autostart", 0)) {
         desktop_start();
     } else {
-        gfx_target_screen();
         term_draw(TERM_FULL, 0, 0, gfx_w, gfx_h, 1);
-        if (toast_active()) toast_draw();
-        gfx_present();
         input_frame_end();
         full_last = 0;
     }
@@ -142,10 +139,7 @@ void kmain(void) {
             if (any || full_last != 1) {
                 input_frame_end();
                 if (!g_desktop && !g_appmode) {
-                    gfx_target_screen();
                     term_draw(TERM_FULL, 0, 0, gfx_w, gfx_h, 1);
-                    if (toast_active()) toast_draw();
-                    gfx_present();
                     full_last = 1;
                 }
             }

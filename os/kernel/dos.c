@@ -46,7 +46,7 @@ static void scr_clear(void) {
     int i, x, y;
     for (i = 0; i < 2000; i++) scr[i] = (u16)((cur_attr << 8) | ' ');
     cur_x = 0; cur_y = 0;
-    gfx_target_screen(); gfx_noclip();
+    gfx_backbuffer(); gfx_noclip();
     gfx_fill(0, 0, gfx_w, gfx_h, 0);
     (void)x; (void)y;
 }
@@ -69,7 +69,7 @@ static void vga_putc(u8 ch) {
 }
 static void dos_draw(void) {
     int i, x, y;
-    gfx_target_screen(); gfx_noclip();
+    gfx_backbuffer(); gfx_noclip();
     gfx_fill(0, 0, gfx_w, gfx_h, 0x000000);
     for (i = 0; i < 2000; i++) {
         u8 ch = (u8)(scr[i] & 0xFF), attr = (u8)(scr[i] >> 8);
@@ -80,9 +80,10 @@ static void dos_draw(void) {
         if (ch > 32) gfx_text_clip(x, y, (const char *)&ch, 1, fg, 1);
     }
     gfx_fill(192 + cur_x * 8, 184 + cur_y * 16 + 13, 8, 3, 0xAAAAAA);
-    gfx_present();
     ui_hotkey_poll();
     ui_cursor_draw();
+    gfx_present();
+    gfx_target_screen();
 }
 static int dos_getkey(int wait) {
     u16 mapped = 0;

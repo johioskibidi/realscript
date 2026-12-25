@@ -30,12 +30,23 @@ The ISO starts on legacy BIOS computers and on UEFI computers:
 The ISO tree also has `/BOOT/GRUB/GRUB.CFG` and `/BOOT/GRUB/I386-PC` (GRUB
 modules and module lists), so Rufus can also install GRUB in ISO mode.
 
-In the boot manager use the up and down arrow keys, then press Enter:
+In the boot manager use the up and down arrow keys, then press Enter (or
+click an item). The boot manager has **no countdown and does not start an
+option by itself** — you must pick LiveCD or Installer.
 
 - **ROS (RealOS) v1.0.0 LiveCD** — runs from the CD in RAM. Nothing on the disk changes.
-- **ROS (RealOS) v1.0.0 Installer** — writes the boot loader, the kernel and the
-  files to the primary hard disk. Press Enter to install, then `R` to restart.
-  Remove the CD to start ROS from the disk.
+- **ROS (RealOS) v1.0.0 Installer** — real disk install on IDE or AHCI SATA
+  disks. First pick the disk from the list (model, size, IDE or AHCI SATA).
+  Then pick **Install ROS to this whole disk** (creates one MBR partition of
+  type `0x52`, erases the disk) or **Partition manager** (manual). In the
+  partition manager press `C` to create an MBR partition (type `0x52`, first
+  free space, size in MB or Enter for all free space), `D` to delete the
+  selected partition, and `I` to install ROS into the selected partition.
+  ROS needs at least 2 MB per partition. The installer writes the MBR boot
+  sector and stage 2 at LBA 0..16, the kernel at partition start + 32 sectors,
+  and RealFS at partition start + 1536 sectors, then reads them back to check.
+  After the install press `R` to restart and remove the CD/stick to start ROS
+  from the disk.
 
 ## Boot ROS on a legacy BIOS PC (HP ProBook 6460b and others)
 
@@ -81,9 +92,10 @@ ROS also boots from a USB stick on UEFI computers:
   are inside this one file. Put it on a FAT partition of the stick as
   `\EFI\BOOT\BOOTX64.EFI`. No admin rights are needed for this file copy.
 - Boot steps: turn on the PC, press `F8` (ASUS boot menu), pick the USB stick
-  with `UEFI` in the name. The ROS boot manager starts. LiveCD starts after 5
-  seconds, or press Enter. ROS runs in RAM (Live USB); the hard disk is not
-  changed.
+  with `UEFI` in the name. The ROS boot manager starts and waits for you to
+  pick LiveCD or Installer with the arrow keys and press Enter (or click).
+  No option starts automatically. ROS runs in RAM (Live USB); the hard disk is
+  not changed.
 - `RealOS.iso` and a DD-mode Rufus stick also start ROS on UEFI (`BOOTX64.EFI`
   is in the ISO and in the EFI boot entry).
 - Limits: Secure Boot must be off, because `BOOTX64.EFI` is not signed.
@@ -102,14 +114,14 @@ Common commands:
 - `cat notes.txt` — show a text file
 - `edit notes.txt` — open the full screen text editor. Esc saves and closes.
 - `startbrowser /system/web/home.html` — open the full screen browser. Also `startbrowser http://example.com/` for a real web page. Without an argument it opens the RealOS network portal (`realscript://welcome.ros`).
-- `wifi` — open the Wi-Fi manager: scans 2.4 GHz and 5 GHz networks, select with the up/down arrow keys, Enter connects, password is asked for WPA2/WPA3 networks and saved. Also `wifi scan`, `wifi status`, `wifi off`.
+- `wifi` — scan PCI for a real Wi-Fi card and show its name. ROS 1.0.0 has no Wi-Fi driver, no scan list, no WPA, and no fake networks. Also `wifi scan`, `wifi status`, `wifi off`.
 - `realscript /examples/snake.rs run` — run a RealScript app. UI apps close the terminal and draw full screen; Esc returns to the terminal.
 - `dos start example.exe` — run a DOS program from the current folder (use `cd dosgames` first). F12 exits.
 - `switchdrive D`, `switchdrive R` — switch between the R: RealOS drive and the D: USB drive
 - `netinfo` — show the real network card, MAC, IP, gateway, DNS and Wi-Fi state
 - `sshenable`, `sshdisable`, `sshstatus` — start, stop or check the SSH server
 - `startfileserver`, `stopfileserver`, `ftpstatus` — start or stop the FTP server
-- `install` — start the installer from the live terminal
+- `install` — open the installer from the live terminal: disk list (IDE/AHCI), whole-disk install or partition manager
 - `python hello.py` — run a small Python subset script
 - `shutdown`, `reboot` — power off or restart
 
@@ -119,8 +131,9 @@ Old commands such as `startdesktop`, `settings`, `mac`, `netmac`, `bluetooth`,
 ## Boot manager and USB box
 
 The boot manager looks like the ROS design: ROS block logo, version 1.0.0,
-hardware line, boxed **BOOT MENU SELECTION** with LiveCD and Installer, and a
-5 second automatic boot countdown.
+hardware line, and boxed **BOOT MENU SELECTION** with LiveCD and Installer.
+There is no countdown and nothing starts automatically: pick an option with
+the up/down arrow keys (or click it) and press Enter.
 
 When a USB storage device is connected (USB stick, phone in USB storage mode,
 USB SSD, in QEMU `usb-storage`), ROS plays a tone and shows a **SYSTEM HARDWARE
@@ -129,26 +142,22 @@ device name, the volume label, the size and file system, the status, the
 throughput and the file count. Press Esc, [X] or DISMISS to close it. OPEN SHELL
 and BROWSE switch to drive D:, DIAGNOSTICS shows the USB info.
 
-## Network (real Ethernet + DHCP) and Wi-Fi manager
+## Network: real Ethernet + DHCP, and Wi-Fi detection
 
-- Drivers: Intel e1000 and e1000e, Realtek RTL8139 and virtio-net PCI cards.
-  The drivers are real: packets go to the card and back. `netinfo` shows the
-  card in use. In QEMU use `-nic user,model=e1000`, `model=rtl8139` or
+- Drivers: Intel e1000 and e1000e (including the Intel 82579LM IDs used in the
+  HP ProBook 6460b), Realtek RTL8139 and virtio-net PCI cards. The drivers are
+  real: packets go to the card and back. `netinfo` shows the card in use. In
+  QEMU use `-nic user,model=e1000`, `model=e1000e`, `model=rtl8139` or
   `model=virtio-net-pci` (any of these works with SSH and DHCP).
 - Address: a real DHCP client runs at boot. In QEMU user mode the IP is
   10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3. `netinfo` shows the live values.
-- **Wi-Fi:** type `wifi`. The Wi-Fi manager shows a scan list with 2.4 GHz and
-  5 GHz networks, channel, signal and security type. Use the up/down arrow keys
-  and press Enter. For WPA2/WPA3 networks ROS asks for the password (typed
-  characters show as `*`). After the connection the network name and password
-  are saved in `/system/config.cfg` (`wifi_ssid`, `wifi_password`, `wifi_band`,
-  `wifi_security`) and written to `/home/user/wifi.txt`. The settings are
-  loaded again at boot. `wifi scan`, `wifi status` and `wifi off` work from the
-  terminal and over SSH.
-- **Important limit:** QEMU has no emulated Wi-Fi radio. ROS uses a virtual
-  Wi-Fi adapter: the scan list and the saved network are real ROS settings,
-  and all traffic of the virtual Wi-Fi adapter goes over the real network link
-  (Ethernet NIC + DHCP). No physical Wi-Fi card driver is included.
+- **Wi-Fi:** type `wifi`. ROS 1.0.0 has **no Wi-Fi driver** and shows **no
+  fake networks**. It scans the PCI bus for a real Wi-Fi card (class `0x0280`),
+  shows the card name and ID if one is found, and states that there is no
+  driver, no scan list, no password prompt and no WPA/WPA2/WPA3 support.
+  `wifi scan`, `wifi status` and `wifi off` work from the terminal and over
+  SSH and give the same honest status. Use the Ethernet port for real network
+  access.
 - Browser: `startbrowser` opens the RealScript Browser v2.1 window with the
   ROS network portal, `[G]` URL entry, `[S]` search, `[B]` bookmarks, `[H]`
   help, `[C]` reload and `[Q]`/Esc quit. Both keys and the mouse work for the
@@ -241,7 +250,8 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 
 ## Honest limits
 
-- **Wi-Fi:** virtual Wi-Fi manager (scan, arrows, password, saved settings) over the real Ethernet link. No physical Wi-Fi radio driver; QEMU has no Wi-Fi device.
+- **Wi-Fi:** ROS 1.0.0 has **no Wi-Fi driver** and **no fake Wi-Fi networks**. `wifi` scans the PCI bus for a real Wi-Fi card (class `0x0280`) and shows its name and ID, then tells you there is no driver, no scan and no WPA/WPA2/WPA3 support. Use Ethernet for real network access.
+- **Ethernet:** real drivers for Intel e1000/e1000e (including Intel 82579LM IDs used in the HP ProBook 6460b), Realtek RTL8139 and virtio-net, with a real DHCP client.
 - **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
   supported (PS/2 is used).
 - **USB boot:** BIOS (GRUB) or UEFI (`BOOTX64.EFI`), Secure Boot off. Write
@@ -253,5 +263,6 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 - **DOS:** text mode only; VGA graphics games do not run.
 - **Python:** small subset, not full Python.
 - **Graphics:** 32-bit linear framebuffer (VBE on BIOS boot, UEFI GOP on UEFI boot), 1024x768 (800x600 / 640x480 fallback).
-- **Installed disk:** the file system is saved at sector 1536 on the primary
-  ATA disk.
+- **Installed disk:** MBR partition type `0x52` (ROS); boot loader at LBA
+  0..16, kernel at partition start + 32 sectors, RealFS at partition start +
+  1536 sectors. IDE (primary master/slave) and AHCI SATA disks are supported.

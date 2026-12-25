@@ -357,6 +357,7 @@ EFI_STATUS EFIAPI efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st) {
     bi[6] = 32;
     bi[7] = 0x1F0000;                /* font */
     bi[8] = flags;
+    bi[9] = 0;                       /* part_lba: 0 (booted from media) */
 
     build_gdt();
     build_pagetables();

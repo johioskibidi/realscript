@@ -13,8 +13,27 @@ _start:
     sti
     mov dl, [0x5f00]
     mov [0x5f04], dl
-    mov byte ptr [0x5f40], 0x00
+    mov byte ptr [0x5f40], 0x10     /* DAP size = 16 bytes */
     mov byte ptr [0x5f41], 0
+
+    /* ---- partition base: first MBR partition with type 0x52 (ROS), or 0 ---- */
+    mov dword ptr [0x5f50], 0
+    cmp byte ptr [0x5f04], 0x80
+    jb part_base_done
+    mov si, 0x7c00 + 446
+    mov cx, 4
+part_base_scan:
+    cmp byte ptr [si+4], 0x52
+    jne part_base_next
+    mov eax, [si+8]
+    test eax, eax
+    jz part_base_next
+    mov [0x5f50], eax
+    jmp part_base_done
+part_base_next:
+    add si, 16
+    loop part_base_scan
+part_base_done:
     mov ax, 0x1130
     mov bh, 0x06
     int 0x10
@@ -143,6 +162,8 @@ m_done:
     mov eax, [0x5f08]
     mov [0x501c], eax
     mov dword ptr [0x5020], 0
+    mov eax, [0x5f50]
+    mov [0x5024], eax
 
     /* ---- 4. Load the kernel to 0x10000 ---- */
     mov word ptr [0x5f22], 0              /* sector index i */
@@ -194,6 +215,7 @@ kh_cnt:
     push cx
     movzx eax, ax
     add eax, @KERNEL_LBA@
+    add eax, [0x5f50]
     mov [0x5f40+8], eax
     mov dword ptr [0x5f40+12], 0
     mov ax, [0x5f22]

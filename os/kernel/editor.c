@@ -20,7 +20,7 @@ static void ed_draw(void) {
     int rows = (gfx_h - 96) / 20;
     int i, row = 0, line_start, cur_line = 0, first;
     char head[200], foot[200];
-    gfx_target_screen(); gfx_noclip();
+    gfx_backbuffer(); gfx_noclip();
     gfx_fill(0, 0, gfx_w, gfx_h, 0x07131A);
     gfx_fill(0, 0, gfx_w, 30, 0x0A1A22);
     gfx_fill(0, 30, gfx_w, 1, 0x1B3A44);
@@ -65,8 +65,9 @@ static void ed_draw(void) {
     gfx_text(12, gfx_h - 26, "Ctrl+S: save    Esc: save and close    arrows: move    Enter: new line    Backspace: delete    Ctrl+Alt+G: cursor", 1, 0x9FC2C8);
     if (toast_active()) toast_draw();
     ui_hotkey_poll();
-    gfx_present();
     ui_cursor_draw();
+    gfx_present();
+    gfx_target_screen();
 }
 void editor_open(const char *path) {
     u8 *data = NULL; u32 len = 0;

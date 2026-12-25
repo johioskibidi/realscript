@@ -136,7 +136,7 @@ void term_draw(int mode, int x, int y, int w, int h, int active) {
         int y2, mo, d, hh, mm, ss;
         u32 used = 0, total = 0;
         char l1[200], l2[200];
-        gfx_target_screen();
+        gfx_backbuffer();
         gfx_noclip();
         gfx_grad_v(0, 0, gfx_w, gfx_h, 0x06121A, 0x0A1B22);
         /* status bar */
@@ -191,14 +191,14 @@ void term_draw(int mode, int x, int y, int w, int h, int active) {
                 gfx_fill(cx, iy + 1, 7, 15, C_CYAN);
             }
         }
+        /* Draw the whole frame off screen first, then copy it in one step. */
+        if (toast_active()) toast_draw();
+        gfx_present();
+        gfx_target_screen();
     }
 }
 void term_full_redraw(void) {
-    gfx_target_screen();
-    gfx_noclip();
     term_draw(TERM_FULL, 0, 0, gfx_w, gfx_h, 1);
-    if (toast_active()) toast_draw();
-    gfx_present();
 }
 
 /* ---------------- history / keys ---------------- */
@@ -314,7 +314,7 @@ static void print_help(void) {
     term_print("  startdesktop     start the window desktop   startdesktopauto  desktop on boot");
     term_print_col("Network", C_BLUE);
     term_print("  netinfo / ip     show the real network card (e1000, rtl8139, virtio-net), IP and gateway");
-    term_print("  wifi             scan 2.4/5 GHz networks, select with arrows, connect and save");
+    term_print("  wifi             show the real Wi-Fi card found (no Wi-Fi driver in 1.0.0)");
     term_print("  mac              show the MAC address   netmac [default|random|aa:bb:..]");
     term_print("  sshenable        start the SSH server (port 22) and accept logins");
     term_print("  sshdisable       stop the SSH server    sshstatus       show SSH state");
@@ -673,10 +673,10 @@ void term_exec(const char *linein) {
             else if (argc >= 2 && streq(argv[1], "scan") || argc >= 2 && streq(argv[1], "list")) wifi_cli_list();
             else if (argc >= 2 && streq(argv[1], "off") || argc >= 2 && streq(argv[1], "disable")) wifi_cli_off();
             else if (argc >= 2 && streq(argv[1], "help")) {
-                term_print("Use: wifi                open the Wi-Fi manager (scan 2.4/5 GHz, arrows, password)");
-                term_print("     wifi scan           list the detected networks");
-                term_print("     wifi status         show the saved network and state");
-                term_print("     wifi off            disconnect and remove the saved network");
+                term_print("Use: wifi                show the real Wi-Fi card found by PCI scan");
+                term_print("     wifi scan           explain that there is no Wi-Fi driver");
+                term_print("     wifi status         show the Wi-Fi card and real Ethernet state");
+                term_print("     wifi off            no fake adapter: nothing to turn off");
             } else if (cap_on) {
                 wifi_cli_status();
             } else {
@@ -684,14 +684,7 @@ void term_exec(const char *linein) {
                 term_full_redraw();
                 wifi_manager();
                 term_full_redraw();
-                if (wifi_is_connected()) {
-                    char wl[160];
-                    term_print_col("Wi-Fi is ON.", C_GREEN);
-                    ksnprintf(wl, sizeof(wl), "Connected to \"%s\".", wifi_connected_ssid());
-                    term_print(wl);
-                    term_print_col("The network and password are saved in /system/config.cfg and /home/user/wifi.txt.", C_TEXT);
-                    term_printf("IP address %s (DHCP). Type sshenable to allow SSH logins.", net_ip_text());
-                } else term_print("Wi-Fi is not connected. Type wifi to scan again.");
+                wifi_cli_status();
             }
         }
         else if (streq(c, "usb")) {

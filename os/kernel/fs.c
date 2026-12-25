@@ -458,7 +458,7 @@ void fs_reload_default(void) {
     fs_parse(_fsimg_start, (u32)(_fsimg_end - _fsimg_start));
     fs_chdir("/home/user");
 }
-int fs_write_disk(void) {
+int fs_write_disk_at(u32 base) {
     int map[FS_MAXNODES];
     u32 count = 0, dataLen = 0, total, dpos = 0;
     u8 *buf;
@@ -494,9 +494,12 @@ int fs_write_disk(void) {
             dpos = (dpos + nodes[i].size + 3) & ~3u;
         }
     }
-    i = ata_write(FS_LBA, buf, ((u32)total + 511) / 512);
+    i = ata_write(base + FS_LBA, buf, ((u32)total + 511) / 512);
     kfree(buf);
     return i;
+}
+int fs_write_disk(void) {
+    return fs_write_disk_at(bootinfo->part_lba);
 }
 void fs_save(void) {
     if (fs_installed && ata_present()) fs_write_disk();
@@ -509,12 +512,13 @@ int fs_init(void) {
     if (fs_installed && ata_present()) {
         struct DiskHdr hdr;
         u8 sec[512];
+        u32 base = bootinfo->part_lba;
         memset(&hdr, 0, sizeof(hdr));
-        if (ata_read(FS_LBA, sec, 1)) {
+        if (ata_read(base + FS_LBA, sec, 1)) {
             memcpy(&hdr, sec, sizeof(hdr));
             if (hdr.magic == FS_MAGIC && hdr.total >= sizeof(struct DiskHdr) && hdr.total <= FS_LIMIT) {
                 u8 *buf = (u8 *)kmalloc((hdr.total + 511) & ~511u);
-                if (buf && ata_read(FS_LBA, buf, (hdr.total + 511) / 512)) ok = fs_parse(buf, hdr.total);
+                if (buf && ata_read(base + FS_LBA, buf, (hdr.total + 511) / 512)) ok = fs_parse(buf, hdr.total);
                 if (buf) kfree(buf);
             }
         }

@@ -160,6 +160,7 @@ have_fb:
     mov dword ptr [edi+28], 0x1F0000    /* font */
     mov eax, [fb_flags]
     mov [edi+32], eax
+    mov dword ptr [edi+36], 0            /* part_lba: 0 (booted from media) */
 
     mov esi, offset msg_ok
     call ser_puts
