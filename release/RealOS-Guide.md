@@ -27,6 +27,25 @@ In the boot manager use the up and down arrow keys, then press Enter:
   files to the primary hard disk. Press Enter to install, then `R` to restart.
   Remove the CD to start ROS from the disk.
 
+## Boot ROS from a USB stick (UEFI)
+
+ROS boots from a USB stick on UEFI computers:
+
+- The boot loader is `BOOTX64.EFI`. The kernel, the font and the file system
+  are inside this one file. Put it on a FAT partition of the stick as
+  `\EFI\BOOT\BOOTX64.EFI`. No admin rights are needed for this file copy.
+- This stick has two copies: `E:\EFI\BOOT\BOOTX64.EFI` (FAT16) and
+  `G:\EFI\BOOT\BOOTX64.EFI` (FAT32). `G:` also holds `RealOS\RealOS.iso` and
+  the docs.
+- Boot steps: turn on the PC, press `F8` (ASUS boot menu), pick the USB stick
+  with `UEFI` in the name. The ROS boot manager starts. LiveCD starts after 5
+  seconds, or press Enter. ROS runs in RAM (Live USB); the hard disk is not
+  changed.
+- Limits: UEFI boot only (the stick has no legacy BIOS boot sector). Secure
+  Boot must be off, because `BOOTX64.EFI` is not signed. ROS reads a PS/2
+  keyboard and mouse; on UEFI PCs the firmware USB legacy emulation usually
+  gives a PS/2 keyboard.
+
 ## Terminal
 
 The terminal opens after boot. The top bar shows the host name, kernel version,
@@ -183,12 +202,14 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 - **Wi-Fi:** virtual Wi-Fi manager (scan, arrows, password, saved settings) over the real Ethernet link. No physical Wi-Fi radio driver; QEMU has no Wi-Fi device.
 - **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
   supported (PS/2 is used).
+- **USB boot:** UEFI only, Secure Boot off. The USB stick has no legacy BIOS
+  boot sector.
 - **Bluetooth:** only the legacy USB adapter check; pairing is not available.
 - **SSH:** one session at a time, password or none authentication, no SFTP/SCP.
 - **FTP:** no TLS, no user permissions; it shares the whole RealFS.
 - **RealScript:** 2D subset of the full engine; 3D calls are no-ops (see above).
 - **DOS:** text mode only; VGA graphics games do not run.
 - **Python:** small subset, not full Python.
-- **Graphics:** 32-bit VBE, 1024x768 (800x600 / 640x480 fallback).
+- **Graphics:** 32-bit linear framebuffer (VBE on CD, UEFI GOP on USB), 1024x768 (800x600 / 640x480 fallback).
 - **Installed disk:** the file system is saved at sector 1536 on the primary
   ATA disk.

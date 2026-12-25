@@ -20,6 +20,9 @@ struct BootInfo {
     u32 fb_addr, fb_w, fb_h, fb_pitch, fb_bpp, font_addr, flags;
 };
 
+#define BI_FLAG_UEFI 1   /* booted from USB by the UEFI loader: live mode */
+#define BI_FLAG_RGB  2   /* framebuffer is RGB order (red in the low byte) */
+
 extern struct BootInfo *bootinfo;
 
 /* lib.c */

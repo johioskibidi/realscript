@@ -119,7 +119,8 @@ commands, and 30 more example games and apps.
 | `examples/` | Example `.rs` scripts, including the Blockverse voxel sandbox (`blockverse.rs`), the Neon Metro city game (`metro.rs`), Pong (`pong.rs`), a 3D Studio project (`world3d.rsp`) and the CityNet page (`web/metro_phone.html`). |
 | `extensions/` | An example extension (`extra.rsx`) with new commands. |
 | `RealOS.iso` | ROS (RealOS) 1.0.0 bootable ISO: boot manager with LiveCD and Installer, terminal, real Ethernet (e1000/e1000e/RTL8139/virtio-net) with DHCP, Wi-Fi manager, SSH and FTP servers, full screen editor, browser, USB drive with tone and notification box, DOS runner and RealScript examples. |
-| `RealOS-Guide.md` | ROS (RealOS) 1.0.0 guide: commands, network, SSH, FTP, drives, USB, RealScript limits. |
+| `RealOS-Guide.md` | ROS (RealOS) 1.0.0 guide: commands, network, SSH, FTP, drives, USB, USB boot, RealScript limits. |
+| `BOOTX64.EFI` | ROS (RealOS) 1.0.0 UEFI boot loader for a USB stick. Copy it to `\EFI\BOOT\BOOTX64.EFI` on a FAT partition (no admin needed). Needs UEFI boot and Secure Boot off. |
 | `RealScript-Release.zip` | All of these files in one zip. |
 
 ## ROS (RealOS) 1.0.0
@@ -130,6 +131,11 @@ manager, kernel, file system and apps. Start it in QEMU:
 ```
 qemu-system-x86_64 -m 128 -cdrom RealOS.iso -nic user,model=e1000
 ```
+
+To boot ROS from a USB stick on a UEFI PC, copy `BOOTX64.EFI` to
+`\EFI\BOOT\BOOTX64.EFI` on a FAT partition of the stick, turn on the PC, press
+F8 (ASUS boot menu) and pick the USB stick with UEFI in the name. LiveCD starts
+after 5 seconds and ROS runs in RAM (Live USB). Secure Boot must be off.
 
 The boot manager offers LiveCD (runs in RAM) and Installer (writes to the hard
 disk). ROS 1.0.0 has:

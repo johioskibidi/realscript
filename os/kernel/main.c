@@ -42,6 +42,7 @@ static void welcome(void) {
     term_print("");
     term_printf("Welcome, %s. This is ROS (RealOS) %s on %s.", fs_current_user(), ROS_VERSION, ROS_HOST);
     if (fs_installed) term_print_col("ROS is installed on the hard disk.", 0x6EE7A0);
+    else if (bootinfo->flags & BI_FLAG_UEFI) term_print_col("Live USB mode: ROS runs in RAM. Nothing on your hard disk is changed.", 0x6EE7A0);
     else term_print_col("LiveCD mode: ROS runs in RAM. Nothing on your disk is changed.", 0x6EE7A0);
     term_print("Type help for the command list. Apps: startdesktop, edit, startbrowser, realscript, dos.");
     term_print_col("Network: netinfo | wifi | sshenable | startfileserver     Drives: drives | switchdrive D", 0x9FC2C8);

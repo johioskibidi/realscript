@@ -312,3 +312,33 @@ const sectors = makeIso(floppy, isoPath);
 fs.mkdirSync(path.join(ROOT, 'release'), { recursive: true });
 fs.copyFileSync(isoPath, path.join(ROOT, 'release', 'RealOS.iso'));
 console.log('ROS (RealOS) 1.0.0 image:', sectors * 2048, 'bytes,', sectors, 'sectors, RealScript', rsver);
+
+/* ---------------- UEFI boot loader for USB (BOOTX64.EFI) ---------------- */
+// lld is one binary with several driver names; lld-link.exe is the COFF link driver.
+function findLldLink() {
+  if (process.env.LLD_LINK) return process.env.LLD_LINK;
+  try {
+    const out = execFileSync('where', ['ld.lld'], { stdio: 'pipe' }).toString();
+    const first = out.split(/\r?\n/).map(s => s.trim()).find(Boolean);
+    if (first) {
+      const dst = path.join(B, 'lld-link.exe');
+      try { fs.copyFileSync(first, dst); } catch (e) {}
+      if (fs.existsSync(dst)) return dst;
+    }
+  } catch (e) {}
+  return 'lld-link';
+}
+{
+  const UEFI = path.join(OS, 'uefi');
+  const uefiCflags = ['-target', 'x86_64-unknown-windows', '-mno-red-zone', '-mno-sse', '-mno-mmx', '-ffreestanding',
+    '-fno-builtin', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-unwind-tables', '-fno-ident',
+    '-O2', '-Wall', '-Wno-unused'];
+  clang([...uefiCflags, '-c', path.join(UEFI, 'loader.c'), '-o', path.join(B, 'loader.o')]);
+  clang(['-target', 'x86_64-unknown-windows', '-c', path.join(UEFI, 'handoff.S'), '-o', path.join(B, 'handoff.o')]);
+  const efi = path.join(B, 'BOOTX64.EFI');
+  const lldLink = findLldLink();
+  run(lldLink, ['-subsystem:efi_application', '-entry:efi_main', '-nodefaultlib', '-out:' + efi,
+    path.join(B, 'loader.o'), path.join(B, 'handoff.o')]);
+  fs.copyFileSync(efi, path.join(ROOT, 'release', 'BOOTX64.EFI'));
+  console.log('UEFI loader: BOOTX64.EFI', fs.statSync(efi).size, 'bytes');
+}

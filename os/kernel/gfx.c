@@ -7,6 +7,7 @@ static u32 pitch;
 static u32 *target;
 static u32 *backbuf;
 static int clip_x0, clip_y0, clip_x1, clip_y1;
+static u32 pixfmt(u32 c);
 
 void gfx_init(void) {
     if (bootinfo->font_addr) {
@@ -58,12 +59,17 @@ void gfx_blit_bgr(int dx, int dy, int dw, int dh, const u8 *src, int sw, int sh,
             const u8 *p;
             if (px < clip_x0 || px >= clip_x1) continue;
             p = srow + (xx * sw / dw) * bpp;
-            row[px] = ((u32)p[2] << 16) | ((u32)p[1] << 8) | p[0];
+            row[px] = pixfmt(((u32)p[2] << 16) | ((u32)p[1] << 8) | p[0]);
         }
     }
 }
 
 u32 rgb(u8 r, u8 g, u8 b) { return ((u32)r << 16) | ((u32)g << 8) | b; }
+/* Framebuffers can be BGR (default) or RGB (UEFI GOP) byte order. */
+static u32 pixfmt(u32 c) {
+    if (!(bootinfo->flags & BI_FLAG_RGB)) return c;
+    return ((c & 0xFFu) << 16) | (c & 0xFF00u) | ((c >> 16) & 0xFFu);
+}
 static int hexval(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -81,7 +87,7 @@ u32 gfx_hex(const char *s, u32 def) {
 
 void gfx_px(int x, int y, u32 c) {
     if (x < clip_x0 || y < clip_y0 || x >= clip_x1 || y >= clip_y1) return;
-    target[(u32)y * gfx_w + (u32)x] = c;
+    target[(u32)y * gfx_w + (u32)x] = pixfmt(c);
 }
 void gfx_hline(int x, int y, int w, u32 c) { gfx_fill(x, y, w, 1, c); }
 void gfx_vline(int x, int y, int h, u32 c) { gfx_fill(x, y, 1, h, c); }
@@ -96,7 +102,7 @@ void gfx_fill(int x, int y, int w, int h, u32 c) {
     if (x >= x2 || y >= y2) return;
     for (yy = y; yy < y2; yy++) {
         u32 *row = target + (u32)yy * gfx_w;
-        for (xx = x; xx < x2; xx++) row[xx] = c;
+        for (xx = x; xx < x2; xx++) row[xx] = pixfmt(c);
     }
 }
 void gfx_rect(int x, int y, int w, int h, u32 c) {
