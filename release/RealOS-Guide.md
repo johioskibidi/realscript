@@ -20,9 +20,15 @@ Add USB, sound and a disk for the installer:
 For speakers, replace `wav` with your host audio driver, for example
 `-audiodev dsound,id=snd0` (Windows) or `-audiodev pa,id=snd0` (Linux).
 
-The ISO starts on BIOS and on UEFI computers. It has a BIOS boot path
-(El Torito floppy emulation) and a UEFI boot path (`/EFI/BOOT/BOOTX64.EFI`).
-It also works with Rufus in ISO mode: pick GPT, UEFI and FAT32.
+The ISO starts on legacy BIOS computers and on UEFI computers:
+
+- **BIOS:** GRUB (i386-pc) starts from the CD (El Torito) or from a USB stick
+  (ISOHybrid MBR). GRUB shows the menu item `ROS (RealOS) 1.0.0`, then it loads
+  `/REALOS.MB`, the RealOS Multiboot loader.
+- **UEFI:** `/EFI/BOOT/BOOTX64.EFI` starts from the CD or the USB stick.
+
+The ISO tree also has `/BOOT/GRUB/GRUB.CFG` and `/BOOT/GRUB/I386-PC` (GRUB
+modules and module lists), so Rufus can also install GRUB in ISO mode.
 
 In the boot manager use the up and down arrow keys, then press Enter:
 
@@ -31,24 +37,56 @@ In the boot manager use the up and down arrow keys, then press Enter:
   files to the primary hard disk. Press Enter to install, then `R` to restart.
   Remove the CD to start ROS from the disk.
 
+## Boot ROS on a legacy BIOS PC (HP ProBook 6460b and others)
+
+The HP ProBook 6460b starts in Legacy boot mode by default. `RealOS.iso` now
+has a GRUB BIOS boot loader for these PCs, and it still boots on UEFI.
+
+Make the USB stick with Rufus:
+
+1. Open Rufus. **Device:** pick the USB stick.
+2. **Boot selection:** pick `RealOS.iso`.
+3. **Partition scheme:** `MBR`. **Target system:** `BIOS (or UEFI-CSM)`.
+4. Press **START**. Rufus shows an **ISOHybrid** box. Pick
+   **Write in DD image mode** (not ISO Image mode). This writes the ISO raw to
+   the stick, with GRUB in the MBR and `/REALOS.MB` on the stick.
+5. Wait for Rufus to finish.
+
+Start the HP ProBook 6460b from the stick:
+
+1. Turn on the PC and press `Esc`, then `F9` (boot menu). If the USB stick is
+   not in the list, press `F10` (BIOS setup), turn on USB boot and keep
+   **Boot Mode = Legacy**.
+2. Pick the USB stick. The GRUB menu shows `ROS (RealOS) 1.0.0` (it starts by
+   itself after 5 seconds).
+3. The ROS boot manager starts. Pick **LiveCD** or **Installer**.
+
+A CD/DVD made from `RealOS.iso` also starts with GRUB on a BIOS PC.
+
+Notes:
+
+- In Rufus **ISO Image mode** for a BIOS target, Rufus installs its own GRUB.
+  If Rufus asks to download GRUB files, accept it, or use DD image mode above.
+  DD image mode is the tested path.
+- On UEFI mode (HP `F10` -> Boot Options -> Boot Mode = UEFI Native), the same
+  stick also starts ROS with `BOOTX64.EFI`. Secure Boot must be off.
+- ROS reads a PS/2 keyboard and mouse. The firmware USB legacy emulation
+  usually gives a PS/2 keyboard on the ProBook.
+
 ## Boot ROS from a USB stick (UEFI)
 
-ROS boots from a USB stick on UEFI computers:
+ROS also boots from a USB stick on UEFI computers:
 
 - The boot loader is `BOOTX64.EFI`. The kernel, the font and the file system
   are inside this one file. Put it on a FAT partition of the stick as
   `\EFI\BOOT\BOOTX64.EFI`. No admin rights are needed for this file copy.
-- This stick has two copies: `E:\EFI\BOOT\BOOTX64.EFI` (FAT16) and
-  `G:\EFI\BOOT\BOOTX64.EFI` (FAT32). `G:` also holds `RealOS\RealOS.iso` and
-  the docs.
 - Boot steps: turn on the PC, press `F8` (ASUS boot menu), pick the USB stick
   with `UEFI` in the name. The ROS boot manager starts. LiveCD starts after 5
   seconds, or press Enter. ROS runs in RAM (Live USB); the hard disk is not
   changed.
-- Limits: UEFI boot only (the stick has no legacy BIOS boot sector). Secure
-  Boot must be off, because `BOOTX64.EFI` is not signed. ROS reads a PS/2
-  keyboard and mouse; on UEFI PCs the firmware USB legacy emulation usually
-  gives a PS/2 keyboard.
+- `RealOS.iso` and a DD-mode Rufus stick also start ROS on UEFI (`BOOTX64.EFI`
+  is in the ISO and in the EFI boot entry).
+- Limits: Secure Boot must be off, because `BOOTX64.EFI` is not signed.
 
 ## Terminal
 
@@ -206,8 +244,8 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 - **Wi-Fi:** virtual Wi-Fi manager (scan, arrows, password, saved settings) over the real Ethernet link. No physical Wi-Fi radio driver; QEMU has no Wi-Fi device.
 - **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
   supported (PS/2 is used).
-- **USB boot:** UEFI only, Secure Boot off. The USB stick has no legacy BIOS
-  boot sector.
+- **USB boot:** BIOS (GRUB) or UEFI (`BOOTX64.EFI`), Secure Boot off. Write
+  `RealOS.iso` to the stick with Rufus in DD image mode for BIOS PCs.
 - **Bluetooth:** only the legacy USB adapter check; pairing is not available.
 - **SSH:** one session at a time, password or none authentication, no SFTP/SCP.
 - **FTP:** no TLS, no user permissions; it shares the whole RealFS.

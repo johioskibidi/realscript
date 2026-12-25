@@ -25,9 +25,10 @@
 <h2>USB drive</h2>
 <p>When a USB storage device is connected, ROS plays a tone and shows a USB notification box in the bottom right corner. The box tells you the drive letter, for example D:. Press Esc or click DISMISS to close the box.</p>
 <p>Type switchdrive D to use the USB drive, then ls and cat to read its files. The D: drive is read only. Type switchdrive R to go back to the RealOS drive.</p>
-<h2>Boot RealOS from a USB stick (UEFI)</h2>
-<p>Copy BOOTX64.EFI to \EFI\BOOT\BOOTX64.EFI on a FAT partition of the USB stick (no admin needed). Turn on the PC, press F8, and pick the USB stick with UEFI in the name. RealOS starts in live mode from RAM. Secure Boot must be off. This is UEFI boot only.</p>
-<p>RealOS.iso also starts on UEFI computers and works with Rufus in ISO mode (GPT, UEFI, FAT32).</p>
+<h2>Boot RealOS from a USB stick (BIOS and UEFI)</h2>
+<p>RealOS.iso is an ISOHybrid ISO. On legacy BIOS PCs (for example the HP ProBook 6460b) GRUB starts from the CD or from the USB stick and loads /REALOS.MB. On UEFI PCs /EFI/BOOT/BOOTX64.EFI starts.</p>
+<p>Make a BIOS USB stick with Rufus: Boot selection RealOS.iso, Partition scheme MBR, Target system BIOS (or UEFI-CSM), press START and pick Write in DD image mode. Turn on the HP ProBook 6460b, press Esc and F9, and pick the USB stick. The GRUB menu shows ROS (RealOS) 1.0.0 and starts after 5 seconds.</p>
+<p>For UEFI, copy BOOTX64.EFI to \EFI\BOOT\BOOTX64.EFI on a FAT partition of the USB stick (no admin needed). Turn on the PC, press F8, and pick the USB stick with UEFI in the name. Secure Boot must be off.</p>
 <h2>Network</h2>
 <p>ROS 1.0.0 has real Ethernet drivers (Intel e1000/e1000e, Realtek RTL8139, virtio-net) and a real DHCP client. QEMU: add -nic user,model=e1000 (or model=rtl8139 or model=virtio-net-pci).</p>
 <p>Type sshenable to start the SSH server. People on the same network can then connect to the terminal with: ssh user@ADDRESS</p>

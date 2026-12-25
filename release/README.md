@@ -118,7 +118,7 @@ commands, and 30 more example games and apps.
 | `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
 | `examples/` | Example `.rs` scripts, including the Blockverse voxel sandbox (`blockverse.rs`), the Neon Metro city game (`metro.rs`), Pong (`pong.rs`), a 3D Studio project (`world3d.rsp`) and the CityNet page (`web/metro_phone.html`). |
 | `extensions/` | An example extension (`extra.rsx`) with new commands. |
-| `RealOS.iso` | ROS (RealOS) 1.0.0 bootable ISO for BIOS and UEFI (also works with Rufus in ISO mode): boot manager with LiveCD and Installer, terminal, real Ethernet (e1000/e1000e/RTL8139/virtio-net) with DHCP, Wi-Fi manager, SSH and FTP servers, full screen editor, browser, USB drive with tone and notification box, DOS runner and RealScript examples. |
+| `RealOS.iso` | ROS (RealOS) 1.0.0 bootable ISOHybrid ISO for legacy BIOS (GRUB) and UEFI: boot manager with LiveCD and Installer, terminal, real Ethernet (e1000/e1000e/RTL8139/virtio-net) with DHCP, Wi-Fi manager, SSH and FTP servers, full screen editor, browser, USB drive with tone and notification box, DOS runner and RealScript examples. |
 | `RealOS-Guide.md` | ROS (RealOS) 1.0.0 guide: commands, network, SSH, FTP, drives, USB, USB boot, RealScript limits. |
 | `BOOTX64.EFI` | ROS (RealOS) 1.0.0 UEFI boot loader for a USB stick. Copy it to `\EFI\BOOT\BOOTX64.EFI` on a FAT partition (no admin needed). Needs UEFI boot and Secure Boot off. |
 | `RealScript-Release.zip` | All of these files in one zip. |
@@ -132,9 +132,16 @@ manager, kernel, file system and apps. Start it in QEMU:
 qemu-system-x86_64 -m 128 -cdrom RealOS.iso -nic user,model=e1000
 ```
 
-`RealOS.iso` boots on BIOS and on UEFI PCs. It contains a UEFI boot image
-with `/EFI/BOOT/BOOTX64.EFI`, so it also works with Rufus in ISO mode (GPT,
-UEFI, FAT32).
+`RealOS.iso` boots on legacy BIOS PCs and on UEFI PCs. On BIOS, GRUB starts
+from the CD or from a USB stick and loads `/REALOS.MB`. On UEFI, the ISO has
+`/EFI/BOOT/BOOTX64.EFI`. The ISO also has `/BOOT/GRUB/GRUB.CFG` and
+`/BOOT/GRUB/I386-PC`, so Rufus can install GRUB in ISO mode.
+
+For a legacy BIOS PC such as the HP ProBook 6460b, make the USB stick with
+Rufus: Boot selection `RealOS.iso`, Partition scheme `MBR`, Target system
+`BIOS (or UEFI-CSM)`, press START and pick **Write in DD image mode**. Then
+turn on the PC, press Esc and F9 (boot menu), and pick the USB stick. The GRUB
+menu shows `ROS (RealOS) 1.0.0` and starts after 5 seconds.
 
 To boot ROS from a USB stick on a UEFI PC, copy `BOOTX64.EFI` to
 `\EFI\BOOT\BOOTX64.EFI` on a FAT partition of the stick, turn on the PC, press
