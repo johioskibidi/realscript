@@ -313,7 +313,8 @@ static void print_help(void) {
     term_print("  files, settings, chess, pong, snake, tictactoe, calc, games, guide");
     term_print("  startdesktop     start the window desktop   startdesktopauto  desktop on boot");
     term_print_col("Network", C_BLUE);
-    term_print("  netinfo / ip     show the real Ethernet card (e1000), IP and gateway");
+    term_print("  netinfo / ip     show the real network card (e1000, rtl8139, virtio-net), IP and gateway");
+    term_print("  wifi             scan 2.4/5 GHz networks, select with arrows, connect and save");
     term_print("  mac              show the MAC address   netmac [default|random|aa:bb:..]");
     term_print("  sshenable        start the SSH server (port 22) and accept logins");
     term_print("  sshdisable       stop the SSH server    sshstatus       show SSH state");
@@ -392,8 +393,9 @@ static void cmd_netinfo(void) {
     int ok = net_init();
     term_print_col("ROS (RealOS) network", C_CYAN);
     if (!ok) {
-        term_print("  Ethernet card: none found (Intel e1000 PCI card needed).");
-        term_print("  Add one in QEMU with: -nic user,model=e1000");
+        term_print("  Network card: none found. Supported: Intel e1000/e1000e, Realtek RTL8139, virtio-net.");
+        term_print("  Add one in QEMU with: -nic user,model=e1000 (or model=rtl8139, or model=virtio-net-pci)");
+        term_print("  Wi-Fi: no Wi-Fi radio is available on this network card.");
         return;
     }
     term_printf("  Ethernet    %s (real PCI driver)", net_nic_name());
@@ -402,7 +404,7 @@ static void cmd_netinfo(void) {
     term_printf("  IP address  %s   (DHCP)", net_ip_text());
     term_printf("  Gateway     %s", net_gw_text());
     term_printf("  DNS server  %s", net_dns_text());
-    term_print("  Wi-Fi       no Wi-Fi adapter driver in ROS 1.0.0. Ethernet is real.");
+    term_printf("  Wi-Fi       %s", wifi_status_line());
 }
 static void cmd_users(void) {
     int i, n = fs_user_count();
@@ -667,8 +669,30 @@ void term_exec(const char *linein) {
         }
         else if (streq(c, "netinfo") || streq(c, "ip") || streq(c, "ifconfig")) cmd_netinfo();
         else if (streq(c, "wifi")) {
-            term_print("Wi-Fi: no Wi-Fi adapter is supported in ROS 1.0.0.");
-            term_print("ROS has a real Ethernet driver (Intel e1000). Type netinfo to see it.");
+            if (argc >= 2 && streq(argv[1], "status")) wifi_cli_status();
+            else if (argc >= 2 && streq(argv[1], "scan") || argc >= 2 && streq(argv[1], "list")) wifi_cli_list();
+            else if (argc >= 2 && streq(argv[1], "off") || argc >= 2 && streq(argv[1], "disable")) wifi_cli_off();
+            else if (argc >= 2 && streq(argv[1], "help")) {
+                term_print("Use: wifi                open the Wi-Fi manager (scan 2.4/5 GHz, arrows, password)");
+                term_print("     wifi scan           list the detected networks");
+                term_print("     wifi status         show the saved network and state");
+                term_print("     wifi off            disconnect and remove the saved network");
+            } else if (cap_on) {
+                wifi_cli_status();
+            } else {
+                wifi_init();
+                term_full_redraw();
+                wifi_manager();
+                term_full_redraw();
+                if (wifi_is_connected()) {
+                    char wl[160];
+                    term_print_col("Wi-Fi is ON.", C_GREEN);
+                    ksnprintf(wl, sizeof(wl), "Connected to \"%s\".", wifi_connected_ssid());
+                    term_print(wl);
+                    term_print_col("The network and password are saved in /system/config.cfg and /home/user/wifi.txt.", C_TEXT);
+                    term_printf("IP address %s (DHCP). Type sshenable to allow SSH logins.", net_ip_text());
+                } else term_print("Wi-Fi is not connected. Type wifi to scan again.");
+            }
         }
         else if (streq(c, "usb")) {
             term_print_col("USB storage", C_CYAN);

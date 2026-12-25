@@ -1,5 +1,5 @@
-/* ROS (RealOS) network: Intel e1000 NIC, ARP, IPv4, UDP/DNS and a small TCP/HTTP client.
-   Works with QEMU user-mode networking (static address 10.0.2.15, gateway 10.0.2.2). */
+/* ROS (RealOS) network: Intel e1000/e1000e, Realtek RTL8139 and virtio-net NICs, ARP, IPv4, DHCP, UDP/DNS and TCP.
+   Works with QEMU user-mode networking (DHCP address, gateway 10.0.2.2). */
 #include "os.h"
 
 #define NET_MAX_DL (8u * 1024u * 1024u)
@@ -8,6 +8,7 @@ static inline void outl_(u16 port, u32 v) { __asm__ volatile("outl %0, %1" : : "
 static inline u32 inl_(u16 port) { u32 v; __asm__ volatile("inl %1, %0" : "=a"(v) : "Nd"(port)); return v; }
 
 static int nic_ok;
+static int nic_kind; /* 1 = e1000, 2 = rtl8139, 3 = virtio-net */
 static volatile u8 *mmio;
 static u8 mac[6], hw_mac[6];
 static int hw_mac_ok;
@@ -74,6 +75,27 @@ static void mac_to_text(const u8 *m, char *out, int cap) {
     out[p] = 0;
 }
 
+static void nic_apply_mac(const u8 *hw) {
+    const char *mc = cfg_get("netmac", "default");
+    int i;
+    if (!hw_mac_ok) {
+        memcpy(hw_mac, hw, 6);
+        hw_mac_ok = 1;
+    }
+    memcpy(mac, hw_mac, 6);
+    if (streq(mc, "random")) {
+        u32 r1 = random_u32() ^ (g_ticks_100 * 2654435761u) ^ rtc_read();
+        u32 r2 = random_u32() ^ (r1 << 7);
+        mac[0] = (u8)(((r1 >> 8) & 0xFC) | 0x02);
+        mac[1] = (u8)(r1 >> 16); mac[2] = (u8)(r1 >> 24);
+        mac[3] = (u8)r2; mac[4] = (u8)(r2 >> 8); mac[5] = (u8)(r2 >> 16);
+    } else if (strchr(mc, ':')) {
+        u8 tmp[6];
+        if (parse_mac(mc, tmp)) memcpy(mac, tmp, 6);
+    }
+    for (i = 0; i < 6; i++) if (mac[i] == 0 && i == 0) { /* keep as set */ }
+}
+
 static int e1000_init(void) {
     int dev, i;
     u32 bar0 = 0, cmd;
@@ -98,27 +120,14 @@ static int e1000_init(void) {
     mmio_w(0x0000, (mmio_r(0x0000) | (1u << 6)) & ~(1u << 3)); /* SLU, no LRST */
     for (i = 0; i < 2000000; i++) if (mmio_r(0x0008) & (1u << 1)) break; /* STATUS.LU */
     {
-        const char *mc = cfg_get("netmac", "default");
-        if (!hw_mac_ok) {
-            u32 ral = mmio_r(0x5400), rah = mmio_r(0x5404);
-            hw_mac[0] = (u8)ral; hw_mac[1] = (u8)(ral >> 8); hw_mac[2] = (u8)(ral >> 16); hw_mac[3] = (u8)(ral >> 24);
-            hw_mac[4] = (u8)rah; hw_mac[5] = (u8)(rah >> 8);
-            if (hw_mac[0] == 0 && hw_mac[1] == 0 && hw_mac[2] == 0 && hw_mac[3] == 0 && hw_mac[4] == 0 && hw_mac[5] == 0) {
-                hw_mac[0] = 0x52; hw_mac[1] = 0x54; hw_mac[2] = 0x00; hw_mac[3] = 0x12; hw_mac[4] = 0x34; hw_mac[5] = 0x56;
-            }
-            hw_mac_ok = 1;
+        u8 hw[6];
+        u32 ral = mmio_r(0x5400), rah = mmio_r(0x5404);
+        hw[0] = (u8)ral; hw[1] = (u8)(ral >> 8); hw[2] = (u8)(ral >> 16); hw[3] = (u8)(ral >> 24);
+        hw[4] = (u8)rah; hw[5] = (u8)(rah >> 8);
+        if (!(hw[0] | hw[1] | hw[2] | hw[3] | hw[4] | hw[5])) {
+            hw[0] = 0x52; hw[1] = 0x54; hw[2] = 0x00; hw[3] = 0x12; hw[4] = 0x34; hw[5] = 0x56;
         }
-        memcpy(mac, hw_mac, 6);
-        if (streq(mc, "random")) {
-            u32 r1 = random_u32() ^ (g_ticks_100 * 2654435761u) ^ rtc_read();
-            u32 r2 = random_u32() ^ (r1 << 7);
-            mac[0] = (u8)(((r1 >> 8) & 0xFC) | 0x02);   /* locally administered, unicast */
-            mac[1] = (u8)(r1 >> 16); mac[2] = (u8)(r1 >> 24);
-            mac[3] = (u8)r2; mac[4] = (u8)(r2 >> 8); mac[5] = (u8)(r2 >> 16);
-        } else if (strchr(mc, ':')) {
-            u8 tmp[6];
-            if (parse_mac(mc, tmp)) memcpy(mac, tmp, 6);
-        }
+        nic_apply_mac(hw);
         mmio_w(0x5400, (u32)mac[0] | ((u32)mac[1] << 8) | ((u32)mac[2] << 16) | ((u32)mac[3] << 24));
         mmio_w(0x5404, 0x80000000u | (u32)mac[4] | ((u32)mac[5] << 8));
     }
@@ -140,12 +149,13 @@ static int e1000_init(void) {
     mmio_w(0x0410, 0x0060200Au);   /* TIPG */
     mmio_w(0x0400, 0x000400FAu);   /* TCTL: EN | PSP | CT=0F | COLD=40 */
     mmio_w(0x0100, 0x0400801Au);   /* RCTL: EN | UPE | MPE | BAM | SECRC | 2048 */
+    nic_kind = 1;
     nic_ok = 1;
     kprintf("[net] e1000 mac=%x:%x:%x:%x:%x:%x ip=10.0.2.15\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     return 1;
 }
 
-static int nic_send(const u8 *data, int len) {
+static int e1000_send(const u8 *data, int len) {
     int i, spin;
     if (!nic_ok || len < 14 || len > 2048) return 0;
     i = tx_cur;
@@ -160,7 +170,7 @@ static int nic_send(const u8 *data, int len) {
 }
 
 /* returns 1 if a frame was copied to out, 0 if none */
-static int nic_poll(u8 *out, int *outlen) {
+static int e1000_poll(u8 *out, int *outlen) {
     struct RxDesc *d;
     int len;
     if (!nic_ok) return 0;
@@ -176,6 +186,234 @@ static int nic_poll(u8 *out, int *outlen) {
     mmio_w(0x2818, (u32)rx_cur);
     rx_cur = (rx_cur + 1) % NRX;
     return len > 0 ? 1 : 0;
+}
+
+
+/* ---------------- Realtek RTL8139 ---------------- */
+static u16 rtl_io;
+static int rtl_tx_cur;
+static u16 rtl_rx_off;
+static u8 rtl_rx_ring[8192 + 16 + 1536] __attribute__((aligned(16)));
+static u8 rtl_tx_buf[4][2048] __attribute__((aligned(16)));
+
+static int rtl8139_init(void) {
+    int dev = -1, i;
+    u32 id, cmd, bar;
+    u8 hw[6];
+    for (dev = 0; dev < 32; dev++) {
+        id = pci_read32((u8)dev, 0);
+        if (id == 0xFFFFFFFFu) continue;
+        if ((id & 0xFFFF) == 0x10EC && (id >> 16) == 0x8139) break;
+    }
+    if (dev >= 32) return 0;
+    cmd = pci_read32((u8)dev, 4);
+    pci_write32((u8)dev, 4, cmd | 0x5u);          /* I/O space + bus master */
+    bar = pci_read32((u8)dev, 0x10);
+    if (!(bar & 1u)) return 0;
+    rtl_io = (u16)(bar & ~3u);
+    outb(rtl_io + 0x52, 0x00);                    /* power on */
+    outb(rtl_io + 0x37, 0x10);                    /* software reset */
+    for (i = 0; i < 1000000; i++) if (!(inb(rtl_io + 0x37) & 0x10)) break;
+    for (i = 0; i < 6; i++) hw[i] = inb(rtl_io + i);
+    if (!(hw[0] | hw[1] | hw[2] | hw[3] | hw[4] | hw[5])) {
+        hw[0] = 0x52; hw[1] = 0x54; hw[2] = 0x00; hw[3] = 0x12; hw[4] = 0x34; hw[5] = 0x56;
+    }
+    nic_apply_mac(hw);
+    for (i = 0; i < 6; i++) outb(rtl_io + i, mac[i]);
+    memset(rtl_rx_ring, 0, sizeof(rtl_rx_ring));
+    rtl_rx_off = 0;
+    rtl_tx_cur = 0;
+    outl_(rtl_io + 0x30, (u32)&rtl_rx_ring[0]);   /* RBSTART */
+    outl_(rtl_io + 0x44, 0x0000000Fu);            /* RCR: AAP|APM|AM|AB, 8K+16 ring (no WRAP) */
+    outw(rtl_io + 0x3C, 0x0005);                  /* IMR */
+    outw(rtl_io + 0x3E, 0xFFFF);                  /* clear ISR */
+    outl_(rtl_io + 0x40, 0x03000700u);            /* TCR */
+    outb(rtl_io + 0x37, 0x0C);                    /* RE | TE */
+    outw(rtl_io + 0x38, 0xFFF0);                  /* CAPR: start of ring */
+    nic_kind = 2;
+    nic_ok = 1;
+    kprintf("[net] rtl8139 mac=%x:%x:%x:%x:%x:%x io=%x\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], rtl_io);
+    return 1;
+}
+
+static int rtl8139_send(const u8 *data, int len) {
+    int i, spin;
+    u32 st;
+    if (!nic_ok || len < 14 || len > 2048) return 0;
+    i = rtl_tx_cur;
+    memcpy(rtl_tx_buf[i], data, (u32)len);
+    outl_(rtl_io + 0x20 + i * 4, (u32)&rtl_tx_buf[i][0]); /* TSAD */
+    outl_(rtl_io + 0x10 + i * 4, (u32)len);               /* TSD: OWN=0 starts DMA */
+    for (spin = 0; spin < 2000000; spin++) {
+        st = inl_(rtl_io + 0x10 + i * 4);
+        if (st & 0x8000u) break;                          /* TOK */
+    }
+    rtl_tx_cur = (i + 1) & 3;
+    return 1;
+}
+
+static int rtl8139_poll(u8 *out, int *outlen) {
+    u16 status, len;
+    int pay, i, off;
+    if (!nic_ok) return 0;
+    status = inw(rtl_io + 0x3E);
+    if (status) outw(rtl_io + 0x3E, status);              /* clear ISR before reading */
+    if (inb(rtl_io + 0x37) & 0x01) return 0;              /* BUFE: ring empty */
+    status = (u16)(rtl_rx_ring[rtl_rx_off] | (rtl_rx_ring[rtl_rx_off + 1] << 8));
+    len = (u16)(rtl_rx_ring[rtl_rx_off + 2] | (rtl_rx_ring[rtl_rx_off + 3] << 8));
+    if (!(status & 0x01) || len < 8 || len > 1600) return 0;
+    pay = (int)len - 4;
+    off = rtl_rx_off + 4;
+    for (i = 0; i < pay; i++) out[i] = rtl_rx_ring[(off + i) & 8191];
+    *outlen = pay;
+    rtl_rx_off = (u16)((rtl_rx_off + len + 4 + 3) & ~3);
+    if (rtl_rx_off >= 8192) rtl_rx_off = (u16)(rtl_rx_off - 8192);
+    outw(rtl_io + 0x38, (u16)(rtl_rx_off - 16));          /* CAPR */
+    return 1;
+}
+
+/* ---------------- virtio-net (legacy I/O interface) ---------------- */
+#define VRING_QNUM 256
+static u8 vq_mem[2][12288] __attribute__((aligned(4096)));
+static u16 vnet_io;
+static u16 vnet_qsize[2];
+static u16 vnet_avail_off[2];
+static u16 vnet_used_off[2];
+static u16 vnet_rx_avail, vnet_tx_avail;
+static u16 vnet_rx_cur;
+static int vnet_tx_cur;
+static u8 vnet_rx_buf[16][2048] __attribute__((aligned(16)));
+static u8 vnet_tx_buf[2][2058] __attribute__((aligned(16)));
+
+static u16 vr16(int q, int off) { return (u16)(vq_mem[q][off] | (vq_mem[q][off + 1] << 8)); }
+static void vw16(int q, int off, u16 v) { vq_mem[q][off] = (u8)v; vq_mem[q][off + 1] = (u8)(v >> 8); }
+static u32 vr32(int q, int off) { return (u32)vq_mem[q][off] | ((u32)vq_mem[q][off + 1] << 8) | ((u32)vq_mem[q][off + 2] << 16) | ((u32)vq_mem[q][off + 3] << 24); }
+static void vw32(int q, int off, u32 v) { vq_mem[q][off] = (u8)v; vq_mem[q][off + 1] = (u8)(v >> 8); vq_mem[q][off + 2] = (u8)(v >> 16); vq_mem[q][off + 3] = (u8)(v >> 24); }
+static void vdesc_set(int q, int idx, u32 addr, u32 len, u16 flags) {
+    int o = idx * 16;
+    vw32(q, o, addr); vw32(q, o + 4, 0); vw32(q, o + 8, len); vw16(q, o + 12, flags); vw16(q, o + 14, 0);
+}
+static void vq_notify(int q) { outw((u16)(vnet_io + 0x10), (u16)q); }
+
+static int virtio_net_init(void) {
+    int dev = -1, i, q;
+    u32 id, cmd, bar;
+    u8 hw[6];
+    for (dev = 0; dev < 32; dev++) {
+        id = pci_read32((u8)dev, 0);
+        if (id == 0xFFFFFFFFu) continue;
+        if ((id & 0xFFFF) == 0x1AF4 && (id >> 16) == 0x1000) break;
+    }
+    if (dev >= 32) return 0;
+    cmd = pci_read32((u8)dev, 4);
+    pci_write32((u8)dev, 4, cmd | 0x7u);
+    bar = pci_read32((u8)dev, 0x10);
+    if (!(bar & 1u)) return 0;
+    vnet_io = (u16)(bar & ~3u);
+    outb((u16)(vnet_io + 0x12), 0);                 /* reset */
+    outb((u16)(vnet_io + 0x12), 1);                 /* ACKNOWLEDGE */
+    outb((u16)(vnet_io + 0x12), 3);                 /* DRIVER */
+    outl_((u16)(vnet_io + 0x04), 0);                /* guest features: none */
+    for (i = 0; i < 6; i++) hw[i] = inb((u16)(vnet_io + 0x14 + i));
+    if (!(hw[0] | hw[1] | hw[2] | hw[3] | hw[4] | hw[5])) {
+        hw[0] = 0x52; hw[1] = 0x54; hw[2] = 0x00; hw[3] = 0x12; hw[4] = 0x34; hw[5] = 0x56;
+    }
+    memcpy(hw_mac, hw, 6); hw_mac_ok = 1;
+    memcpy(mac, hw_mac, 6);
+    for (q = 0; q < 2; q++) {
+        memset(vq_mem[q], 0, sizeof(vq_mem[q]));
+        outw((u16)(vnet_io + 0x0E), (u16)q);
+        vnet_qsize[q] = inw((u16)(vnet_io + 0x0C));
+        if (vnet_qsize[q] == 0 || vnet_qsize[q] > VRING_QNUM) vnet_qsize[q] = VRING_QNUM;
+        vnet_avail_off[q] = (u16)(vnet_qsize[q] * 16);
+        vnet_used_off[q] = (u16)((vnet_avail_off[q] + 6 + vnet_qsize[q] * 2 + 4095) & ~4095);
+        outl_((u16)(vnet_io + 0x08), (u32)&vq_mem[q][0] >> 12);
+    }
+    for (i = 0; i < 16; i++) {
+        vdesc_set(0, i, (u32)&vnet_rx_buf[i][0], 2048, 2);   /* VIRTQ_DESC_F_WRITE */
+        vw16(0, vnet_avail_off[0] + 4 + i * 2, (u16)i);
+    }
+    vnet_rx_avail = 16;
+    vw16(0, vnet_avail_off[0] + 2, 16);
+    vnet_rx_cur = 0;
+    vnet_tx_avail = 0;
+    vnet_tx_cur = 0;
+    vq_notify(0);
+    outb((u16)(vnet_io + 0x12), 7);                 /* DRIVER_OK */
+    nic_kind = 3;
+    nic_ok = 1;
+    kprintf("[net] virtio-net mac=%x:%x:%x:%x:%x:%x q=%u,%u\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], vnet_qsize[0], vnet_qsize[1]);
+    return 1;
+}
+
+static int virtio_net_send(const u8 *data, int len) {
+    int id, spin;
+    u16 before, slot;
+    if (!nic_ok || len < 14 || len > 2048) return 0;
+    id = vnet_tx_cur;
+    memset(vnet_tx_buf[id], 0, 10);
+    memcpy(vnet_tx_buf[id] + 10, data, (u32)len);
+    vdesc_set(1, id, (u32)&vnet_tx_buf[id][0], (u32)len + 10, 0);
+    slot = (u16)(vnet_tx_avail % vnet_qsize[1]);
+    vw16(1, vnet_avail_off[1] + 4 + slot * 2, (u16)id);
+    vnet_tx_avail++;
+    vw16(1, vnet_avail_off[1] + 2, vnet_tx_avail);
+    before = vr16(1, vnet_used_off[1] + 2);
+    vq_notify(1);
+    for (spin = 0; spin < 2000000; spin++) {
+        if (vr16(1, vnet_used_off[1] + 2) != before) break;
+    }
+    vnet_tx_cur ^= 1;
+    (void)inb((u16)(vnet_io + 0x13));
+    return 1;
+}
+
+static int virtio_net_poll(u8 *out, int *outlen) {
+    u16 used_idx;
+    if (!nic_ok) return 0;
+    used_idx = vr16(0, vnet_used_off[0] + 2);
+    while (vnet_rx_cur != used_idx) {
+        int slot = vnet_rx_cur % vnet_qsize[0];
+        int ro = vnet_used_off[0] + 4 + slot * 8;
+        u32 id = vr32(0, ro);
+        u32 len = vr32(0, ro + 4);
+        vnet_rx_cur++;
+        (void)inb((u16)(vnet_io + 0x13));
+        if (id < 16) {
+            int flen = (int)len - 10;
+            if (flen > 2038) flen = 2038;
+            if (flen > 0) memcpy(out, vnet_rx_buf[id] + 10, (u32)flen);
+            vw16(0, vnet_avail_off[0] + 4 + (vnet_rx_avail % vnet_qsize[0]) * 2, (u16)id);
+            vnet_rx_avail++;
+            vw16(0, vnet_avail_off[0] + 2, vnet_rx_avail);
+            vq_notify(0);
+            if (flen > 0) { *outlen = flen; return 1; }
+        }
+    }
+    return 0;
+}
+
+/* ---------------- generic NIC dispatch ---------------- */
+static int nic_send(const u8 *data, int len) {
+    if (!nic_ok) return 0;
+    if (nic_kind == 1) return e1000_send(data, len);
+    if (nic_kind == 2) return rtl8139_send(data, len);
+    if (nic_kind == 3) return virtio_net_send(data, len);
+    return 0;
+}
+static int nic_poll(u8 *out, int *outlen) {
+    if (!nic_ok) return 0;
+    if (nic_kind == 1) return e1000_poll(out, outlen);
+    if (nic_kind == 2) return rtl8139_poll(out, outlen);
+    if (nic_kind == 3) return virtio_net_poll(out, outlen);
+    return 0;
+}
+static int nic_probe(void) {
+    if (nic_ok) return 1;
+    if (e1000_init()) return 1;
+    if (rtl8139_init()) return 1;
+    if (virtio_net_init()) return 1;
+    return 0;
 }
 
 /* ---------------- ARP ---------------- */
@@ -408,7 +646,7 @@ int net_fetch(const char *url, u8 **out, u32 *outlen) {
     if (outlen) *outlen = 0;
     if (!url) return 0;
     if (!nic_ok) {
-        if (!e1000_init()) { kprintf("[net] no e1000 network card found\n"); return 0; }
+        if (!nic_probe()) { kprintf("[net] no supported network card found\n"); return 0; }
     }
     if (!starts_ci(url, "http://")) return 0;
     p = url + 7;
@@ -577,7 +815,7 @@ int net_fetch(const char *url, u8 **out, u32 *outlen) {
 }
 
 /* ---------------- MAC address settings ---------------- */
-int net_init(void) { if (nic_ok) return 1; return e1000_init(); }
+int net_init(void) { if (nic_ok) return 1; return nic_probe(); }
 const char *net_mac_text(void) {
     static char b[20];
     if (!net_init()) return "no network card";
@@ -635,7 +873,7 @@ int net_dhcp(void) {
     u32 offer_ip = 0, server = 0, mask = 0xFFFFFF00u, gw = 0, dns = 0;
     u8 bcast[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
     if (dhcp_done) return 1;
-    if (!nic_ok && !e1000_init()) return 0;
+    if (!nic_ok && !nic_probe()) return 0;
     xid = random_u32();
     memset(d, 0, sizeof(d));
     d[0] = 1; d[1] = 1; d[2] = 6;
@@ -934,7 +1172,7 @@ const char *net_dns_text(void) {
     ksnprintf(b, sizeof(b), "%u.%u.%u.%u", (dns_ip >> 24) & 255, (dns_ip >> 16) & 255, (dns_ip >> 8) & 255, dns_ip & 255);
     return b;
 }
-const char *net_link_text(void) { return nic_ok ? "e1000" : "offline"; }
-const char *net_nic_name(void) { return "Intel e1000 (PCI)"; }
+const char *net_link_text(void) { return nic_ok ? (nic_kind == 2 ? "rtl8139" : nic_kind == 3 ? "virtio-net" : "e1000") : "offline"; }
+const char *net_nic_name(void) { return nic_kind == 2 ? "Realtek RTL8139 (PCI)" : nic_kind == 3 ? "Virtio network device (PCI)" : "Intel e1000 (PCI)"; }
 u32 net_resolve(const char *host) { return dns_resolve(host); }
 int net_http_get(const char *url, u8 **out, u32 *len) { return net_fetch(url, out, len); }

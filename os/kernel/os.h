@@ -364,6 +364,21 @@ const char *net_gw_text(void);
 const char *net_dns_text(void);
 /* cleared by main loop on app close */
 int script_close_app_hook(void);
+/* UI cursor (Ctrl+Alt+G enables it) */
+int ui_cursor_enabled(void);
+void ui_cursor_enable(void);
+void ui_hotkey_poll(void);
+void ui_cursor_draw(void);
+int ui_mouse_moved(void);
+/* Wi-Fi manager */
+void wifi_init(void);
+int wifi_manager(void);
+const char *wifi_status_line(void);
+const char *wifi_connected_ssid(void);
+int wifi_is_connected(void);
+void wifi_cli_status(void);
+void wifi_cli_list(void);
+void wifi_cli_off(void);
 
 #endif
 

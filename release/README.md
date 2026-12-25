@@ -118,7 +118,7 @@ commands, and 30 more example games and apps.
 | `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
 | `examples/` | Example `.rs` scripts, including the Blockverse voxel sandbox (`blockverse.rs`), the Neon Metro city game (`metro.rs`), Pong (`pong.rs`), a 3D Studio project (`world3d.rsp`) and the CityNet page (`web/metro_phone.html`). |
 | `extensions/` | An example extension (`extra.rsx`) with new commands. |
-| `RealOS.iso` | ROS (RealOS) 1.0.0 bootable ISO: boot manager with LiveCD and Installer, terminal, real e1000 Ethernet with DHCP, SSH and FTP servers, full screen editor, browser, USB drive with tone and notification box, DOS runner and RealScript examples. |
+| `RealOS.iso` | ROS (RealOS) 1.0.0 bootable ISO: boot manager with LiveCD and Installer, terminal, real Ethernet (e1000/e1000e/RTL8139/virtio-net) with DHCP, Wi-Fi manager, SSH and FTP servers, full screen editor, browser, USB drive with tone and notification box, DOS runner and RealScript examples. |
 | `RealOS-Guide.md` | ROS (RealOS) 1.0.0 guide: commands, network, SSH, FTP, drives, USB, RealScript limits. |
 | `RealScript-Release.zip` | All of these files in one zip. |
 
@@ -137,7 +137,10 @@ disk). ROS 1.0.0 has:
 - a terminal with many more commands than a normal terminal OS (`ctfile`,
   `ctfolder`, `dlfile`, `dlfolder`, `edit`, `startbrowser`, `switchdrive`,
   `netinfo`, `sshenable`, `startfileserver`, `dos start`, `realscript ... run`)
-- real Intel e1000 Ethernet with a real DHCP client. No Wi-Fi driver.
+- real Ethernet drivers (Intel e1000/e1000e, Realtek RTL8139, virtio-net) with a real DHCP client
+- Wi-Fi manager (`wifi`): 2.4 GHz/5 GHz scan list, arrow selection, password prompt, saved network; uses the real network link because QEMU has no Wi-Fi radio
+- software mouse cursor in full screen UI apps (RealScript apps, browser, editor, DOS); Ctrl+Alt+G enables it
+- RealScript Browser v2.1 with the ROS network portal, URL entry, search, bookmarks and local/http pages
 - a real SSH-2 server (`sshenable`) and a real FTP server (`startfileserver`)
 - a full screen text editor (`edit file.txt`) and browser (`startbrowser url`)
 - USB storage on drive D: with a tone and a notification box
@@ -145,7 +148,7 @@ disk). ROS 1.0.0 has:
 - the RealScript interpreter with all examples from this release copied into
   `/examples` at build time
 
-Limits: no Wi-Fi, RealScript 3D calls are not drawn in ROS (2D apps and games
+Limits: Wi-Fi is a virtual adapter over the real Ethernet link (no physical Wi-Fi radio driver), RealScript 3D calls are not drawn in ROS (2D apps and games
 run), DOS VGA graphics games do not run, USB storage is read only. See
 `RealOS-Guide.md` for the full list.
 

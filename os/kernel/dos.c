@@ -81,6 +81,8 @@ static void dos_draw(void) {
     }
     gfx_fill(192 + cur_x * 8, 184 + cur_y * 16 + 13, 8, 3, 0xAAAAAA);
     gfx_present();
+    ui_hotkey_poll();
+    ui_cursor_draw();
 }
 static int dos_getkey(int wait) {
     u16 mapped = 0;
@@ -786,7 +788,7 @@ int dos_run(const char *path_in) {
     gfx_target_screen(); gfx_noclip();
     while (!dos_exit && dos_steps < 60000000) {
         dos_step();
-        if ((dos_steps & 1023) == 0) { dos_draw(); input_frame_end(); }
+        if ((dos_steps & 1023) == 0 || ui_mouse_moved()) { dos_draw(); input_frame_end(); }
     }
     for (i = 0; i < 8; i++) if (files[i].used) dos_close(i);
     kfree(mem);

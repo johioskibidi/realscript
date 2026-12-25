@@ -25,8 +25,8 @@ static void welcome(void) {
     logline(84, 0x9FC2C8, b);
     term_print_col(">> [00:00:00.118] LINKING REAL HARDWARE INTERFACES & PERIPHERALS:", 0xDDEFF2);
     if (net_init()) {
-        ksnprintf(b, sizeof(b), "   [/dev/net_e1000] [CONNECTED] [MAC %s] [IP %s] [DHCP: %s]", net_mac_text(), net_ip_text(), cfg_get("net", "static"));
-    } else ksnprintf(b, sizeof(b), "   [/dev/net_e1000] [NOT FOUND] [NO ETHERNET CARD]");
+        ksnprintf(b, sizeof(b), "   [/dev/net_%s] [CONNECTED] [MAC %s] [IP %s] [DHCP: dhcp]", net_link_text(), net_mac_text(), net_ip_text());
+    } else ksnprintf(b, sizeof(b), "   [/dev/net] [NOT FOUND] [NO SUPPORTED NETWORK CARD]");
     term_print_col(b, 0x7FE6EA);
     if (ata_present()) ksnprintf(b, sizeof(b), "   [/dev/ide_ata] [CONNECTED] [%s] [%u MB]", ata_model(), ata_sectors() / 2048);
     else ksnprintf(b, sizeof(b), "   [/dev/ide_ata] [NONE] [LIVE CD USES RAM ONLY]");
@@ -44,7 +44,7 @@ static void welcome(void) {
     if (fs_installed) term_print_col("ROS is installed on the hard disk.", 0x6EE7A0);
     else term_print_col("LiveCD mode: ROS runs in RAM. Nothing on your disk is changed.", 0x6EE7A0);
     term_print("Type help for the command list. Apps: startdesktop, edit, startbrowser, realscript, dos.");
-    term_print_col("Network: netinfo | sshenable | startfileserver     Drives: drives | switchdrive D", 0x9FC2C8);
+    term_print_col("Network: netinfo | wifi | sshenable | startfileserver     Drives: drives | switchdrive D", 0x9FC2C8);
     term_print("");
 }
 
@@ -67,6 +67,7 @@ void kmain(void) {
     fs_init();
     kprintf("[os] bootdrv=%u installed=%d\n", bootinfo->bootdrv, fs_installed);
     if (net_init()) net_dhcp();
+    wifi_init();
     usb_init();
     bt_hw_poll();
     if (usb_msc_present()) fat_mount();

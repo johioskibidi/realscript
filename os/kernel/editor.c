@@ -62,9 +62,11 @@ static void ed_draw(void) {
     }
     gfx_fill(0, gfx_h - 34, gfx_w, 34, 0x0A1A22);
     gfx_fill(0, gfx_h - 34, gfx_w, 1, 0x1B3A44);
-    gfx_text(12, gfx_h - 26, "Ctrl+S: save    Esc: save and close    arrows: move    Enter: new line    Backspace: delete", 1, 0x9FC2C8);
+    gfx_text(12, gfx_h - 26, "Ctrl+S: save    Esc: save and close    arrows: move    Enter: new line    Backspace: delete    Ctrl+Alt+G: cursor", 1, 0x9FC2C8);
     if (toast_active()) toast_draw();
+    ui_hotkey_poll();
     gfx_present();
+    ui_cursor_draw();
 }
 void editor_open(const char *path) {
     u8 *data = NULL; u32 len = 0;
@@ -107,7 +109,10 @@ void editor_open(const char *path) {
             }
         }
         if (key_ctrl() && key_pressed("s")) ed_save();
-        if (changed || !drawn) { ebuf[elen] = 0; ed_draw(); input_frame_end(); drawn = 1; }
+        ui_hotkey_poll();
+        { int moved = ui_mouse_moved(); if (moved) changed = 1; }
+        if (changed || !drawn) { ebuf[elen] = 0; ed_draw(); drawn = 1; }
+        input_frame_end();
         if (!done) hlt();
     }
 }

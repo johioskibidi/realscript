@@ -40,11 +40,12 @@ Common commands:
 - `dlfile notes.txt`, `dlfolder games` — delete a file or a folder
 - `cat notes.txt` — show a text file
 - `edit notes.txt` — open the full screen text editor. Esc saves and closes.
-- `startbrowser /system/web/home.html` — open the full screen browser. Also `startbrowser http://example.com/` for a real web page.
+- `startbrowser /system/web/home.html` — open the full screen browser. Also `startbrowser http://example.com/` for a real web page. Without an argument it opens the RealOS network portal (`realscript://welcome.ros`).
+- `wifi` — open the Wi-Fi manager: scans 2.4 GHz and 5 GHz networks, select with the up/down arrow keys, Enter connects, password is asked for WPA2/WPA3 networks and saved. Also `wifi scan`, `wifi status`, `wifi off`.
 - `realscript /examples/snake.rs run` — run a RealScript app. UI apps close the terminal and draw full screen; Esc returns to the terminal.
 - `dos start example.exe` — run a DOS program from the current folder (use `cd dosgames` first). F12 exits.
 - `switchdrive D`, `switchdrive R` — switch between the R: RealOS drive and the D: USB drive
-- `netinfo` — show the real Ethernet card, MAC, IP, gateway and DNS
+- `netinfo` — show the real network card, MAC, IP, gateway, DNS and Wi-Fi state
 - `sshenable`, `sshdisable`, `sshstatus` — start, stop or check the SSH server
 - `startfileserver`, `stopfileserver`, `ftpstatus` — start or stop the FTP server
 - `install` — start the installer from the live terminal
@@ -67,16 +68,39 @@ device name, the volume label, the size and file system, the status, the
 throughput and the file count. Press Esc, [X] or DISMISS to close it. OPEN SHELL
 and BROWSE switch to drive D:, DIAGNOSTICS shows the USB info.
 
-## Network (real Ethernet + DHCP)
+## Network (real Ethernet + DHCP) and Wi-Fi manager
 
-- Driver: Intel e1000 wired network card (the QEMU default NIC). The driver is
-  real: packets go to the card and back.
+- Drivers: Intel e1000 and e1000e, Realtek RTL8139 and virtio-net PCI cards.
+  The drivers are real: packets go to the card and back. `netinfo` shows the
+  card in use. In QEMU use `-nic user,model=e1000`, `model=rtl8139` or
+  `model=virtio-net-pci` (any of these works with SSH and DHCP).
 - Address: a real DHCP client runs at boot. In QEMU user mode the IP is
   10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3. `netinfo` shows the live values.
-- **There is no Wi-Fi driver.** `wifi` in the terminal says so. QEMU has no
-  Wi-Fi radio either.
-- Browser: `startbrowser http://...` uses the real TCP stack and HTTP GET. HTTPS
-  is not supported.
+- **Wi-Fi:** type `wifi`. The Wi-Fi manager shows a scan list with 2.4 GHz and
+  5 GHz networks, channel, signal and security type. Use the up/down arrow keys
+  and press Enter. For WPA2/WPA3 networks ROS asks for the password (typed
+  characters show as `*`). After the connection the network name and password
+  are saved in `/system/config.cfg` (`wifi_ssid`, `wifi_password`, `wifi_band`,
+  `wifi_security`) and written to `/home/user/wifi.txt`. The settings are
+  loaded again at boot. `wifi scan`, `wifi status` and `wifi off` work from the
+  terminal and over SSH.
+- **Important limit:** QEMU has no emulated Wi-Fi radio. ROS uses a virtual
+  Wi-Fi adapter: the scan list and the saved network are real ROS settings,
+  and all traffic of the virtual Wi-Fi adapter goes over the real network link
+  (Ethernet NIC + DHCP). No physical Wi-Fi card driver is included.
+- Browser: `startbrowser` opens the RealScript Browser v2.1 window with the
+  ROS network portal, `[G]` URL entry, `[S]` search, `[B]` bookmarks, `[H]`
+  help, `[C]` reload and `[Q]`/Esc quit. Both keys and the mouse work for the
+  toolbar and the directory. `http://` pages use the real TCP stack and HTTP
+  GET. HTTPS is not supported. Local `.html` pages open from `fs`.
+
+## Mouse cursor in UI apps
+
+Full screen UI apps (RealScript apps and games, the browser, the text editor
+and the DOS runner) show a software mouse cursor. **Ctrl+Alt+G** enables the
+cursor in any of these apps. In QEMU, Ctrl+Alt+G is also the host keyboard
+grab release key, so the host may take the key first; the cursor is ON by
+default in every UI app.
 
 ## SSH
 
@@ -156,7 +180,7 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 
 ## Honest limits
 
-- **Wi-Fi:** not implemented. No Wi-Fi driver. Ethernet is real.
+- **Wi-Fi:** virtual Wi-Fi manager (scan, arrows, password, saved settings) over the real Ethernet link. No physical Wi-Fi radio driver; QEMU has no Wi-Fi device.
 - **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
   supported (PS/2 is used).
 - **Bluetooth:** only the legacy USB adapter check; pairing is not available.

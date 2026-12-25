@@ -156,6 +156,7 @@ void kbd_irq(void) {
                     else if (code == KM_TAB) kbuf_push('\t');
                     else if (code == KM_BACKSPACE) kbuf_push('\b');
                     else if (code == KM_ESCAPE) kbuf_push(27);
+                    else if (code == KM_LEFT || code == KM_RIGHT || code == KM_UP || code == KM_DOWN || code == KM_HOME || code == KM_END || code == KM_PAGEUP || code == KM_PAGEDOWN || code == KM_DELETE || code == KM_INSERT) kbuf_push(code);
                 } else kdown[code] = 0;
             }
         }
@@ -265,6 +266,35 @@ void input_frame_end(void) {
     for (i = 0; i < 512; i++) kpress[i] = 0;
     __asm__ volatile("pushl %0; popfl" : : "r"(fl));
 }
+
+/* ---------- ROS UI software cursor and Ctrl+Alt+G hotkey ---------- */
+static const u16 ui_cursor_bits[16] = {
+    0x8000, 0xC000, 0xE000, 0xF000, 0xF800, 0xFC00, 0xFE00, 0xFF00,
+    0xFF80, 0xFFC0, 0xFE00, 0xEC00, 0x8E00, 0x0700, 0x0300, 0x0100
+};
+static int ui_cursor_on = 1;
+static int ui_last_mx = -1, ui_last_my = -1;
+int ui_cursor_enabled(void) { return ui_cursor_on; }
+void ui_cursor_enable(void) { ui_cursor_on = 1; }
+void ui_hotkey_poll(void) {
+    if (key_pressed("g") && key_down("ctrl") && key_down("alt")) ui_cursor_on = 1;
+}
+int ui_mouse_moved(void) {
+    int x = mouse_x(), y = mouse_y();
+    if (x != ui_last_mx || y != ui_last_my) { ui_last_mx = x; ui_last_my = y; return 1; }
+    return 0;
+}
+void ui_cursor_draw(void) {
+    int x = mouse_x(), y = mouse_y(), r, c;
+    if (!ui_cursor_on) return;
+    gfx_noclip();
+    for (r = 0; r < 16; r++) for (c = 0; c < 16; c++) if (ui_cursor_bits[r] & (0x8000 >> c)) {
+        gfx_fill(x + c - 1, y + r, 3, 1, 0x000000);
+        gfx_fill(x + c, y + r - 1, 1, 3, 0x000000);
+    }
+    for (r = 0; r < 16; r++) for (c = 0; c < 16; c++) if (ui_cursor_bits[r] & (0x8000 >> c)) gfx_px(x + c, y + r, 0xFFFFFF);
+}
+
 int input_pending(void) { return kbuf_head != kbuf_tail; }
 
 void input_init(void) {

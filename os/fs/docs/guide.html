@@ -10,11 +10,12 @@
 <li>dlfile name.txt, dlfolder folder - delete a file or a folder</li>
 <li>cat notes.txt - show a text file</li>
 <li>edit notes.txt - edit a file in the full screen text editor (Esc saves and closes)</li>
-<li>startbrowser [url] - open the full screen browser with local pages or real http:// pages</li>
+<li>startbrowser [url] - open the RealScript Browser v2.1 with the ROS portal, local pages or real http:// pages</li>
+<li>wifi - open the Wi-Fi manager: 2.4 GHz and 5 GHz scan list, up/down arrows, Enter to connect, password prompt for WPA2/WPA3, settings saved</li>
 <li>realscript file.rs run - run a RealScript app; UI apps open full screen and close the terminal while they run</li>
 <li>dos start example.exe - run a DOS program from the current folder</li>
 <li>switchdrive D / switchdrive R - switch between the R: RealOS drive and the D: USB drive</li>
-<li>netinfo - show the real Ethernet card, IP, gateway and DNS</li>
+<li>netinfo - show the real network card, IP, gateway, DNS and Wi-Fi state</li>
 <li>sshenable, sshdisable, sshstatus - start, stop or check the real SSH server on port 22</li>
 <li>startfileserver, stopfileserver, ftpstatus - start or stop the real FTP server on port 21</li>
 <li>python hello.py - run a Python script in the terminal</li>
@@ -25,13 +26,14 @@
 <p>When a USB storage device is connected, ROS plays a tone and shows a USB notification box in the bottom right corner. The box tells you the drive letter, for example D:. Press Esc or click DISMISS to close the box.</p>
 <p>Type switchdrive D to use the USB drive, then ls and cat to read its files. The D: drive is read only. Type switchdrive R to go back to the RealOS drive.</p>
 <h2>Network</h2>
-<p>ROS 1.0.0 has a real Intel e1000 Ethernet driver and a real DHCP client. QEMU: add -nic user,model=e1000.</p>
+<p>ROS 1.0.0 has real Ethernet drivers (Intel e1000/e1000e, Realtek RTL8139, virtio-net) and a real DHCP client. QEMU: add -nic user,model=e1000 (or model=rtl8139 or model=virtio-net-pci).</p>
 <p>Type sshenable to start the SSH server. People on the same network can then connect to the terminal with: ssh user@ADDRESS</p>
 <p>Type startfileserver to start the FTP server. Press Enter on both questions for no user name and no password (anonymous). If you set only a password, ROS sets the user name to user.</p>
-<p>There is no Wi-Fi driver in ROS 1.0.0. The wifi command tells you this.</p>
+<p>Type wifi to open the Wi-Fi manager: scan list with 2.4 GHz and 5 GHz networks, select with the arrow keys, press Enter, type the password for WPA2/WPA3 networks. The network and password are saved in /system/config.cfg and /home/user/wifi.txt. QEMU has no Wi-Fi radio, so the virtual Wi-Fi adapter uses the real Ethernet link for traffic.</p>
+<p>Full screen UI apps (RealScript apps, browser, editor, DOS) show a mouse cursor. Press Ctrl+Alt+G to enable it.</p>
 <h2>RealScript</h2>
 <p>All examples from RealScript 1.15.4 are in /examples. Run a 2D app or game full screen with: realscript /examples/snake.rs run</p>
 <p>2D drawing works. The 3D drawing calls are accepted but ROS 1.0.0 has no 3D renderer yet, so 3D examples show only their text.</p>
 <h2>Limits</h2>
-<p>No Wi-Fi hardware driver. Ethernet is real. USB storage is read only (FAT12, FAT16, FAT32). The DOS runner supports text mode programs (COM and MZ EXE with a part of the 8086 instruction set); VGA graphics DOS games do not work. Python is a small subset. Sound is WAV only through an AC'97 card. Browser supports http:// only, no HTTPS.</p>
+<p>Wi-Fi is a virtual adapter over the real Ethernet link (no physical Wi-Fi radio driver). Ethernet is real. USB storage is read only (FAT12, FAT16, FAT32). The DOS runner supports text mode programs (COM and MZ EXE with a part of the 8086 instruction set); VGA graphics DOS games do not work. Python is a small subset. Sound is WAV only through an AC'97 card. Browser supports http:// only, no HTTPS.</p>
 </html>

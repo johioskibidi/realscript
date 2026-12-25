@@ -98,8 +98,10 @@ void ros_app_iteration(void) {
             gfx_text(14, y, line, 1, 0xFF8A8A); y += 18;
         }
     }
-    draw_fullscreen_status(title && title[0] ? title : "RealScript app", "Esc: close app and return to terminal");
+    draw_fullscreen_status(title && title[0] ? title : "RealScript app", "Esc: close app    Ctrl+Alt+G: cursor");
     if (toast_active()) toast_draw();
+    ui_hotkey_poll();
+    ui_cursor_draw();
     gfx_present();
     gfx_target_screen();
     input_frame_end();
