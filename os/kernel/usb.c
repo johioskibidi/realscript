@@ -1,4 +1,4 @@
-/* RealOS USB: UHCI host controller and a USB Bluetooth (HCI) adapter driver.
+/* ROS (RealOS) USB: UHCI host controller and a USB Bluetooth (HCI) adapter driver.
    Enumeration works in QEMU (tested with a USB keyboard). The Bluetooth part
    needs a real USB Bluetooth dongle passed to QEMU with -device usb-host.
    QEMU has no Bluetooth device of its own. */
@@ -258,6 +258,159 @@ void bt_hw_poll(void) {
     }
 }
 
+static int usb_enum_port(int port);
+static int msc_setup(int maxpkt, int ls);
+/* ---------------- USB mass storage (Bulk-Only Transport + SCSI) ---------------- */
+static void uint_delay(void);
+static int msc_present, msc_announced, msc_iface, msc_maxpkt, msc_ls;
+static int msc_ep_in, msc_ep_out, msc_mps_in = 64, msc_mps_out = 64;
+static int msc_tog_in, msc_tog_out;
+static u32 msc_tag = 0x12345678u, msc_sectors;
+static char msc_name[40] = "USB STORAGE";
+static int msc_last_result;
+
+static int msc_bulk(int ep, int in, void *data, int len) {
+    u8 *p = (u8 *)data;
+    int pos = 0;
+    int tgl = in ? msc_tog_in : msc_tog_out;
+    int mps = in ? msc_mps_in : msc_mps_out;
+    int guard = 0;
+    if (mps <= 0 || mps > 64) mps = 64;
+    while (pos < len) {
+        int chunk = len - pos, r = -2, tries;
+        if (chunk > mps) chunk = mps;
+        for (tries = 0; tries < 4000; tries++) {
+            r = usb_pkt(1, ep, in ? PID_IN : PID_OUT, tgl, p + pos, chunk, msc_ls, 12);
+            if (r == -1) { uint_delay(); continue; }   /* NAK: device is busy */
+            if (r == -2 && ++guard < 4000) { uint_delay(); continue; }
+            if (r < 0) return 0;
+            break;
+        }
+        if (r < 0) return 0;
+        pos += chunk;
+        tgl ^= 1;
+    }
+    if (in) msc_tog_in = tgl; else msc_tog_out = tgl;
+    return 1;
+}
+static void uint_delay(void) { int i; for (i = 0; i < 2000; i++) { __asm__ volatile("pause"); } }
+
+static int msc_cmd(const u8 *cdb, int cdblen, void *buf, int len, int dir_in) {
+    u8 cbw[31], csw[13];
+    int i;
+    memset(cbw, 0, 31);
+    memcpy(cbw, "USBC", 4);
+    msc_tag++;
+    cbw[4] = (u8)msc_tag; cbw[5] = (u8)(msc_tag >> 8); cbw[6] = (u8)(msc_tag >> 16); cbw[7] = (u8)(msc_tag >> 24);
+    cbw[8] = (u8)len; cbw[9] = (u8)(len >> 8); cbw[10] = (u8)(len >> 16); cbw[11] = (u8)(len >> 24);
+    cbw[12] = (u8)(dir_in ? 0x80 : 0);
+    cbw[13] = 0;
+    cbw[14] = (u8)cdblen;
+    memcpy(cbw + 15, cdb, (u32)cdblen);
+    msc_tog_in = 0; msc_tog_out = 0;
+    if (!msc_present && !msc_maxpkt) return 0;
+    if (!msc_bulk(msc_ep_out, 0, cbw, 31)) return 0;
+    if (len > 0) {
+        if (dir_in) { msc_tog_in = 1; if (!msc_bulk(msc_ep_in, 1, buf, len)) return 0; }
+        else { msc_tog_out = 1; if (!msc_bulk(msc_ep_out, 0, buf, len)) return 0; }
+    } else {
+        msc_tog_in = 1;
+    }
+    for (i = 0; i < 200; i++) {
+        if (msc_bulk(msc_ep_in, 1, csw, 13)) break;
+        uint_delay();
+    }
+    if (i >= 200) return 0;
+    if (csw[0] != 'U' || csw[1] != 'S' || csw[2] != 'B' || csw[3] != 'S') return 0;
+    msc_last_result = csw[12];
+    return (csw[12] == 0 || csw[12] == 1) ? 1 : 0;   /* 1 = leftover data is fine for INQUIRY */
+}
+
+static int msc_setup(int maxpkt, int ls) {
+    u8 cdb[16], buf[64];
+    u8 lun = 0;
+    int r, i;
+    msc_maxpkt = maxpkt; msc_ls = ls;
+    /* GET_MAX_LUN */
+    r = usb_ctrl(1, maxpkt, ls, 0xA1, 0xFE, 0, 0, 1, &lun);
+    (void)r;
+    /* TEST UNIT READY */
+    memset(cdb, 0, 16); cdb[0] = 0x00;
+    msc_cmd(cdb, 6, NULL, 0, 1);
+    sleep_ms(20);
+    /* INQUIRY */
+    memset(cdb, 0, 16); cdb[0] = 0x12; cdb[4] = 36;
+    memset(buf, 0, sizeof(buf));
+    if (!msc_cmd(cdb, 6, buf, 36, 1)) { kprintf("[usb] MSC INQUIRY failed\n"); return 0; }
+    for (i = 0; i < 16; i++) msc_name[i] = buf[8 + i];
+    msc_name[16] = ' ';
+    for (i = 0; i < 16; i++) msc_name[17 + i] = buf[16 + i];
+    msc_name[33] = 0;
+    for (i = 32; i > 0 && msc_name[i] == ' '; i--) msc_name[i] = 0;
+    for (i = 0; i < 16 && (msc_name[i] == ' ' || msc_name[i] == 0); ) { /* trim leading spaces */ 
+        if (msc_name[i] == ' ') { int k; for (k = i; k < 33; k++) msc_name[k] = msc_name[k + 1]; } else break;
+    }
+    if (!msc_name[0]) strcpy(msc_name, "USB STORAGE");
+    /* READ CAPACITY (10) */
+    memset(cdb, 0, 16); cdb[0] = 0x25;
+    memset(buf, 0, sizeof(buf));
+    if (!msc_cmd(cdb, 10, buf, 8, 1)) { kprintf("[usb] MSC READ CAPACITY failed\n"); return 0; }
+    {
+        u32 last = ((u32)buf[0] << 24) | ((u32)buf[1] << 16) | ((u32)buf[2] << 8) | buf[3];
+        u32 bs = ((u32)buf[4] << 24) | ((u32)buf[5] << 16) | ((u32)buf[6] << 8) | buf[7];
+        msc_sectors = last + 1;
+        if (bs && bs != 512) { kprintf("[usb] MSC block size %u unsupported\n", bs); msc_sectors = 0; return 0; }
+        if (msc_sectors == 0) return 0;
+    }
+    /* Read sector 0 to check that the drive answers */
+    memset(cdb, 0, 16); cdb[0] = 0x28; cdb[8] = 1;
+    {
+        u8 sec0[512];
+        memset(sec0, 0, sizeof(sec0));
+        if (!msc_cmd(cdb, 10, sec0, 512, 1)) { kprintf("[usb] MSC READ(10) failed\n"); return 0; }
+    }
+    msc_present = 1;
+    kprintf("[usb] mass storage: %s, %u sectors\n", msc_name, msc_sectors);
+    return 1;
+}
+
+int usb_msc_present(void) { return msc_present; }
+const char *usb_msc_name(void) { return msc_name; }
+u32 usb_msc_sectors(void) { return msc_sectors; }
+int usb_msc_read(u32 lba, void *buf, u32 count) {
+    u32 i;
+    u8 *p = (u8 *)buf;
+    u8 cdb[16];
+    if (!msc_present) return 0;
+    for (i = 0; i < count; i++) {
+        u32 l = lba + i;
+        memset(cdb, 0, 16);
+        cdb[0] = 0x28;
+        cdb[2] = (u8)(l >> 24); cdb[3] = (u8)(l >> 16); cdb[4] = (u8)(l >> 8); cdb[5] = (u8)l;
+        cdb[7] = 0; cdb[8] = 1;
+        if (!msc_cmd(cdb, 10, p + (u32)i * 512, 512, 1)) return 0;
+    }
+    return 1;
+}
+
+/* Check the UHCI ports for a newly connected device. Returns 1 when a new
+   USB storage device is ready to use. */
+int usb_poll_hotplug(void) {
+    int port;
+    if (!uhci_ok) return 0;
+    for (port = 0; port < 2; port++) {
+        u16 reg = (u16)(uhci_io + 0x10 + port * 2);
+        u16 s = inw(reg);
+        if ((s & 0x0003) == 0x0003) {          /* connected and connect status changed */
+            outw(reg, 0x0002);                 /* clear the change bit */
+            msc_present = 0; msc_announced = 0;
+            usb_enum_port(port);
+            if (msc_present && !msc_announced) { msc_announced = 1; return 1; }
+        }
+    }
+    return 0;
+}
+
 /* ---------------- port probe and enumeration ---------------- */
 static int usb_enum_port(int port) {
     u16 reg = (u16)(uhci_io + 0x10 + port * 2);
@@ -320,14 +473,25 @@ static int usb_enum_port(int port) {
     cfg_val = (u16)(cfg[5] | (cfg[6] << 8));
 
     /* Find a Bluetooth interface: class 0xE0, subclass 0x01, protocol 0x01 */
-    in_bt = 0; bt_if = 0;
+    in_bt = 0; bt_if = 0; msc_iface = 0;
     ep_evt = 0; ep_in = 0; ep_out = 0;
+    msc_ep_in = 0; msc_ep_out = 0; msc_mps_in = 64; msc_mps_out = 64;
     for (off = 0; off + 1 < total; ) {
         int bl = cfg[off], bt = cfg[off + 1];
         if (bl < 2 || off + bl > total) break;
         if (bt == 4 && bl >= 9) {                   /* interface */
             in_bt = (cfg[off + 5] == 0xE0 && cfg[off + 6] == 0x01 && cfg[off + 7] == 0x01);
             if (in_bt) { bt_if = 1; kprintf("[usb] Bluetooth interface found\n"); }
+            if (cfg[off + 5] == 0x08 && cfg[off + 6] == 0x06 && cfg[off + 7] == 0x50) {
+                msc_iface = 1; kprintf("[usb] mass storage interface found\n");
+            }
+        }
+        if (bt == 5 && bl >= 7 && msc_iface) {      /* endpoint of the mass storage interface */
+            int epa = cfg[off + 2], attr = cfg[off + 3] & 3;
+            int mps = cfg[off + 4] | ((cfg[off + 5] & 7) << 8);
+            if (mps <= 0) mps = 64;
+            if (attr == 2 && (epa & 0x80)) { msc_ep_in = epa & 15; msc_mps_in = mps; }
+            if (attr == 2 && !(epa & 0x80)) { msc_ep_out = epa & 15; msc_mps_out = mps; }
         }
         if (bt == 5 && bl >= 7 && in_bt) {          /* endpoint of the Bluetooth interface */
             int epa = cfg[off + 2], attr = cfg[off + 3] & 3;
@@ -350,6 +514,11 @@ static int usb_enum_port(int port) {
         dev_maxpkt = maxpkt;
         dev_ls = ls;
         bt_hci_setup();
+    }
+    if (msc_iface && msc_ep_in && msc_ep_out) {
+        dev_maxpkt = maxpkt;
+        dev_ls = ls;
+        msc_setup(maxpkt, ls);
     }
     return 1;
 }

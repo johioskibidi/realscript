@@ -1,4 +1,4 @@
-/* RealOS network: Intel e1000 NIC, ARP, IPv4, UDP/DNS and a small TCP/HTTP client.
+/* ROS (RealOS) network: Intel e1000 NIC, ARP, IPv4, UDP/DNS and a small TCP/HTTP client.
    Works with QEMU user-mode networking (static address 10.0.2.15, gateway 10.0.2.2). */
 #include "os.h"
 
@@ -480,7 +480,7 @@ int net_fetch(const char *url, u8 **out, u32 *outlen) {
         if (!connected) { kprintf("[net] connect to %x:%d failed\n", ip, port); return 0; }
     }
     /* HTTP request */
-    rlen = ksnprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: RealOS\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, host);
+    rlen = ksnprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: ROS-RealOS/1.0.0\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, host);
     if (rlen <= 0 || rlen > 500) return 0;
     tcp_send(tcp_peer_port, tcp_my_seq, tcp_peer_seq, 0x18, (const u8 *)req, rlen);
     tcp_my_seq += (u32)rlen;
@@ -603,3 +603,338 @@ int net_mac_set(const char *spec) {
     (void)i;
     return 1;
 }
+/* ================= ROS 1.0.0 additions: DHCP, TCP server/client, helpers ================= */
+static u32 netmask_ip = 0xFFFFFF00u;
+
+static int raw_send_udp(const u8 *dmac, u32 sip, u32 dip, u16 sport, u16 dport, const u8 *data, int len) {
+    u8 fr[1600];
+    u8 *ip, *udp;
+    if (len < 0 || 14 + 20 + 8 + len > 1600) return 0;
+    memcpy(fr, dmac, 6); memcpy(fr + 6, mac, 6); put16(fr + 12, 0x0800);
+    ip = fr + 14;
+    ip[0] = 0x45; ip[1] = 0;
+    put16(ip + 2, (u16)(20 + 8 + len));
+    put16(ip + 4, ++ip_id);
+    put16(ip + 6, 0);
+    ip[8] = 64; ip[9] = 17;
+    put16(ip + 10, 0);
+    put32(ip + 12, sip); put32(ip + 16, dip);
+    put16(ip + 10, csum16(ip, 20));
+    udp = ip + 20;
+    put16(udp, sport); put16(udp + 2, dport); put16(udp + 4, (u16)(8 + len)); put16(udp + 6, 0);
+    memcpy(udp + 8, data, (u32)len);
+    return nic_send(fr, 14 + 20 + 8 + len);
+}
+
+/* Real DHCP client. Falls back to the QEMU user-mode defaults when no server answers. */
+static int dhcp_done;
+int net_dhcp(void) {
+    u8 d[320], fr[2048];
+    u32 xid;
+    int n, i, tries, got = 0, msg = 0;
+    u32 offer_ip = 0, server = 0, mask = 0xFFFFFF00u, gw = 0, dns = 0;
+    u8 bcast[6] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+    if (dhcp_done) return 1;
+    if (!nic_ok && !e1000_init()) return 0;
+    xid = random_u32();
+    memset(d, 0, sizeof(d));
+    d[0] = 1; d[1] = 1; d[2] = 6;
+    put32(d + 4, xid);
+    put16(d + 10, 0x8000);            /* broadcast flag */
+    memcpy(d + 28, mac, 6);
+    put32(d + 236, 0x63825363u);
+    n = 240;
+    d[n++] = 53; d[n++] = 1; d[n++] = 1;      /* DHCP Discover */
+    d[n++] = 55; d[n++] = 3; d[n++] = 1; d[n++] = 3; d[n++] = 6;
+    d[n++] = 255;
+    for (tries = 0; tries < 3 && !got; tries++) {
+        u32 end = g_ticks_100 + 80;
+        raw_send_udp(bcast, 0, 0xFFFFFFFFu, 68, 67, d, n);
+        while ((i32)(g_ticks_100 - end) < 0 && !got) {
+            while (nic_poll(fr, &i)) {
+                u8 *ip, *udp;
+                int ihl;
+                if (i < 14 + 20 + 8 + 240 || get16(fr + 12) != 0x0800) continue;
+                ip = fr + 14;
+                if (ip[9] != 17) continue;
+                ihl = (ip[0] & 15) * 4;
+                udp = ip + ihl;
+                if (get16(udp) != 67 || get16(udp + 2) != 68) continue;
+                if (get32(udp + 8 + 236) != 0x63825363u) continue;
+                if (get32(udp + 8 + 4) != xid) continue;
+                offer_ip = get32(udp + 8 + 16);
+                {
+                    u8 *o = udp + 8 + 240;
+                    int olen = get16(udp + 4) - 8 - 240;
+                    while (olen > 0 && *o != 255) {
+                        u8 code = *o++, l = *o++;
+                        if (code == 0) continue;
+                        if (olen < l + 1) break;
+                        if (code == 53 && l >= 1) msg = o[0];
+                        else if (code == 54 && l >= 4) server = get32(o);
+                        else if (code == 1 && l >= 4) mask = get32(o);
+                        else if (code == 3 && l >= 4) gw = get32(o);
+                        else if (code == 6 && l >= 4) dns = get32(o);
+                        o += l; olen -= l + 1;
+                    }
+                }
+                if (msg == 2 || msg == 5) { got = 1; break; }
+            }
+            if (!got) hlt();
+        }
+    }
+    if (got && offer_ip) {
+        /* DHCP Request */
+        n = 240;
+        d[n++] = 53; d[n++] = 1; d[n++] = 3;
+        d[n++] = 50; d[n++] = 4; put32(d + n, offer_ip); n += 4;
+        if (server) { d[n++] = 54; d[n++] = 4; put32(d + n, server); n += 4; }
+        d[n++] = 255;
+        got = 0; msg = 0;
+        for (tries = 0; tries < 3 && !got; tries++) {
+            u32 end = g_ticks_100 + 80;
+            raw_send_udp(bcast, 0, 0xFFFFFFFFu, 68, 67, d, n);
+            while ((i32)(g_ticks_100 - end) < 0 && !got) {
+                while (nic_poll(fr, &i)) {
+                    u8 *ip, *udp;
+                    int ihl, olen;
+                    u8 *o;
+                    if (i < 14 + 20 + 8 + 240 || get16(fr + 12) != 0x0800) continue;
+                    ip = fr + 14;
+                    if (ip[9] != 17) continue;
+                    ihl = (ip[0] & 15) * 4;
+                    udp = ip + ihl;
+                    if (get16(udp) != 67 || get16(udp + 2) != 68) continue;
+                    if (get32(udp + 8 + 4) != xid) continue;
+                    o = udp + 8 + 240;
+                    olen = get16(udp + 4) - 8 - 240;
+                    while (olen > 0 && *o != 255) {
+                        u8 code = *o++, l = *o++;
+                        if (code == 0) continue;
+                        if (olen < l + 1) break;
+                        if (code == 53 && l >= 1) msg = o[0];
+                        else if (code == 1 && l >= 4) mask = get32(o);
+                        else if (code == 3 && l >= 4) gw = get32(o);
+                        else if (code == 6 && l >= 4) dns = get32(o);
+                        o += l; olen -= l + 1;
+                    }
+                    if (msg == 5) { got = 1; break; }
+                }
+                if (!got) hlt();
+            }
+        }
+        if (got) {
+            my_ip = offer_ip;
+            netmask_ip = mask ? mask : 0xFFFFFF00u;
+            gw_ip = gw ? gw : ((offer_ip & netmask_ip) | 1u);
+            dns_ip = dns ? dns : gw_ip;
+            kprintf("[net] DHCP ip=%x gw=%x dns=%x\n", my_ip, gw_ip, dns_ip);
+            dhcp_done = 1;
+            return 1;
+        }
+    }
+    kprintf("[net] DHCP: no answer, using the built-in address\n");
+    return 0;
+}
+
+/* ---------------- TCP server / client connections ---------------- */
+#define NTC 12
+struct TConn {
+    int state;              /* 0 free, 1 syn sent, 2 syn received, 3 established, 4 remote closed */
+    u32 rip;
+    u16 rport, lport;
+    u32 snd_nxt, rcv_nxt;
+    u8 rx[8192];
+    int rx_head, rx_len;
+};
+static struct TConn tc[NTC];
+static int tc_ports[8];
+
+static int tcp_find(int port) {
+    int i;
+    for (i = 0; i < 8; i++) if (tc_ports[i] == port) return 1;
+    return 0;
+}
+int tcp_listen(int port) {
+    int i;
+    for (i = 0; i < 8; i++) if (tc_ports[i] == port) return 1;
+    for (i = 0; i < 8; i++) if (tc_ports[i] == 0) { tc_ports[i] = port; return 1; }
+    return 0;
+}
+void tcp_unlisten(int port) {
+    int i;
+    for (i = 0; i < 8; i++) if (tc_ports[i] == port) tc_ports[i] = 0;
+}
+static int conn_send(int idx, u32 seq, u32 ack, u8 flags, const u8 *data, int len) {
+    u8 t[1500];
+    struct TConn *c = &tc[idx];
+    if (len < 0) len = 0;
+    if (len > 1400) len = 1400;
+    put16(t, c->lport); put16(t + 2, c->rport);
+    put32(t + 4, seq); put32(t + 8, ack);
+    t[12] = 0x50; t[13] = flags;
+    put16(t + 14, 16384);
+    put16(t + 16, 0); put16(t + 18, 0);
+    if (len) memcpy(t + 20, data, (u32)len);
+    put16(t + 16, csum_tcp(my_ip, c->rip, t, 20 + len));
+    return send_ip(c->rip, 6, t, 20 + len);
+}
+int tcp_conn_state(int c) { if (c < 0 || c >= NTC) return 0; return tc[c].state; }
+int tcp_avail(int c) { if (c < 0 || c >= NTC) return 0; return tc[c].rx_len; }
+int tcp_read(int c, void *buf, int max) {
+    struct TConn *k;
+    int n = 0;
+    u8 *out = (u8 *)buf;
+    if (c < 0 || c >= NTC || max <= 0) return 0;
+    k = &tc[c];
+    while (n < max && k->rx_len > 0) {
+        out[n++] = k->rx[k->rx_head];
+        k->rx_head = (k->rx_head + 1) & 8191;
+        k->rx_len--;
+    }
+    return n;
+}
+int tcp_write(int c, const void *data, int len) {
+    struct TConn *k;
+    const u8 *p = (const u8 *)data;
+    int off = 0;
+    if (c < 0 || c >= NTC || len < 0) return 0;
+    k = &tc[c];
+    if (k->state != 3 && k->state != 4) return 0;
+    while (off < len) {
+        int chunk = len - off;
+        if (chunk > 1400) chunk = 1400;
+        conn_send(c, k->snd_nxt, k->rcv_nxt, 0x18, p + off, chunk);
+        k->snd_nxt += (u32)chunk;
+        off += chunk;
+    }
+    return off;
+}
+void tcp_close(int c) {
+    struct TConn *k;
+    if (c < 0 || c >= NTC) return;
+    k = &tc[c];
+    if (k->state) {
+        conn_send(c, k->snd_nxt, k->rcv_nxt, 0x11, NULL, 0);
+        k->snd_nxt++;
+    }
+    k->state = 0; k->rx_len = 0; k->rx_head = 0;
+}
+int tcp_connect(u32 ip, u16 port) {
+    int i, idx = -1;
+    for (i = 0; i < NTC; i++) if (!tc[i].state) { idx = i; break; }
+    if (idx < 0) return -1;
+    memset(&tc[idx], 0, sizeof(tc[idx]));
+    tc[idx].state = 1;
+    tc[idx].rip = ip;
+    tc[idx].rport = port;
+    tc[idx].lport = (u16)(42000 + idx * 13 + (random_u32() & 7));
+    tc[idx].snd_nxt = random_u32() & 0x7FFFFFFF;
+    tc[idx].rcv_nxt = 0;
+    conn_send(idx, tc[idx].snd_nxt, 0, 0x02, NULL, 0);
+    tc[idx].snd_nxt++;
+    return idx;
+}
+
+/* Process all incoming TCP segments. Call this often from the main loop. */
+void net_poll(void) {
+    u8 fr[2048];
+    int fl;
+    if (!nic_ok) return;
+    while (nic_poll(fr, &fl)) {
+        u8 *ip, *t;
+        int ihl, thl, dlen, i, idx = -1;
+        u16 sport, dport;
+        u32 seq, ack, sip, dip;
+        u8 flags;
+        arp_learn(fr, fl);
+        if (fl < 14 + 20 + 20 || get16(fr + 12) != 0x0800) continue;
+        ip = fr + 14;
+        if (ip[9] != 6) continue;
+        ihl = (ip[0] & 15) * 4;
+        if (fl < 14 + ihl + 20) continue;
+        sip = get32(ip + 12); dip = get32(ip + 16);
+        if (dip != my_ip) continue;
+        t = ip + ihl;
+        sport = get16(t); dport = get16(t + 2);
+        seq = get32(t + 4); ack = get32(t + 8);
+        flags = t[13];
+        thl = (t[12] >> 4) * 4;
+        dlen = (int)get16(ip + 2) - ihl - thl;
+        if (dlen < 0) dlen = 0;
+        if (14 + ihl + thl + dlen > fl) dlen = fl - 14 - ihl - thl;
+        for (i = 0; i < NTC; i++) {
+            if (tc[i].state && tc[i].rip == sip && tc[i].rport == sport && tc[i].lport == dport) { idx = i; break; }
+        }
+        if (idx < 0) {
+            if ((flags & 0x02) && !(flags & 0x10) && tcp_find(dport)) {
+                for (i = 0; i < NTC; i++) if (!tc[i].state) { idx = i; break; }
+                if (idx >= 0) {
+                    memset(&tc[idx], 0, sizeof(tc[idx]));
+                    tc[idx].rip = sip; tc[idx].rport = sport; tc[idx].lport = dport;
+                    tc[idx].rcv_nxt = seq + 1;
+                    tc[idx].snd_nxt = random_u32() & 0x7FFFFFFF;
+                    tc[idx].state = 2;
+                    conn_send(idx, tc[idx].snd_nxt, tc[idx].rcv_nxt, 0x12, NULL, 0);
+                    tc[idx].snd_nxt++;
+                    kprintf("[net] SYN on port %u from %x\n", dport, sip);
+                }
+            }
+            continue;
+        }
+        if (flags & 0x04) { tc[idx].state = 0; tc[idx].rx_len = 0; continue; }
+        if (tc[idx].state == 2) {
+            if ((flags & 0x10) && ack == tc[idx].snd_nxt) tc[idx].state = 3;
+            continue;
+        }
+        if (tc[idx].state == 3 || tc[idx].state == 4) {
+            if (dlen > 0) {
+                if (seq == tc[idx].rcv_nxt) {
+                    int k;
+                    for (k = 0; k < dlen; k++) {
+                        if (tc[idx].rx_len < 8192) {
+                            int tail = (tc[idx].rx_head + tc[idx].rx_len) & 8191;
+                            tc[idx].rx[tail] = t[thl + k];
+                            tc[idx].rx_len++;
+                        }
+                    }
+                    tc[idx].rcv_nxt += (u32)dlen;
+                }
+                conn_send(idx, tc[idx].snd_nxt, tc[idx].rcv_nxt, 0x10, NULL, 0);
+            }
+            if (flags & 0x01) {
+                tc[idx].rcv_nxt++;
+                conn_send(idx, tc[idx].snd_nxt, tc[idx].rcv_nxt, 0x10, NULL, 0);
+                tc[idx].state = 4;
+            }
+        }
+    }
+}
+int tcp_accept(int port) {
+    int i;
+    for (i = 0; i < NTC; i++) if (tc[i].state == 3 && tc[i].lport == (u16)port) return i;
+    return -1;
+}
+
+/* ---------------- helpers for the terminal, SSH, FTP and browser ---------------- */
+u32 net_my_ip(void) { net_init(); return my_ip; }
+const char *net_ip_text(void) {
+    static char b[20];
+    if (!nic_ok) return "offline";
+    ksnprintf(b, sizeof(b), "%u.%u.%u.%u", (my_ip >> 24) & 255, (my_ip >> 16) & 255, (my_ip >> 8) & 255, my_ip & 255);
+    return b;
+}
+const char *net_gw_text(void) {
+    static char b[20];
+    ksnprintf(b, sizeof(b), "%u.%u.%u.%u", (gw_ip >> 24) & 255, (gw_ip >> 16) & 255, (gw_ip >> 8) & 255, gw_ip & 255);
+    return b;
+}
+const char *net_dns_text(void) {
+    static char b[20];
+    ksnprintf(b, sizeof(b), "%u.%u.%u.%u", (dns_ip >> 24) & 255, (dns_ip >> 16) & 255, (dns_ip >> 8) & 255, dns_ip & 255);
+    return b;
+}
+const char *net_link_text(void) { return nic_ok ? "e1000" : "offline"; }
+const char *net_nic_name(void) { return "Intel e1000 (PCI)"; }
+u32 net_resolve(const char *host) { return dns_resolve(host); }
+int net_http_get(const char *url, u8 **out, u32 *len) { return net_fetch(url, out, len); }

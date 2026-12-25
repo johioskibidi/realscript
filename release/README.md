@@ -118,7 +118,36 @@ commands, and 30 more example games and apps.
 | `RealScript-Guide.md` | The full guide: every command, pages, 2D and 3D games, Studio, extensions. |
 | `examples/` | Example `.rs` scripts, including the Blockverse voxel sandbox (`blockverse.rs`), the Neon Metro city game (`metro.rs`), Pong (`pong.rs`), a 3D Studio project (`world3d.rsp`) and the CityNet page (`web/metro_phone.html`). |
 | `extensions/` | An example extension (`extra.rsx`) with new commands. |
+| `RealOS.iso` | ROS (RealOS) 1.0.0 bootable ISO: boot manager with LiveCD and Installer, terminal, real e1000 Ethernet with DHCP, SSH and FTP servers, full screen editor, browser, USB drive with tone and notification box, DOS runner and RealScript examples. |
+| `RealOS-Guide.md` | ROS (RealOS) 1.0.0 guide: commands, network, SSH, FTP, drives, USB, RealScript limits. |
 | `RealScript-Release.zip` | All of these files in one zip. |
+
+## ROS (RealOS) 1.0.0
+
+The folder also has `RealOS.iso`, a small operating system with its own boot
+manager, kernel, file system and apps. Start it in QEMU:
+
+```
+qemu-system-x86_64 -m 128 -cdrom RealOS.iso -nic user,model=e1000
+```
+
+The boot manager offers LiveCD (runs in RAM) and Installer (writes to the hard
+disk). ROS 1.0.0 has:
+
+- a terminal with many more commands than a normal terminal OS (`ctfile`,
+  `ctfolder`, `dlfile`, `dlfolder`, `edit`, `startbrowser`, `switchdrive`,
+  `netinfo`, `sshenable`, `startfileserver`, `dos start`, `realscript ... run`)
+- real Intel e1000 Ethernet with a real DHCP client. No Wi-Fi driver.
+- a real SSH-2 server (`sshenable`) and a real FTP server (`startfileserver`)
+- a full screen text editor (`edit file.txt`) and browser (`startbrowser url`)
+- USB storage on drive D: with a tone and a notification box
+- a DOS text mode runner (`dos start example.exe`)
+- the RealScript interpreter with all examples from this release copied into
+  `/examples` at build time
+
+Limits: no Wi-Fi, RealScript 3D calls are not drawn in ROS (2D apps and games
+run), DOS VGA graphics games do not run, USB storage is read only. See
+`RealOS-Guide.md` for the full list.
 
 ## Quick start (Windows)
 

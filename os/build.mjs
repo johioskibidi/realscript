@@ -11,7 +11,7 @@ fs.mkdirSync(B, { recursive: true });
 
 const STAGE2_SECTORS = 16;
 const KERNEL_LBA = 32;
-const FS_LBA = 1024;
+const FS_LBA = 1536;
 const FLOPPY_SIZE = 1440 * 1024;
 
 function run(cmd, args, opts = {}) {
@@ -26,7 +26,10 @@ function run(cmd, args, opts = {}) {
 function clang(args) { run('clang', args); }
 const ZIG_CANDIDATES = [process.env.ZIG, 'C:/Users/laffar/AppData/Local/Temp/zigfix/zig-windows-x86_64-0.13.0/zig.exe', '/tmp/zigfix/zig-windows-x86_64-0.13.0/zig.exe', 'zig'].filter(Boolean);
 const ZIG = ZIG_CANDIDATES.find(p => { try { execFileSync(p, ['version'], {stdio: 'pipe'}); return true; } catch (e) { return false; } });
-function link(args) { run(ZIG, ['ld.lld', ...args]); }
+function link(args) {
+  if (ZIG) { run(ZIG, ['ld.lld', ...args]); return; }
+  run('ld.lld', ['--image-base=0', ...args]);
+}
 function objcopy(args) { run('llvm-objcopy', args); }
 
 function packFs(rootDir) {
@@ -98,12 +101,12 @@ function makeIso(floppy, isoPath) {
   const total = IMG + imgSectors;
   const iso = Buffer.alloc(total * 2048);
   const readme = Buffer.from(
-    'RealOS 1.0\r\n' +
-    '==========\r\n\r\n' +
-    'This disc starts RealOS in live mode and can install RealOS to a hard disk.\r\n' +
+    'ROS (RealOS) 1.0.0\r\n' +
+    '==================\r\n\r\n' +
+    'This disc starts ROS (RealOS) in live mode and can install ROS to a hard disk.\r\n' +
     '1. Start the computer from this CD.\r\n' +
-    '2. Pick "Start RealOS Live" or "Install RealOS".\r\n' +
-    '3. RealOS installs its own boot loader to the hard disk. It does not use Linux.\r\n\r\n' +
+    '2. Pick "ROS (RealOS) v1.0.0 LiveCD" or "ROS (RealOS) v1.0.0 Installer".\r\n' +
+    '3. ROS installs its own boot loader to the hard disk. It does not use Linux.\r\n\r\n' +
     'The REALOS.IMG file is the boot image of the CD.\r\n', 'ascii');
 
   // Root directory
@@ -144,7 +147,7 @@ function makeIso(floppy, isoPath) {
   // Primary volume descriptor
   const pvd = iso.subarray(PVD * 2048, PVD * 2048 + 2048);
   pvd[0] = 1; pvd.write('CD001', 1); pvd[6] = 1;
-  pvd.fill(0x20, 8, 40); pvd.write('REALOS', 8);
+  pvd.fill(0x20, 8, 40); pvd.write('ROS_REALOS', 8);
   pvd.fill(0x20, 40, 72); pvd.write('REALOS', 40);
   both32(pvd, 80, total);
   both16(pvd, 120, 1); both16(pvd, 124, 1); both16(pvd, 128, 2048);
@@ -155,7 +158,7 @@ function makeIso(floppy, isoPath) {
   pvd.fill(0x20, 190, 318);
   pvd.fill(0x20, 318, 446);
   pvd.fill(0x20, 446, 574); pvd.write('REALOS', 446);
-  pvd.fill(0x20, 574, 702); pvd.write('REALOS ISO BUILDER', 574);
+  pvd.fill(0x20, 574, 702); pvd.write('ROS REALOS ISO BUILDER', 574);
   pvd.fill(0x20, 702, 813);
   pvd.write('2026121912000000', 813, 'ascii'); pvd[829] = 0;
   pvd.write('2026121912000000', 830, 'ascii'); pvd[846] = 0;
@@ -177,7 +180,45 @@ function makeIso(floppy, isoPath) {
 }
 
 /* ---------------- build steps ---------------- */
-const fsBlob = packFs(path.join(OS, 'fs'));
+// ---- Build the ROS filesystem image: copy os/fs and add the current RealScript examples ----
+const stage = path.join(B, 'fs');
+fs.rmSync(stage, { recursive: true, force: true });
+fs.cpSync(path.join(OS, 'fs'), stage, { recursive: true });
+let rsver = '1.15.4';
+try {
+  const m = fs.readFileSync(path.join(ROOT, 'release', 'README.md'), 'utf8').match(/#\s*RealScript\s+([0-9]+\.[0-9]+\.[0-9]+)/);
+  if (m) rsver = m[1];
+} catch (e) {}
+const exOut = path.join(stage, 'examples');
+fs.mkdirSync(exOut, { recursive: true });
+const exSrc = path.join(ROOT, 'release', 'examples');
+if (fs.existsSync(exSrc)) {
+  for (const f of fs.readdirSync(exSrc)) {
+    const full = path.join(exSrc, f);
+    let st; try { st = fs.statSync(full); } catch (e) { continue; }
+    if (!st.isFile() || !f.endsWith('.rs') || st.size > 120000) continue;
+    fs.copyFileSync(full, path.join(exOut, f));
+  }
+}
+fs.writeFileSync(path.join(stage, 'system', 'version'), 'ROS (RealOS) 1.0.0\nRealScript ' + rsver + '\n');
+fs.writeFileSync(path.join(stage, 'system', 'config.cfg'), 'user=user\nautostart=0\nrsver=' + rsver + '\nnet=dhcp\n');
+// A small DOS example program: prints a message, waits for a key, exits.
+{
+  const msg = Buffer.from('Hello from DOS on ROS (RealOS)!\r\nThis is example.exe running with: dos start example.exe\r\nPress any key to exit.\r\n$', 'ascii');
+  const code = Buffer.concat([Buffer.from([0xBA, 0x10, 0x00, 0xB4, 0x09, 0xCD, 0x21, 0xB4, 0x01, 0xCD, 0x21, 0xB8, 0x00, 0x4C, 0xCD, 0x21]), msg]);
+  const hdr = Buffer.alloc(32);
+  const total = 32 + code.length;
+  const pages = Math.ceil(total / 512), last = total % 512;
+  hdr.write('MZ', 0, 'ascii');
+  hdr.writeUInt16LE(last, 2); hdr.writeUInt16LE(pages, 4); hdr.writeUInt16LE(0, 6); hdr.writeUInt16LE(2, 8);
+  hdr.writeUInt16LE(0x10, 10); hdr.writeUInt16LE(0x1000, 12); hdr.writeUInt16LE(0, 14); hdr.writeUInt16LE(0xFFFE, 16);
+  hdr.writeUInt16LE(0, 18); hdr.writeUInt16LE(0, 20); hdr.writeUInt16LE(0, 22); hdr.writeUInt16LE(0x1C, 24); hdr.writeUInt16LE(0, 26);
+  const exe = Buffer.concat([hdr, code, Buffer.alloc(Math.max(0, pages * 512 - total))]);
+  const dg = path.join(stage, 'home', 'user', 'dosgames');
+  fs.mkdirSync(dg, { recursive: true });
+  fs.writeFileSync(path.join(dg, 'example.exe'), exe);
+}
+const fsBlob = packFs(path.join(B, 'fs'));
 fs.writeFileSync(path.join(B, 'default.fs'), fsBlob);
 console.log('filesystem image:', fsBlob.length, 'bytes');
 
@@ -208,7 +249,7 @@ const DOOM_ORDER = ['doom_launch.c', 'doom_plat.c', 'doomdef.c', 'doomstat.c', '
   'p_spec.c', 'p_switch.c', 'p_mobj.c', 'p_telept.c', 'p_tick.c', 'p_saveg.c', 'p_user.c', 'r_bsp.c', 'r_data.c',
   'r_draw.c', 'r_main.c', 'r_plane.c', 'r_segs.c', 'r_sky.c', 'r_things.c', 'w_wad.c', 'wi_stuff.c', 'v_video.c',
   'st_lib.c', 'st_stuff.c', 'hu_stuff.c', 'hu_lib.c', 's_sound.c', 'z_zone.c', 'info.c', 'sounds.c'];
-const doomSrc = DOOM_ORDER.filter(f => fs.existsSync(path.join(DOOM, f)));
+const doomSrc = []; // ROS 1.0.0: Doom is not part of the kernel; use the DOS runner instead
 
 let kernelSectors = 2048;
 let kernelBuf = null;
@@ -270,4 +311,4 @@ const isoPath = path.join(ROOT, 'build', 'os', 'RealOS.iso');
 const sectors = makeIso(floppy, isoPath);
 fs.mkdirSync(path.join(ROOT, 'release'), { recursive: true });
 fs.copyFileSync(isoPath, path.join(ROOT, 'release', 'RealOS.iso'));
-console.log('RealOS.iso:', sectors * 2048, 'bytes,', sectors, 'sectors');
+console.log('ROS (RealOS) 1.0.0 image:', sectors * 2048, 'bytes,', sectors, 'sectors, RealScript', rsver);

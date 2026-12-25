@@ -1,4 +1,4 @@
-/* RealOS input: IDT, PIC, PIT timer, PS/2 keyboard and mouse. */
+/* ROS (RealOS) input: IDT, PIC, PIT timer, PS/2 keyboard and mouse. */
 #include "os.h"
 
 /* ---------- IDT ---------- */
@@ -41,6 +41,12 @@ void sleep_ms(u32 ms) {
     while ((i32)(g_ticks_100 - end) < 0) hlt();
 }
 void timer_irq(void) {
+    static u32 last_loops;
+    u32 d = g_loop_count - last_loops;
+    last_loops = g_loop_count;
+    if (d > 1000) d = 1000;
+    g_cpu_pct = (int)(d / 10);
+    if (g_cpu_pct > 99) g_cpu_pct = 99;
     g_ticks_100++;
     outb(0x20, 0x20);
 }

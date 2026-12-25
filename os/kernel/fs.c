@@ -1,10 +1,10 @@
-/* RealOS filesystem: RAM tree, saved to disk when RealOS is installed. */
+/* ROS (RealOS) filesystem: RAM tree, saved to disk when RealOS is installed. */
 #include "os.h"
 
 struct DiskHdr { u32 magic, nnodes, datalen, total; } __attribute__((packed));
 struct DiskNode { u8 used, isdir; u16 parent; char name[24]; u32 size; u32 off; } __attribute__((packed));
 #define FS_MAGIC 0x53465352u
-#define FS_LBA 1024
+#define FS_LBA 1536
 #define FS_LIMIT (1024u * 1024u)
 
 extern u8 _fsimg_start[], _fsimg_end[];

@@ -1,4 +1,4 @@
-/* RealOS RealScript runtime: native interpreter for RealScript apps. */
+/* ROS (RealOS) RealScript runtime: native interpreter for RealScript apps. */
 #include "os.h"
 
 /* ---------------- values ---------------- */
@@ -592,8 +592,27 @@ static const struct NamedColor ncolors[] = {
     {"coral", 0xFF7F50}, {"salmon", 0xFA8072}, {"olive", 0x808000}, {"beige", 0xF5F5DC}, {"mint", 0x98F5E1},
     {"crimson", 0xDC143C}, {"slate", 0x64748B}, {"ivory", 0xFFFFF0}, {"turquoise", 0x40E0D0}, {"tan", 0xD2B48C}
 };
+static int parse_rgba(const char *s, u32 *out) {
+    int vals[4] = { 255, 255, 255, 255 }, k = 0;
+    if (!s || strncmp(s, "rgba(", 5) != 0) return 0;
+    s += 5;
+    while (*s && *s != ')' && k < 4) {
+        while (*s == ' ') s++;
+        if (*s == '.' || *s == ',' || *s == ')') { if (*s == ',') s++; else break; }
+        vals[k++] = (int)parse_num(s);
+        while (*s && ((*s >= '0' && *s <= '9') || *s == '.' || *s == '-')) s++;
+        while (*s == ' ') s++;
+        if (*s == ',') s++;
+    }
+    if (k < 3) return 0;
+    if (vals[0] < 0) vals[0] = 0; if (vals[0] > 255) vals[0] = 255;
+    if (vals[1] < 0) vals[1] = 0; if (vals[1] > 255) vals[1] = 255;
+    if (vals[2] < 0) vals[2] = 0; if (vals[2] > 255) vals[2] = 255;
+    *out = ((u32)vals[0] << 16) | ((u32)vals[1] << 8) | (u32)vals[2];
+    return 1;
+}
 static int color_from_val(struct Value v, u32 *out) {
-    if (v.type == V_STR) { *out = gfx_hex(v.str, 0xFFFFFF); return 1; }
+    if (v.type == V_STR) { if (parse_rgba(v.str, out)) return 1; *out = gfx_hex(v.str, 0xFFFFFF); return 1; }
     if (v.type == V_NUM || v.type == V_BOOL) { *out = (u32)v.num & 0xFFFFFF; return 1; }
     *out = 0xFFFFFF;
     return 0;
@@ -655,6 +674,70 @@ static void fetch_default_name(const char *url, char *out, int cap) {
     out[i] = 0;
     if (!out[0]) ksnprintf(out, cap, "download.bin");
 }
+static int sv_equal(struct Value a, struct Value b) {
+    if (a.type == V_STR && b.type == V_STR) return streq(a.str ? a.str : "", b.str ? b.str : "");
+    if ((a.type == V_STR) != (b.type == V_STR)) return 0;
+    if (a.type == V_NULL && b.type == V_NULL) return 1;
+    return a.num == b.num;
+}
+static double rs_hash01(double x, double y, double z, double s) {
+    unsigned int h = (unsigned int)(long long)kfloor(x) * 374761393u;
+    h += (unsigned int)(long long)kfloor(y) * 668265263u;
+    h += (unsigned int)(long long)kfloor(z) * 3266489917u;
+    h += (unsigned int)(long long)kfloor(s) * 2246822519u;
+    h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+    return (double)h / 4294967296.0;
+}
+static double rs_sm(double t) { return t * t * (3.0 - 2.0 * t); }
+static double rs_noise2(double x, double z, double s) {
+    double ix = kfloor(x), iz = kfloor(z), fx = x - ix, fz = z - iz;
+    double u = rs_sm(fx), v = rs_sm(fz);
+    double a = rs_hash01(ix, iz, 0, s), b = rs_hash01(ix + 1, iz, 0, s);
+    double c = rs_hash01(ix, iz + 1, 0, s), d = rs_hash01(ix + 1, iz + 1, 0, s);
+    double val = (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+    return val * 2 - 1;
+}
+static double rs_noise3(double x, double y, double z, double s) {
+    double ix = kfloor(x), iy = kfloor(y), iz = kfloor(z);
+    double fx = x - ix, fy = y - iy, fz = z - iz;
+    double u = rs_sm(fx), v = rs_sm(fy), w = rs_sm(fz);
+    double c000 = rs_hash01(ix, iy, iz, s), c100 = rs_hash01(ix + 1, iy, iz, s);
+    double c010 = rs_hash01(ix, iy + 1, iz, s), c110 = rs_hash01(ix + 1, iy + 1, iz, s);
+    double c001 = rs_hash01(ix, iy, iz + 1, s), c101 = rs_hash01(ix + 1, iy, iz + 1, s);
+    double c011 = rs_hash01(ix, iy + 1, iz + 1, s), c111 = rs_hash01(ix + 1, iy + 1, iz + 1, s);
+    double x00 = c000 + (c100 - c000) * u, x10 = c010 + (c110 - c010) * u;
+    double x01 = c001 + (c101 - c001) * u, x11 = c011 + (c111 - c011) * u;
+    double y0 = x00 + (x10 - x00) * v, y1 = x01 + (x11 - x01) * v;
+    return (y0 + (y1 - y0) * w) * 2 - 1;
+}
+static char rs_clipboard[1024];
+static struct Value asktext_box(const char *question, const char *start) {
+    char buf[160];
+    int n = 0;
+    if (start) { while (start[n] && n < 150) { buf[n] = start[n]; n++; } }
+    buf[n] = 0;
+    for (;;) {
+        int ev, x = cur->cx + 24, y = cur->cy + cur->ch - 92, w = cur->cw - 48;
+        gfx_noclip();
+        if (w < 200) w = 200;
+        gfx_fill(x, y, w, 72, 0x0E2630);
+        gfx_fill(x, y, w, 1, 0x7FE6EA); gfx_fill(x, y + 71, w, 1, 0x7FE6EA);
+        gfx_fill(x, y, 1, 72, 0x7FE6EA); gfx_fill(x + w - 1, y, 1, 72, 0x7FE6EA);
+        gfx_text_limit(x + 10, y + 8, question ? question : "Type:", 1, 0x7FE6EA, x + w - 10);
+        gfx_fill(x + 8, y + 30, w - 16, 30, 0x07131A);
+        gfx_text_limit(x + 14, y + 37, buf, 1, 0xDDEFF2, x + w - 14);
+        gfx_fill(x + 14 + n * 8, y + 38, 7, 15, 0x7FE6EA);
+        gfx_present();
+        input_frame_end();
+        while ((ev = key_pop_event())) {
+            if (ev == '\n' || ev == '\r') return v_str(buf);
+            if (ev == 27 || ev == KM_ESCAPE) return v_str("");
+            if (ev == KM_BACKSPACE || ev == 8) { if (n > 0) buf[--n] = 0; }
+            else if (ev >= 32 && ev < 127 && n < 150) { buf[n++] = (char)ev; buf[n] = 0; }
+        }
+        hlt();
+    }
+}
 static struct Value eval_call(struct Node *n, const char *name, struct Value *args, int nargs, int line) {
     struct Program *p = cur->prog;
     struct Value a0 = nargs > 0 ? args[0] : v_null();
@@ -690,6 +773,105 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
         if (a0.type == V_LIST) return v_num(a0.list ? (double)a0.list->n : 0);
         return v_num(0);
     }
+    if (streq(name, "length")) {
+        if (a0.type == V_STR) return v_num((double)strlen(a0.str ? a0.str : ""));
+        if (a0.type == V_LIST) return v_num(a0.list ? (double)a0.list->n : 0);
+        return v_num(0);
+    }
+    if (streq(name, "put")) {
+        struct List *l;
+        int i;
+        if (a0.type != V_LIST || !a0.list || nargs < 2) return v_null();
+        l = list_new();
+        for (i = 0; i < a0.list->n; i++) list_push(l, a0.list->it[i]);
+        list_push(l, args[1]);
+        return v_list(l);
+    }
+    if (streq(name, "contains")) {
+        int i;
+        if (nargs < 2) return v_bool(0);
+        if (a0.type == V_LIST && a0.list) {
+            for (i = 0; i < a0.list->n; i++) if (sv_equal(a0.list->it[i], args[1])) return v_bool(1);
+            return v_bool(0);
+        }
+        if (a0.type == V_STR) {
+            char nb[256];
+            const char *nd = val_str(args[1], nb, sizeof(nb));
+            return v_bool(strstr(a0.str ? a0.str : "", nd) != NULL);
+        }
+        return v_bool(0);
+    }
+    if (streq(name, "idx")) {
+        int ix = nargs > 1 ? (int)val_num(args[1], tb, sizeof(tb)) : 0;
+        if (a0.type == V_STR && a0.str) {
+            int l = (int)strlen(a0.str);
+            if (ix >= 1 && ix <= l) return v_strn(a0.str + ix - 1, 1);
+            return v_str("");
+        }
+        if (a0.type == V_LIST && a0.list) {
+            if (ix >= 1 && ix <= a0.list->n) return a0.list->it[ix - 1];
+            return v_null();
+        }
+        return v_num(-1);
+    }
+    if (streq(name, "screenwidth")) return v_num((double)(cur->cw > 0 ? cur->cw : gfx_w));
+    if (streq(name, "screenheight")) return v_num((double)(cur->ch > 0 ? cur->ch : gfx_h));
+    if (streq(name, "now")) {
+        int y, mo, d, h, mi, se;
+        rtc_parts(&y, &mo, &d, &h, &mi, &se);
+        return v_num((double)(h * 3600 + mi * 60 + se));
+    }
+    if (streq(name, "movedx") || streq(name, "movedy") || streq(name, "wheel")) return v_num(0);
+    if (streq(name, "locked")) return v_bool(0);
+    if (streq(name, "lockmouse") || streq(name, "unlockmouse")) return v_null();
+    if (streq(name, "rightclicked") || streq(name, "rightdown")) return v_bool(0);
+    if (streq(name, "hash")) {
+        double x = NUM1(), y = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0, z = nargs > 2 ? val_num(args[2], tb, sizeof(tb)) : 0;
+        return v_num(rs_hash01(x, y, 0, z));
+    }
+    if (streq(name, "noise2")) {
+        double x = NUM1(), z = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0, s = nargs > 2 ? val_num(args[2], tb, sizeof(tb)) : 0;
+        return v_num(rs_noise2(x, z, s));
+    }
+    if (streq(name, "noise3")) {
+        double x = NUM1(), y = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0, z = nargs > 2 ? val_num(args[2], tb, sizeof(tb)) : 0, s = nargs > 3 ? val_num(args[3], tb, sizeof(tb)) : 0;
+        return v_num(rs_noise3(x, y, z, s));
+    }
+    if (streq(name, "playsound")) {
+        const char *f = STR1();
+        if (strstr(f, ".wav") || strstr(f, ".mp3")) return v_bool(sound_play_file(f));
+        sound_play_tone();
+        return v_bool(1);
+    }
+    if (streq(name, "monowidth")) { double sz = NUM1(); if (sz <= 0) sz = 18; return v_num(sz * 0.6); }
+    if (streq(name, "mono") && nargs >= 4) {
+        u32 c = 0xFFFFFF;
+        const char *s = val_str(args[2], tb, sizeof(tb));
+        int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
+        int sz = (int)val_num(args[3], tb, sizeof(tb));
+        int sc = sz / 16; if (sc < 1) sc = 1; if (sc > 4) sc = 4;
+        if (nargs > 4) color_from_val(args[4], &c);
+        gfx_text(cur->cx + x, cur->cy + y, s, sc, c);
+        return v_null();
+    }
+    if (streq(name, "asktext")) return asktext_box(nargs > 0 ? STR1() : "Type:", nargs > 1 ? val_str(args[1], tb, sizeof(tb)) : "");
+    if (streq(name, "clipcopy")) {
+        const char *t = STR1();
+        strncpy(rs_clipboard, t, sizeof(rs_clipboard) - 1); rs_clipboard[sizeof(rs_clipboard) - 1] = 0;
+        return v_bool(1);
+    }
+    if (streq(name, "pasted")) return v_bool(rs_clipboard[0] != 0);
+    if (streq(name, "savefile")) {
+        char sb[256];
+        const char *name = STR1();
+        const char *text = nargs > 1 ? val_str(args[1], sb, sizeof(sb)) : "";
+        return v_bool(fs_write_text(name, text));
+    }
+    if (streq(name, "openfile") || streq(name, "filedone")) return v_bool(0);
+    if (streq(name, "filename") || streq(name, "filetext")) return v_str("");
+    /* 3D drawing calls are accepted (HUD/text still shows) but ROS 1.0.0 has no 3D renderer. */
+    if (streq(name, "camera") || streq(name, "ground") || streq(name, "box") || streq(name, "block") ||
+        streq(name, "rbox") || streq(name, "sphere") || streq(name, "tri") || streq(name, "quad")) return v_null();
     if (streq(name, "upper") || streq(name, "lower")) {
         const char *s = STR1();
         int i, l = (int)strlen(s);
@@ -993,7 +1175,7 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
     if (streq(name, "deluser")) return v_bool(fs_del_user(STR1()));
     if (streq(name, "currentuser")) return v_str(fs_current_user());
     if (streq(name, "su")) { fs_set_user(STR1()); return v_bool(1); }
-    if (streq(name, "version")) return v_str("RealOS 1.0");
+    if (streq(name, "version")) return v_str("ROS (RealOS) 1.0.0");
     {
         struct Command *cm = find_cmd(p, name);
         if (cm) return call_command(cm, args, nargs, line);
@@ -1311,6 +1493,7 @@ void script_set_window(struct ScriptApp *a, int x, int y, int w, int h) { a->cx 
 void script_set_active(struct ScriptApp *a, int active) { a->active = active; }
 void script_set_arg(struct ScriptApp *a, const char *arg) { if (a) { strncpy(a->arg, arg ? arg : "", 159); a->arg[159] = 0; } }
 int script_exit_req(struct ScriptApp *a) { return a ? a->exit_req : 0; }
+void script_set_title(struct ScriptApp *a, const char *t) { if (a && t) { strncpy(a->title, t, 47); a->title[47] = 0; } }
 void script_close(struct ScriptApp *a) { if (a) kfree(a); }
 
 void script_start(struct ScriptApp *a) {
@@ -1345,11 +1528,11 @@ void script_frame(struct ScriptApp *a) {
 /* quick look at the source to get the window title and size before compiling */
 int script_title(const char *src, char *out, int cap, int *w, int *h, int *is_gui) {
     const char *p = src;
-    int gui = 0, ww = 640, hh = 460;
+    int gui = 0, ww = 0, hh = 0;
     char tt[48];
     tt[0] = 0;
     if (out && cap > 0) out[0] = 0;
-    if (strstr(src, "every frame")) gui = 1;
+    if (strstr(src, "every frame") || strstr(src, "when game starts") || strstr(src, "mode = \"2d\"")) gui = 1;
     while (p && *p) {
         const char *nl = strchr(p, '\n');
         int len = nl ? (int)(nl - p) : (int)strlen(p);
@@ -1368,6 +1551,24 @@ int script_title(const char *src, char *out, int cap, int *w, int *h, int *is_gu
                 { const char *sp = strchr(q, ' '); if (sp) hh = atoi_simple(sp + 1); }
             }
             break;
+        }
+        if (len > 6 && strncmp(p, "title ", 6) == 0 && tt[0] == 0) {
+            const char *q = p + 6;
+            int n = 0;
+            while (*q == ' ' || *q == '=') q++;
+            if (*q == '"') {
+                q++;
+                while (*q && *q != '"' && n < 47) tt[n++] = *q++;
+                tt[n] = 0;
+            }
+        } else if (len > 5 && strncmp(p, "width", 5) == 0 && (p[5] == ' ' || p[5] == '=')) {
+            const char *q = p + 5;
+            while (*q == ' ' || *q == '=') q++;
+            if (*q >= '0' && *q <= '9') ww = atoi_simple(q);
+        } else if (len > 6 && strncmp(p, "height", 6) == 0 && (p[6] == ' ' || p[6] == '=')) {
+            const char *q = p + 6;
+            while (*q == ' ' || *q == '=') q++;
+            if (*q >= '0' && *q <= '9') hh = atoi_simple(q);
         }
         if (!nl) break;
         p = nl + 1;

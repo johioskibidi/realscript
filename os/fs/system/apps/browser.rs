@@ -194,7 +194,7 @@ every frame
           if cx + lw < 748 and mx >= cx and mx < cx + lw then
             target = item(links, i)
             if sub(target, 0, 4) == "http" then
-              msg = "RealOS has no network driver. Local pages only."
+              msg = "Use the terminal startbrowser command for real http:// pages."
             else
               load_page(target, true)
             end

@@ -86,9 +86,9 @@ every frame
           label(360, y + 7, "connected", 16, rgb(130, 235, 180))
         end
       end
-      label(24, 410, "Wi-Fi in RealOS is simulated. No radio hardware is used.", 16, rgb(140, 160, 200))
+      label(24, 410, "ROS 1.0.0 has no Wi-Fi driver. Real networking uses the e1000 Ethernet card.", 16, rgb(140, 160, 200))
     else
-      label(24, 160, "Turn on Wi-Fi to see the simulated networks.", 16, rgb(140, 160, 200))
+      label(24, 160, "Type netinfo or wifi in the terminal for the real network status.", 16, rgb(140, 160, 200))
     end
   else if tab == 1 then
     if bt_on() then
@@ -110,9 +110,9 @@ every frame
           label(310, y + 7, "pair >", 16, rgb(150, 190, 250))
         end
       end
-      label(24, 410, "Bluetooth in RealOS is simulated. Click a device to pair.", 16, rgb(140, 160, 200))
+      label(24, 410, "ROS 1.0.0 can detect a USB Bluetooth adapter. Type bluetooth in the terminal.", 16, rgb(140, 160, 200))
     else
-      label(24, 160, "Turn on Bluetooth to see the simulated devices.", 16, rgb(140, 160, 200))
+      label(24, 160, "Bluetooth pairing is not available in ROS 1.0.0.", 16, rgb(140, 160, 200))
     end
   else if tab == 2 then
     cu = currentuser()
@@ -132,12 +132,12 @@ every frame
     label(38, 388, "Add demo user", 16, rgb(240, 242, 255))
     label(200, 388, "Click a user to switch.", 16, rgb(140, 160, 200))
   else
-    label(28, 112, "RealOS 1.0", 32, rgb(240, 245, 255))
+    label(28, 112, "ROS (RealOS) 1.0.0", 32, rgb(240, 245, 255))
     label(28, 162, "Kernel: 32-bit x86 C code. Own boot loader. No Linux.", 16, rgb(214, 224, 244))
     label(28, 192, "RealScript: native RealOS subset runtime (.rs apps).", 16, rgb(214, 224, 244))
     label(28, 222, "Python: native subset interpreter (not full Python).", 16, rgb(214, 224, 244))
-    label(28, 252, "Wi-Fi and Bluetooth: simulated panels, no radio driver.", 16, rgb(250, 200, 120))
-    label(28, 282, "Browser: local HTML pages only, no network driver.", 16, rgb(250, 200, 120))
+    label(28, 252, "Network: real Intel e1000 Ethernet with DHCP. No Wi-Fi driver.", 16, rgb(250, 200, 120))
+    label(28, 282, "Browser: local HTML pages and real http:// web pages.", 16, rgb(250, 200, 120))
     label(28, 312, "Desktop: windows, taskbar, start menu, 8 app windows.", 16, rgb(214, 224, 244))
     label(28, 342, "Disks: ATA PIO. CD: live mode. Disk: installed mode.", 16, rgb(214, 224, 244))
   end
@@ -145,7 +145,7 @@ every frame
   if msg != "" then
     label(12, 438, msg, 16, rgb(150, 230, 170))
   else
-    label(12, 438, "Settings: Wi-Fi, Bluetooth, users and system info", 16, rgb(140, 160, 200))
+    label(12, 438, "Settings: network, Bluetooth, users and system info", 16, rgb(140, 160, 200))
   end
   if clicked() then
     mx = mousex()
@@ -161,7 +161,7 @@ every frame
       if tab == 0 and mx >= 24 and mx < 154 then
         wifi_set(not wifi_on())
         if wifi_on() then
-          msg = "Wi-Fi turned on (simulated)."
+          msg = "Wi-Fi is not supported in ROS 1.0.0."
         else
           msg = "Wi-Fi turned off."
         end
@@ -169,7 +169,7 @@ every frame
       else if tab == 1 and mx >= 24 and mx < 164 then
         bt_set(not bt_on())
         if bt_on() then
-          msg = "Bluetooth turned on (simulated)."
+          msg = "Bluetooth pairing is not supported in ROS 1.0.0."
         else
           msg = "Bluetooth turned off."
         end
@@ -192,7 +192,7 @@ every frame
       if row >= 0 and row < len(wifi_nets) and mx >= 24 and mx < 444 then
         nm = item(wifi_nets, row)
         wifi_connect(nm)
-        msg = "Connected to " + nm + " (simulated radio)."
+        msg = "Wi-Fi is not supported in ROS 1.0.0."
         refresh()
       end
     else if tab == 1 and bt_on() and my >= 160 and my < 404 then

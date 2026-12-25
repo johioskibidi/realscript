@@ -1,4 +1,4 @@
-/* RealOS sound: Intel AC'97 PCI audio playback of WAV (PCM) files.
+/* ROS (RealOS) sound: Intel AC'97 PCI audio playback of WAV (PCM) files.
    Needs an AC'97 card, for example QEMU: -device AC97 -audiodev wav,id=snd0,path=audio.wav */
 #include "os.h"
 
@@ -154,4 +154,35 @@ int sound_play_file(const char *path) {
     ok = sound_play_wav(data, len);
     kfree(data);
     return ok;
+}
+/* Play a short two-tone chime (the USB drive detected sound). */
+int sound_play_tone(void) {
+    u32 rate = 22050, n = 0, i;
+    u8 *wav;
+    u32 total;
+    /* 3 notes: 880 Hz, 1320 Hz, 1760 Hz, 90 ms each */
+    static const u32 freqs[3] = { 880, 1320, 1760 };
+    u32 samples = rate * 90 / 1000;
+    total = samples * 3;
+    wav = (u8 *)kmalloc(44 + total * 2);
+    if (!wav) return 0;
+    memcpy(wav, "RIFF", 4); wav[4] = (u8)((36 + total * 2)); wav[5] = (u8)((36 + total * 2) >> 8); wav[6] = (u8)((36 + total * 2) >> 16); wav[7] = (u8)((36 + total * 2) >> 24);
+    memcpy(wav + 8, "WAVEfmt ", 8);
+    wav[16] = 16; wav[17] = 0; wav[18] = 0; wav[19] = 0;
+    wav[20] = 1; wav[21] = 0; wav[22] = 1; wav[23] = 0;
+    wav[24] = (u8)rate; wav[25] = (u8)(rate >> 8); wav[26] = (u8)(rate >> 16); wav[27] = (u8)(rate >> 24);
+    wav[28] = (u8)(rate * 2); wav[29] = (u8)((rate * 2) >> 8); wav[30] = (u8)((rate * 2) >> 16); wav[31] = (u8)((rate * 2) >> 24);
+    wav[32] = 2; wav[33] = 0; wav[34] = 16; wav[35] = 0;
+    memcpy(wav + 36, "data", 4);
+    wav[40] = (u8)(total * 2); wav[41] = (u8)((total * 2) >> 8); wav[42] = (u8)((total * 2) >> 16); wav[43] = (u8)((total * 2) >> 24);
+    for (i = 0; i < total; i++) {
+        u32 note = i / samples;
+        double t = (double)(i % samples) / (double)rate;
+        i16 v = (i16)(ksin(2.0 * 3.14159265 * (double)freqs[note] * t) * 9000.0);
+        wav[44 + i * 2] = (u8)v; wav[44 + i * 2 + 1] = (u8)((u16)v >> 8);
+        n++;
+    }
+    i = (u32)sound_play_wav(wav, 44 + total * 2);
+    kfree(wav);
+    return (int)i;
 }

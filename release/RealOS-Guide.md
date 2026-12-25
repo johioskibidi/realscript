@@ -1,217 +1,170 @@
-# RealOS 1.0 — Guide
+# ROS (RealOS) 1.0.0 — Guide
 
-RealOS is a small operating system for x86 computers. It does not use Linux.
-It has its own boot loader, its own 32-bit kernel, its own file system and its
-own apps. RealOS boots from a CD image (ISO) or from a hard disk.
+ROS (RealOS) is a small operating system for x86 computers. It does not use
+Linux. It has its own boot manager, 32-bit kernel, file system (RealFS), USB
+storage driver, network stack, SSH server, FTP server and apps. ROS boots from
+one ISO: pick **LiveCD** to run in memory or **Installer** to write ROS to the
+hard disk.
 
-## Start RealOS (QEMU)
+## Start ROS (QEMU)
 
-    qemu-system-x86_64 -m 128 -cdrom release/RealOS.iso
+    qemu-system-x86_64 -m 128 -cdrom release/RealOS.iso -nic user,model=e1000
 
-To get USB, add a UHCI controller:
+Add USB, sound and a disk for the installer:
 
-    qemu-system-x86_64 -m 128 -cdrom release/RealOS.iso -device piix3-usb-uhci,id=usb1
+    qemu-system-x86_64 -m 128 -cdrom release/RealOS.iso -nic user,model=e1000 \
+      -device piix3-usb-uhci,id=usb1 \
+      -audiodev wav,id=snd0,path=audio.wav -device AC97,audiodev=snd0 \
+      -drive file=disk.img,format=raw,if=ide
 
-To get sound, add an AC'97 sound card. This example records the sound to
-`audio.wav`:
-
-    qemu-system-x86_64 -m 128 -cdrom release/RealOS.iso -audiodev wav,id=snd0,path=audio.wav -device AC97,audiodev=snd0
-
-For speakers, use your host audio driver instead of `wav`, for example
+For speakers, replace `wav` with your host audio driver, for example
 `-audiodev dsound,id=snd0` (Windows) or `-audiodev pa,id=snd0` (Linux).
 
-To try the installer, add a disk:
+In the boot manager use the up and down arrow keys, then press Enter:
 
-    qemu-system-x86_64 -m 128 -drive file=disk.img,format=raw,if=ide -cdrom release/RealOS.iso
+- **ROS (RealOS) v1.0.0 LiveCD** — runs from the CD in RAM. Nothing on the disk changes.
+- **ROS (RealOS) v1.0.0 Installer** — writes the boot loader, the kernel and the
+  files to the primary hard disk. Press Enter to install, then `R` to restart.
+  Remove the CD to start ROS from the disk.
 
-Use the arrow keys or the mouse and press Enter in the boot menu:
+## Terminal
 
-- **Start RealOS Live** — runs from the CD in RAM. Nothing on the disk changes.
-- **Install RealOS to hard disk** — writes the boot loader, the kernel and the
-  files to the primary disk. Then restart and remove the CD.
+The terminal opens after boot. The top bar shows the host name, kernel version,
+CPU, memory, network and clock. The prompt is `ros@realos-core-01:~$`.
 
-You can also type `install` in the live terminal.
-
-## Terminal commands
+Common commands:
 
 - `help` — list all commands
-- `ls`, `cd`, `pwd`, `mkdir test`, `ddir test` — look around and change folders
-- `cat notes.txt`, `edit hello.rs`, `type` — read and edit files
-- `realscript hello.rs run` — start the desktop (if needed) and run a RealScript app
-- `python hello.py` — run a Python script in the terminal
-- `startdesktop` — start the desktop
-- `startdesktopauto` — desktop starts on every boot (installed RealOS only)
-- `browser index.html` — open an HTML page
-- `files`, `editor`, `settings`, `chess`, `pong`, `snake`, `tictactoe`, `calc` — apps
-- `wifi`, `users`, `bt` — settings in the terminal
-- `mac` — show the network card MAC address
-- `netmac default|random|aa:bb:cc:dd:ee:ff` — choose the MAC address
-- `bluetooth info` — show the USB Bluetooth adapter (if one is plugged in)
-- `play tone.wav` — play a WAV sound file; `stopsound` stops it
-- `playvideo clip.avi` — open the video player window for an uncompressed AVI
+- `ls`, `cd`, `pwd`, `drives` — look around files and drives
+- `ctfile notes.txt`, `ctfolder games` — create a file or a folder
+- `dlfile notes.txt`, `dlfolder games` — delete a file or a folder
+- `cat notes.txt` — show a text file
+- `edit notes.txt` — open the full screen text editor. Esc saves and closes.
+- `startbrowser /system/web/home.html` — open the full screen browser. Also `startbrowser http://example.com/` for a real web page.
+- `realscript /examples/snake.rs run` — run a RealScript app. UI apps close the terminal and draw full screen; Esc returns to the terminal.
+- `dos start example.exe` — run a DOS program from the current folder (use `cd dosgames` first). F12 exits.
+- `switchdrive D`, `switchdrive R` — switch between the R: RealOS drive and the D: USB drive
+- `netinfo` — show the real Ethernet card, MAC, IP, gateway and DNS
+- `sshenable`, `sshdisable`, `sshstatus` — start, stop or check the SSH server
+- `startfileserver`, `stopfileserver`, `ftpstatus` — start or stop the FTP server
+- `install` — start the installer from the live terminal
+- `python hello.py` — run a small Python subset script
 - `shutdown`, `reboot` — power off or restart
 
-## Desktop
+Old commands such as `startdesktop`, `settings`, `mac`, `netmac`, `bluetooth`,
+`play`, `playvideo`, `type` and `ddir` are still accepted.
 
-- Click **RealOS** in the bottom-left corner to open the app menu.
-- Click a window to make it active. Drag it by the title bar. Click `x` to close it.
-- Apps and games: Terminal, Files, Text Editor, Web Browser, Settings, Chess,
-  Pong, Snake, Tic-Tac-Toe, Calculator, Guide.
+## Boot manager and USB box
 
-## RealScript
+The boot manager looks like the ROS design: ROS block logo, version 1.0.0,
+hardware line, boxed **BOOT MENU SELECTION** with LiveCD and Installer, and a
+5 second automatic boot countdown.
 
-All apps in `/system/apps` are written in RealScript and run with a native
-interpreter inside the kernel.
+When a USB storage device is connected (USB stick, phone in USB storage mode,
+USB SSD, in QEMU `usb-storage`), ROS plays a tone and shows a **SYSTEM HARDWARE
+EVENT** box in the bottom right corner. It shows the drive letter (`D:`), the
+device name, the volume label, the size and file system, the status, the
+throughput and the file count. Press Esc, [X] or DISMISS to close it. OPEN SHELL
+and BROWSE switch to drive D:, DIAGNOSTICS shows the USB info.
 
-An app starts with `app "Title" 640 440`. Code runs top to bottom.
-Commands are made with `command name(...) ... end`. Setup code goes in
-`when game starts ... end` (the `when game starts` block runs before the first
-frame; plain top-level code runs at start too). Drawing and input go in
-`every frame ... end`.
+## Network (real Ethernet + DHCP)
 
-- Draw: `rect`, `roundrect`, `outline`, `circle`, `ring`, `line`, `label`, `clear`
-- Input: `key`, `keypressed`, `clicked`, `mousex`, `mousey`, `mousedown`, `keychar`
-- Lists: `[1, 2, 3]`, `push`, `item`, `setitem`, `len`, `for x in list`
-- Loops: `for i from 1 to 10`, `for i from 1 to 10 step 2`, `repeat while cond ... end`, `repeat N times ... end`
-- Text: `+` joins text, `sub(s, start, count)`, `find`, `split`, `join`, `chr`, `ord`, `upper`, `lower`, `str`, `number`
-- Files: `readfile`, `writefile`, `exists`, `files`, `launch("editor", path)`
-- Network: `fetchfile(url, path)`, `fetchaudio(url, path)`, `fetchvideo(url, path)`, `mac()`, `setmac("random")`
-- Sound: `playaudio(path)` (starts a WAV file, returns true/false), `stopsound()`, `sound_playing()`
-- Video: `playvideo(path)` (opens the video window for a raw AVI file, returns true/false)
-- Stop early: `stop`, `skip`, `return`, `finish`
+- Driver: Intel e1000 wired network card (the QEMU default NIC). The driver is
+  real: packets go to the card and back.
+- Address: a real DHCP client runs at boot. In QEMU user mode the IP is
+  10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3. `netinfo` shows the live values.
+- **There is no Wi-Fi driver.** `wifi` in the terminal says so. QEMU has no
+  Wi-Fi radio either.
+- Browser: `startbrowser http://...` uses the real TCP stack and HTTP GET. HTTPS
+  is not supported.
 
-`say "text"` prints text. In a GUI app the text appears only if the app stops
-with an error. Look at `/home/user/hello.rs` for a small example.
+## SSH
 
-## Python
+Type `sshenable` to start the SSH server on TCP port 22. It speaks real SSH-2:
+key exchange group14-sha256, RSA-2048 host key (rsa-sha2-256), aes128-ctr and
+hmac-sha2-256. Authentication accepts `none` and `password` (any password). One
+session at a time. The shell runs the ROS terminal commands.
 
-RealOS runs a small Python subset in `python.c`: `print`, numbers, text, lists,
-`if`, `while`, `for ... in range(...)`, `def`, `return`, list `append`, and
-`sum`, `min`, `max` on one list. It is not full Python. Modules like `os` or
-`random` are not included. Errors show as `Error on line N: ...`.
+From another computer on the same network (or the host with QEMU port forward):
 
-## Fetch commands (network)
+    ssh -p 2222 user@127.0.0.1
 
-RealScript can download files from an `http://` link:
+with `hostfwd=tcp:127.0.0.1:2222-:22` on the QEMU NIC.
 
-- `fetchfile(url, path)` downloads any file and saves it to `path`. It returns
-  the number of bytes saved, or `-1` on error. If `path` is empty, the file name
-  comes from the link.
-- `fetchaudio(url, path)` downloads a sound file and checks the file header.
-  It accepts WAV, MP3, OGG, FLAC and other common audio starts. Returns true
-  or false. A file that is not audio is deleted and false is returned.
-- `fetchvideo(url, path)` downloads a video file and checks the file header.
-  It accepts MP4/MOV, WebM/MKV, AVI, FLV and MPEG. Returns true or false.
+## FTP file server
 
-Example:
+Type `startfileserver`. ROS asks for a password and then a user name:
 
-    ok = fetchaudio("http://10.0.2.2:8000/theme.wav", "theme.wav")
-    if ok then
-      say "sound ready"
-    end
+- Press Enter on both: no user name and no password (anonymous login).
+- If you give only a password: ROS sets the user name to `user` and tells you.
+- Otherwise log in with the user name and password you typed.
 
-Network facts:
+FTP uses port 21, passive mode data port 2122 and the same R: file system. Tested
+commands: LIST, CWD, RETR, STOR, DELE, QUIT.
 
-- The driver is for the Intel e1000 network card (QEMU default NIC). RealOS
-  uses the QEMU user-mode network: address 10.0.2.15, gateway 10.0.2.2, DNS
-  10.0.2.3. It does not use DHCP.
-- Real internet works through that network when the host has internet. RealOS
-  does a DNS lookup for the host name and then an HTTP GET. Example:
-  `fetchfile("http://example.com/", "ex.html")` downloaded the real page in
-  the test on this machine.
-- In QEMU user-mode network, host `127.0.0.1` is `10.0.2.2` from inside RealOS.
-  Example: running a server on the host at port 8000, then fetch
-  `http://10.0.2.2:8000/theme.wav`.
-- Only `http://` works. HTTPS is not supported, so most big sites that
-  redirect to HTTPS do not load.
-- A fetch waits until the download ends or fails (30 s timeout, 8 MB limit).
-  The desktop does not redraw during a fetch.
-- The browser does not use the network. It shows local files only.
+## Drives
 
-## MAC address
+- `R:` — the ROS (RealOS) drive, RealFS. This is the default drive.
+- `D:` — a USB storage drive with FAT12, FAT16 or FAT32. Read only.
+- `switchdrive D` goes to the USB drive, `switchdrive R` comes back. The prompt
+  shows the current drive, for example `D:\GAMES>`.
 
-- `netmac default` uses the card MAC from the hardware (in QEMU:
-  52:54:00:12:34:56).
-- `netmac random` makes a new random MAC at each start. It is a unicast,
-  locally administered address.
-- `netmac 02:11:22:33:44:55` sets one fixed MAC of your choice (must be
-  unicast, so the first byte is even).
-- In RealScript: `mac()` returns the current MAC text and `setmac("random")`
-  (or a fixed address, or `"default"`) changes the setting. The setting is
-  saved in `/system/config.cfg` as `netmac`.
+## RealScript in ROS
 
-## USB and Bluetooth
+ROS has the RealScript interpreter in the kernel. All examples from the
+RealScript release are copied into `/examples` when the ISO is built, so an
+update to RealScript or its examples is included in the next ROS build.
 
-RealOS has a USB host controller driver for UHCI (the USB 1.1 controller in PCs,
-for example QEMU `piix3-usb-uhci`). It finds devices, resets the port, reads the
-descriptors and sets the address and configuration. It was checked in QEMU with
-a USB keyboard as a test device.
+- `realscript /examples/clock.rs run` — 2D clock app, full screen, Esc closes.
+- `realscript /examples/breakout.rs run` — 2D game, mouse or arrow keys, Esc closes.
+- Other examples: calculator, snake, pong, tictactoe, blockverse, guess and more.
 
-On top of that is a USB Bluetooth driver (HCI over USB). When a USB Bluetooth
-dongle is plugged in it:
+Limits (important):
 
-- sends HCI Reset, reads the local version, the Bluetooth address and the buffer
-  size,
-- sets the event mask and turns on inquiry scan and page scan, so the adapter is
-  discoverable and connectable,
-- reads HCI events from the interrupt endpoint in the main loop.
+- ROS runs RealScript apps as scripts. It is not the full Windows engine.
+- 2D drawing and input work (rect, roundrect, circle, ring, line, label, clear,
+  key, keypressed, mouse, lists, loops, commands, math, text, file calls, now,
+  sound).
+- **3D drawing calls are accepted but not drawn.** `camera`, `ground`, `block`,
+  `box`, `rbox`, `sphere`, `tri`, `quad` do nothing in ROS 1.0.0, so 3D examples
+  such as blockverse show only their text or HUD.
+- Native dialogs, `ask()`, webview, fetchaudio/fetchvideo and OGG/MP3 playback
+  are not part of the ROS runtime.
 
-`bluetooth status` shows the adapter address when one is found. Pairing, SCO
-audio and ACL data profiles (for example headphones or file transfer) are not
-implemented yet.
+## DOS programs
 
-QEMU has **no Bluetooth device of its own**. To try this driver you need a real
-USB Bluetooth dongle on the host and pass it to QEMU:
+ROS has a small 8086 interpreter and DOS INT 21h / 10h / 16h support.
 
-    qemu-system-x86_64 -m 128 -cdrom release/RealOS.iso -device piix3-usb-uhci,id=usb1 -device usb-host,vendorid=0x0a12,productid=0x0001
+    cd dosgames
+    dos start example.exe
 
-Use the real vendor and product ID of your dongle. RealOS itself has no USB
-keyboard or mouse driver yet; it uses the PS/2 keyboard and mouse.
+Text mode COM and MZ EXE programs work. **VGA graphics DOS games do not work**,
+because ROS has no VGA mode emulation. Press F12 or Esc to leave a DOS program.
 
 ## Sound and video
 
-Sound uses an Intel AC'97 sound card and plays WAV files with PCM data
-(8, 16, 24 or 32 bit, mono or stereo, 8 to 48 kHz). RealOS changes the sample
-rate of the card to match the file. Playback runs while the desktop stays
-usable. The longest track is about 4 MB of 16-bit stereo (around 24 seconds
-at 44 kHz).
+- Sound: AC'97 card, WAV PCM files. The USB detected tone plays on it. Terminal
+  `play tone.wav`, `stopsound`.
+- Video: uncompressed AVI via `playvideo clip.avi` (legacy).
+- No MP3, OGG or FLAC decoder.
 
-- RealScript: `playaudio("theme.wav")` starts a file, `sound_playing()` says
-  if it still runs, `stopsound()` stops it.
-- Terminal: `play tone.wav` and `stopsound`.
-- No MP3, OGG or FLAC decoder. The fetch commands can download those files,
-  but RealOS cannot play them.
+## Network fetch built-ins
 
-Video plays uncompressed AVI files (24-bit or 32-bit colour). RealScript
-`playvideo("clip.avi")` or terminal `playvideo clip.avi` opens a window that
-plays the frames and holds the last frame. Close the window with `x`.
-
-- Video files with compressed video (MP4/H.264, WebM/VP9, MJPEG AVI and so on)
-  are not decoded. `fetchvideo` downloads them, but `playvideo` shows a
-  message that the file cannot be played.
-- Big frames are drawn with scaling and may be slow in QEMU.
-
-## HTML
-
-The browser reads local HTML files (for example `/system/web/home.html` and
-`/home/user/index.html`). It understands `h1`, `h2`, `p`, `li`, `a href`,
-`b`, `br` and `hr`. Links work between local pages. The browser does not use
-the network card, so web addresses (http) are not loaded in the browser.
+`fetchfile(url, path)`, `fetchaudio(url, path)`, `fetchvideo(url, path)` use the
+real e1000 card, DNS and HTTP GET. Only `http://` links work (no HTTPS). A fetch
+waits until the download ends or fails (30 s timeout, 8 MB limit).
 
 ## Honest limits
 
-- **Wi-Fi is simulated.** The Settings app and the `wifi` command show a panel
-  with fake networks. RealOS has no Wi-Fi driver, and QEMU has no Wi-Fi (2.4 GHz
-  or 5 GHz) radio. Internet traffic goes through the wired e1000 card.
-- **Bluetooth:** a real USB Bluetooth (HCI) driver and UHCI USB driver exist,
-  but the Bluetooth part is **untested on hardware**: QEMU has no Bluetooth
-  device and there was no dongle here to pass through. The Settings app device
-  list and `bluetooth pair` are still simulated. I do not know yet if a real
-  dongle works end to end.
-- **Network:** wired e1000 card only, QEMU user-mode network, fixed address,
-  `http://` only (no HTTPS, no DHCP, no Wi-Fi).
-- **Sound:** AC'97 card, WAV (PCM) only. **Video:** uncompressed AVI only.
-- **Python is a subset**, not full Python.
-- **Graphics:** 32-bit VBE mode, 1024x768 (or 800x600 / 640x480 fallback).
-- Keyboard and mouse are PS/2. Disks are ATA PIO on the primary IDE channel.
-- Files are stored in RAM and saved to the disk at sector 1024 when installed.
+- **Wi-Fi:** not implemented. No Wi-Fi driver. Ethernet is real.
+- **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
+  supported (PS/2 is used).
+- **Bluetooth:** only the legacy USB adapter check; pairing is not available.
+- **SSH:** one session at a time, password or none authentication, no SFTP/SCP.
+- **FTP:** no TLS, no user permissions; it shares the whole RealFS.
+- **RealScript:** 2D subset of the full engine; 3D calls are no-ops (see above).
+- **DOS:** text mode only; VGA graphics games do not run.
+- **Python:** small subset, not full Python.
+- **Graphics:** 32-bit VBE, 1024x768 (800x600 / 640x480 fallback).
+- **Installed disk:** the file system is saved at sector 1536 on the primary
+  ATA disk.

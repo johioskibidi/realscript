@@ -220,6 +220,7 @@ void script_set_window(struct ScriptApp *a, int x, int y, int w, int h); /* clie
 void script_set_active(struct ScriptApp *a, int active);
 void script_set_arg(struct ScriptApp *a, const char *arg);
 int script_exit_req(struct ScriptApp *a);
+void script_set_title(struct ScriptApp *a, const char *t);
 void script_info(struct ScriptApp *a, const char **title, int *w, int *h, int *is_gui);
 int script_title(const char *src, char *out, int cap, int *w, int *h, int *is_gui);
 const char *script_out(struct ScriptApp *a, int *len);
@@ -287,4 +288,82 @@ double script_random(double lo, double hi);
 void shutdown_machine(void);
 void reboot_machine(void);
 
+/* ---- ROS (RealOS) 1.0.0 additions ---- */
+#include "rosver.h"
+extern int g_appmode;
+extern int g_drive;
+extern char fat_cwd[160];
+extern volatile u32 g_loop_count;
+extern volatile int g_cpu_pct;
+int term_exec_capture(const char *line, char *out, int cap);
+int term_read_line(const char *prompt, char *out, int cap, int mask);
+void term_full_redraw(void);
+int ros_run_file(const char *path);
+void ros_app_iteration(void);
+void editor_open(const char *path);
+int browser_open(const char *arg);
+int desktop_running(void);
+/* net additions */
+int net_dhcp(void);
+u32 net_my_ip(void);
+const char *net_ip_text(void);
+const char *net_link_text(void);
+const char *net_nic_name(void);
+int tcp_listen(int port);
+void tcp_unlisten(int port);
+int tcp_accept(int port);
+int tcp_conn_state(int c);
+int tcp_avail(int c);
+int tcp_read(int c, void *buf, int max);
+int tcp_write(int c, const void *data, int len);
+void tcp_close(int c);
+int tcp_connect(u32 ip, u16 port);
+u32 net_resolve(const char *host);
+int net_http_get(const char *url, u8 **out, u32 *len);
+void net_poll(void);
+/* ssh */
+int ssh_enabled(void);
+int ssh_start(void);
+void ssh_stop(void);
+void ssh_poll(void);
+/* ftp */
+int ftp_running(void);
+int ftp_start(const char *user, const char *pass);
+void ftp_stop(void);
+void ftp_poll(void);
+/* usb storage + fat */
+int usb_msc_present(void);
+const char *usb_msc_name(void);
+u32 usb_msc_sectors(void);
+int usb_msc_read(u32 lba, void *buf, u32 count);
+int usb_poll_hotplug(void);
+int fat_mounted(void);
+const char *fat_label(void);
+int fat_type(void);
+u32 fat_capacity_mb(void);
+int fat_count_files(void);
+int fat_list(const char *path, struct FsEntry *out, int max);
+int fat_exists(const char *path);
+int fat_isdir(const char *path);
+int fat_chdir(const char *path);
+int fat_read(const char *path, u8 **out, u32 *len);
+/* hardware event toast */
+void toast_usb(const char *drive, const char *name, const char *label, u32 mb, int ftype, int files);
+int toast_active(void);
+void toast_draw(void);
+void toast_tick(void);
+int toast_click(int mx, int my);
+void toast_dismiss(void);
+/* dos runner */
+int dos_run(const char *path);
+/* sound */
+int sound_play_tone(void);
+int fat_mount(void);
+void ros_toast_action(int a);
+const char *net_gw_text(void);
+const char *net_dns_text(void);
+/* cleared by main loop on app close */
+int script_close_app_hook(void);
+
 #endif
+

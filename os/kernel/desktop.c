@@ -1,4 +1,4 @@
-/* RealOS desktop, window manager, boot menu and installer UI. */
+/* ROS desktop, window manager, boot menu and installer UI. */
 #include "os.h"
 
 extern u8 _bootimg_start[], _bootimg_end[];
@@ -45,7 +45,7 @@ static const struct MenuItem menu_items[] = {
     {"Tic-Tac-Toe", "tictactoe", "", 0xEC4899, "X"},
     {"Calculator", "calc", "", 0x06B6D4, "="},
     {"Guide", "browser", "/docs/guide.html", 0x14B8A6, "G"},
-    {"Install RealOS", "!install", "", 0xF97316, "I"},
+    {"Install ROS", "!install", "", 0xF97316, "I"},
 };
 #define NMENU ((int)(sizeof(menu_items) / sizeof(menu_items[0])))
 
@@ -112,7 +112,7 @@ static int open_script_with_arg(const char *app, const char *path, const char *a
     if (!fs_read(path, &src, &len)) {
         char b[256];
         ksnprintf(b, sizeof(b), "I cannot find the file:\n%s", path);
-        open_msg_window("RealOS", b);
+        open_msg_window("ROS", b);
         return 0;
     }
     a = script_open((const char *)src, path, err, sizeof(err));
@@ -125,7 +125,7 @@ static int open_script_with_arg(const char *app, const char *path, const char *a
     }
     script_set_arg(a, arg ? arg : "");
     slot = alloc_slot();
-    if (slot < 0) { script_close(a); open_msg_window("RealOS", "Too many open windows. Close one first."); return 0; }
+    if (slot < 0) { script_close(a); open_msg_window("ROS", "Too many open windows. Close one first."); return 0; }
     script_info(a, &title, &cw, &ch, &gui);
     { int maxw = gfx_w - 80, maxh = taskbar_y() - 50; if (cw > maxw) cw = maxw; if (ch > maxh) ch = maxh; if (cw < 300) cw = 300; if (ch < 180) ch = 180; }
     wins[slot].kind = W_SCRIPT;
@@ -179,8 +179,21 @@ int app_launch(const char *app, const char *arg) {
     }
     if (streq(app, "terminal")) { open_terminal_window(); return 1; }
     if (streq(app, "!install")) {
-        if (fs_installed) open_msg_window("RealOS", "RealOS is already installed on this disk.");
+        if (fs_installed) open_msg_window("ROS", "ROS is already installed on this disk.");
         else run_installer();
+        return 1;
+    }
+    if (streq(app, "editor")) {
+        char p[160];
+        ksnprintf(p, sizeof(p), "%s", (arg && arg[0]) ? arg : "untitled.txt");
+        if (!fs_exists(p)) fs_write_text(p, "");
+        editor_open(p);
+        term_full_redraw();
+        return 1;
+    }
+    if (streq(app, "browser")) {
+        browser_open(arg ? arg : "");
+        term_full_redraw();
         return 1;
     }
     if (strchr(app, '/')) ksnprintf(path, sizeof(path), "%s", app);
@@ -197,11 +210,11 @@ static int open_video_window(const char *path) {
     if (!v) return 0;
     if (!video_open(v, path)) {
         kfree(v);
-        open_msg_window("Video", "I can not play this video.\nRealOS plays uncompressed AVI video (24-bit or 32-bit colour).\nMP4, WebM and other compressed videos are not supported.");
+        open_msg_window("Video", "I can not play this video.\nROS plays uncompressed AVI video (24-bit or 32-bit colour).\nMP4, WebM and other compressed videos are not supported.");
         return 0;
     }
     slot = alloc_slot();
-    if (slot < 0) { video_close(v); kfree(v); open_msg_window("RealOS", "Too many open windows. Close one first."); return 0; }
+    if (slot < 0) { video_close(v); kfree(v); open_msg_window("ROS", "Too many open windows. Close one first."); return 0; }
     cw = v->w; ch = v->h;
     maxw = gfx_w - 100; maxh = taskbar_y() - 96;
     if (maxw < 160) maxw = 160;
@@ -253,9 +266,9 @@ static void draw_wallpaper(void) {
     gfx_circle_fill(gfx_w - 170, 130, 210, 0x12254A);
     gfx_circle_fill(110, gfx_h - 240, 150, 0x10203F);
     gfx_circle_fill(gfx_w - 40, gfx_h - 300, 90, 0x162B55);
-    gfx_text(gfx_w - 330, gfx_h - 220, "RealOS", 5, 0x1B335F);
-    gfx_text(36, 30, "RealOS 1.0", 2, 0x9FB4DE);
-    gfx_text(36, 72, "Type help in Terminal.  Open apps from the RealOS menu.", 1, 0x6F86B4);
+    gfx_text(gfx_w - 470, gfx_h - 220, "ROS (RealOS)", 4, 0x1B335F);
+    gfx_text(36, 30, "ROS (RealOS) 1.0.0", 2, 0x9FB4DE);
+    gfx_text(36, 72, "Type help in Terminal.  Open apps from the ROS menu.", 1, 0x6F86B4);
 }
 static void draw_console_text(const char *text, int x, int y, int w, int h, u32 col) {
     int cy = y + 12, cols = (w - 28) / 8, i = 0;
@@ -319,7 +332,7 @@ static void draw_start_menu(void) {
     gfx_round_line(mx, my, mw, mh, 14, C_BORDER);
     gfx_circle_fill(mx + 34, my + 36, 16, C_ACC);
     gfx_text(mx + 29, my + 28, "R", 1, 0xFFFFFF);
-    gfx_text(mx + 60, my + 20, "RealOS", 2, C_TEXT);
+    gfx_text(mx + 60, my + 20, "ROS", 2, C_TEXT);
     gfx_text(mx + 60, my + 54, "Apps, games and settings", 1, C_DIM);
     for (i = 0; i < NMENU; i++) {
         int rx, ry, rw, rh, hov;
@@ -342,7 +355,7 @@ static void draw_taskbar(void) {
     gfx_round(10, ty + 7, 104, 32, 9, C_ACC);
     gfx_circle_fill(28, ty + 23, 8, 0xFFFFFF);
     gfx_circle_fill(28, ty + 23, 4, C_ACC);
-    gfx_text(44, ty + 15, "RealOS", 1, 0xFFFFFF);
+    gfx_text(44, ty + 15, "ROS", 1, 0xFFFFFF);
     /* window buttons */
     {
         int bx = 126;
@@ -455,7 +468,11 @@ void desktop_iteration(void) {
             if (w->y + w->h > taskbar_y()) w->y = taskbar_y() - w->h;
         }
     }
-    if (mouse_clicked(0)) handle_click();
+    if (mouse_clicked(0)) {
+        if (toast_active() && toast_click(mouse_x(), mouse_y()) != 0) { /* handled */ }
+        else handle_click();
+    }
+    toast_tick();
     if (key_pressed("escape") && menu_open) menu_open = 0;
     /* keyboard events for the active terminal */
     if (active_slot >= 0 && wins[active_slot].used && wins[active_slot].kind == W_TERM) {
@@ -480,7 +497,7 @@ void desktop_iteration(void) {
                 int oy = w->y + 30;
                 gfx_circle_fill(w->x + 34, oy + 34, 12, 0x7C5CFF);
                 gfx_text(w->x + 30, oy + 27, "i", 1, 0xFFFFFF);
-                gfx_text(w->x + 56, oy + 26, "RealOS", 1, C_DIM);
+                gfx_text(w->x + 56, oy + 26, "ROS", 1, C_DIM);
                 draw_console_text(w->msg, w->x, oy + 44, w->w, w->h - 74, C_TEXT);
                 gfx_setclip(w->x + 8, w->y + w->h - 38, w->w - 16, 28);
                 gfx_round(w->x + w->w - 108, w->y + w->h - 38, 92, 26, 8, 0x27395F);
@@ -527,6 +544,7 @@ void desktop_iteration(void) {
     }
     draw_taskbar();
     draw_start_menu();
+    if (toast_active()) toast_draw();
     draw_cursor_big();
     gfx_noclip();
     gfx_present();
@@ -549,69 +567,121 @@ void desktop_start(void) {
 
 /* ---------------- boot splash ---------------- */
 void boot_splash(void) {
-    u32 end = g_ticks_100 + 70;
+    u32 end = g_ticks_100 + 60;
     gfx_target_screen(); gfx_noclip();
-    gfx_grad_v(0, 0, gfx_w, gfx_h, 0x081226, 0x14294F);
-    gfx_circle_fill(gfx_w / 2, 300, 68, C_ACC);
-    gfx_round(gfx_w / 2 - 30, 270, 60, 60, 16, 0xFFFFFF);
-    gfx_text(gfx_w / 2 - 190, 400, "RealOS", 4, 0xF2F6FF);
-    gfx_text(gfx_w / 2 - 150, 480, "Starting RealOS ...", 1, 0x9FB4DE);
+    gfx_grad_v(0, 0, gfx_w, gfx_h, 0x06121A, 0x0A2028);
+    gfx_text(gfx_w / 2 - 180, gfx_h / 2 - 40, "ROS (RealOS) v" ROS_VERSION, 3, 0x7FE6EA);
+    gfx_text(gfx_w / 2 - 150, gfx_h / 2 + 30, "Starting ROS (RealOS) ...", 1, 0x9FC2C8);
     while ((i32)(g_ticks_100 - end) < 0) hlt();
 }
 
-/* ---------------- boot menu ---------------- */
-static void draw_boot_menu(int sel) {
-    const char *names[2] = { "Start RealOS Live", "Install RealOS to hard disk" };
-    const char *subs[2] = { "Run RealOS from this CD. Nothing on your disk is changed.", "Copy RealOS and its boot loader to the hard disk." };
-    int i, cy = 360, w = 620, x = (gfx_w - w) / 2;
-    gfx_target_screen(); gfx_noclip();
-    gfx_grad_v(0, 0, gfx_w, gfx_h, 0x081226, 0x162A52);
-    gfx_circle_fill(gfx_w - 150, 110, 190, 0x11254A);
-    gfx_circle_fill(90, gfx_h - 170, 140, 0x0F2040);
-    gfx_circle_fill(gfx_w / 2, 176, 38, C_ACC);
-    gfx_round(gfx_w / 2 - 17, 159, 34, 34, 9, 0xFFFFFF);
-    gfx_text(gfx_w / 2 - 170, 232, "RealOS", 5, 0xF4F7FF);
-    gfx_text(gfx_w / 2 - 218, 305, "A fast operating system with RealScript inside", 1, 0x9FB4DE);
-    for (i = 0; i < 2; i++) {
-        int y = cy + i * 92;
-        int hov = mouse_x() >= x && mouse_x() < x + w && mouse_y() >= y && mouse_y() < y + 78;
-        int on = sel == i || hov;
-        gfx_shadow(x, y, w, 78);
-        gfx_round(x, y, w, 78, 14, on ? 0x22386A : 0x142340);
-        if (on) gfx_round_line(x, y, w, 78, 14, 0x67E8F9);
-        gfx_circle_fill(x + 42, y + 39, 18, on ? C_ACC : 0x31446E);
-        gfx_text(x + 36, y + 31, i == 0 ? ">" : "I", 1, 0xFFFFFF);
-        gfx_text(x + 78, y + 18, names[i], 2, 0xFFFFFF);
-        gfx_text(x + 78, y + 52, subs[i], 1, 0x9FB4DE);
+/* ---------------- boot menu (ROS boot manager) ---------------- */
+static const u8 logo_R[7] = { 0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11 };
+static const u8 logo_O[7] = { 0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E };
+static const u8 logo_S[7] = { 0x1E, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E };
+static void draw_ros_logo(int x0, int y0) {
+    const u8 *letters[3]; int l, r, c, cell = 14, gap = 4;
+    letters[0] = logo_R; letters[1] = logo_O; letters[2] = logo_S;
+    for (l = 0; l < 3; l++) for (r = 0; r < 7; r++) for (c = 0; c < 5; c++) {
+        if (letters[l][r] & (0x10 >> c)) {
+            int x = x0 + (l * 5 + c) * (cell + gap), y = y0 + r * (cell + gap);
+            gfx_fill(x, y, cell, cell, 0x8FEDF0);
+            gfx_fill(x + 2, y + 2, cell - 4, cell - 4, 0xB9F6F8);
+        }
     }
-    gfx_text(gfx_w / 2 - 214, cy + 210, "Arrow keys or mouse: choose.   Enter: start.", 1, 0x8AA0C8);
-    gfx_text(gfx_w / 2 - 214, cy + 236, "RealOS 1.0   |   no Linux inside   |   UEFI not needed", 1, 0x5F76A3);
+}
+static void draw_boot_menu(int sel, int secs) {
+    int i, x, y, bx = 120, bw;
+    u32 cyan = 0x8FEDF0, white = 0xE6F4F6, dim = 0x9FC2C8, amber = 0xF2CF6B, panel = 0x081820;
+    static const char *names[2] = {
+        "ROS (RealOS) v" ROS_VERSION " LiveCD (Quantum-Neural Runtime Environment)",
+        "ROS (RealOS) v" ROS_VERSION " Installer (Deploy Core OS to Local Storage)"
+    };
+    static const char *subs[2] = {
+        "[ Run full Live environment directly from media with RealScript & network telemetry ]",
+        "[ Launch guided installation utility to install ROS (RealOS) onto your local storage node ]"
+    };
+    char line[220];
+    gfx_target_screen(); gfx_noclip();
+    gfx_fill(0, 0, gfx_w, gfx_h, 0x06121A);
+    for (x = 0; x < gfx_w; x += 24) gfx_fill(x, 0, 1, gfx_h, (x % 96 == 0) ? 0x123239 : 0x0C242A);
+    for (y = 0; y < gfx_h; y += 24) gfx_fill(0, y, gfx_w, 1, (y % 96 == 0) ? 0x123239 : 0x0C242A);
+    draw_ros_logo(56, 36);
+    ksnprintf(line, sizeof(line), "ROS (RealOS) // BOOT MANAGER v%s", ROS_VERSION);
+    gfx_text(350, 26, line, 2, cyan);
+    gfx_text(350, 64, "REALITY OPERATING SYSTEM // x86 BOOT MANAGER", 1, white);
+    gfx_text(350, 86, "LIVE ENVIRONMENT & INSTALLATION MANAGER", 1, white);
+    gfx_text(350, 108, "BUILD: " ROS_BUILD " // ARCH: X86-32 BIOS", 1, white);
+    gfx_text(350, 130, "MEDIA: ROS_LIVECD_USB // UUID: ROS-1.0.0-2026-12-25-LIVE", 1, white);
+    gfx_text(350, 152, "[ SECURE BOOT: ACTIVE ] [ NEURAL KERNEL: COMPATIBLE ]", 1, amber);
+    gfx_fill(18, 196, gfx_w - 36, 2, 0x2A6A72);
+    {
+        u32 used = 0, total = 0; char hw[220];
+        heap_stats(&used, &total);
+        ksnprintf(hw, sizeof(hw), "[ DETECTED HARDWARE: X86-32 CPU | %u MB RAM | E1000 NETWORK CARD | ATA: %s ]",
+                  total / (1024 * 1024), ata_present() ? ata_model() : "NONE");
+        gfx_text_limit(28, 212, hw, 1, white, gfx_w - 28);
+    }
+    gfx_text(28, 236, "[ BOOT SOURCE: ROS (RealOS) LiveCD / Installer Medium - ISO-9660 v" ROS_VERSION " ]", 1, white);
+    gfx_fill(18, 264, gfx_w - 36, 1, 0x1E4A52);
+    bw = gfx_w - 240;
+    if (bw > 800) bw = 800;
+    gfx_fill(bx, 292, bw, 282, panel);
+    gfx_fill(bx, 292, bw, 2, cyan); gfx_fill(bx, 292 + 280, bw, 2, cyan);
+    gfx_fill(bx, 292, 2, 282, cyan); gfx_fill(bx + bw - 2, 292, 2, 282, cyan);
+    gfx_fill(bx + 2, 294, bw - 4, 42, 0x0E2E36);
+    ksnprintf(line, sizeof(line), "  ROS (RealOS) v%s - BOOT MENU SELECTION", ROS_VERSION);
+    gfx_text(bx + 22, 307, line, 1, cyan);
+    gfx_fill(bx + 16, 338, bw - 32, 1, 0x1E4A52);
+    for (i = 0; i < 2; i++) {
+        int iy = 356 + i * 100;
+        int on = (sel == i);
+        if (on) {
+            gfx_fill(bx + 10, iy - 6, bw - 20, 88, 0x0E343C);
+            gfx_fill(bx + 10, iy - 6, bw - 20, 2, cyan);
+            gfx_fill(bx + 10, iy + 80, bw - 20, 2, cyan);
+            gfx_fill(bx + 10, iy - 6, 2, 88, cyan);
+            gfx_fill(bx + bw - 12, iy - 6, 2, 88, cyan);
+            gfx_text(bx + 22, iy + 12, ">", 1, cyan);
+        }
+        gfx_text_limit(bx + 44, iy + 12, names[i], 1, on ? white : 0xC9DDE0, bx + bw - 24);
+        gfx_text_limit(bx + 44, iy + 44, subs[i], 1, on ? 0xB9D6DB : dim, bx + bw - 24);
+    }
+    gfx_text(44, 606, "Use UP and DOWN arrow keys to select between LiveCD and Installer. Press ENTER to boot.", 1, white);
+    gfx_text(44, 632, "Press 'e' to edit kernel boot parameters before booting, 'c' for command line.", 1, 0xB9D6DB);
+    ksnprintf(line, sizeof(line), "[ Booting selected option automatically in %02d seconds... ]", secs);
+    gfx_text(44, 684, line, 1, white);
+    gfx_text(44, 716, "[ Kernel parameters: boot=livecd quiet splash ros_core=1.0.0 node_mode=interactive net_auto=dhcp ]", 1, 0xB9D6DB);
+    if (toast_active()) toast_draw();
 }
 int boot_menu(void) {
-    int sel = 0, i;
+    int sel = 0, i, last_draw = -1, last_secs = -1;
     u32 start = g_ticks_100;
-    draw_boot_menu(sel);
     for (;;) {
-        int old = sel;
-        if (key_pressed("up") || key_pressed("down")) { sel = 1 - sel; }
-        if (mouse_clicked(0) || mouse_x() != gfx_w / 2 || mouse_y() != gfx_h / 2) {
+        int secs = 5 - (int)((g_ticks_100 - start) / 100);
+        int bx = 120, bw = gfx_w - 240;
+        if (bw > 800) bw = 800;
+        if (secs < 0) secs = 0;
+        if (key_pressed("up") || key_pressed("down")) {
+            if (key_pressed("up")) sel = sel ? sel - 1 : 1;
+            if (key_pressed("down")) sel = sel ? 0 : 1;
+            start = g_ticks_100;
+        }
+        if (mouse_clicked(0)) {
             for (i = 0; i < 2; i++) {
-                int x = (gfx_w - 620) / 2, y = 360 + i * 92;
-                if (mouse_x() >= x && mouse_x() < x + 620 && mouse_y() >= y && mouse_y() < y + 78) {
-                    if (sel != i && mouse_clicked(0)) sel = i;
+                int y = 350 + i * 100;
+                if (mouse_x() >= bx + 10 && mouse_x() < bx + bw - 10 && mouse_y() >= y && mouse_y() < y + 88) {
+                    input_frame_end();
+                    return i;
                 }
             }
         }
         if (key_pressed("enter")) { input_frame_end(); return sel; }
-        if (mouse_clicked(0)) {
-            int x = (gfx_w - 620) / 2;
-            for (i = 0; i < 2; i++) {
-                int y = 360 + i * 92;
-                if (mouse_x() >= x && mouse_x() < x + 620 && mouse_y() >= y && mouse_y() < y + 78) { input_frame_end(); return i; }
-            }
+        if (sel != last_draw || secs != last_secs) {
+            draw_boot_menu(sel, secs);
+            last_draw = sel; last_secs = secs;
         }
-        if (sel != old) draw_boot_menu(sel);
-        if (g_ticks_100 - start > 900) { input_frame_end(); return 0; }
+        if (secs == 0) { input_frame_end(); return sel; }
         input_frame_end();
         hlt();
     }
@@ -637,14 +707,14 @@ void run_installer(void) {
     int have = ata_present();
     char l1[160], l2[160];
     if (!have) {
-        inst_screen("Install RealOS", "No hard disk was found on the primary IDE channel.", "Add a hard disk to the virtual machine or computer, then try again.", -1, "", "[Esc] Back", "The live CD still works without a hard disk.");
+        inst_screen("Install ROS (RealOS)", "No hard disk was found on the primary IDE channel.", "Add a hard disk to the virtual machine or computer, then try again.", -1, "", "[Esc] Back", "The live CD still works without a hard disk.");
         for (;;) { if (key_pressed("escape") || key_pressed("enter")) break; input_frame_end(); hlt(); }
         input_frame_end();
         return;
     }
     ksnprintf(l1, sizeof(l1), "Disk: %s  (%u MB)", ata_model(), ata_sectors() / 2048);
-    ksnprintf(l2, sizeof(l2), "RealOS writes its own boot loader and kernel. This erases all data on the disk.");
-    inst_screen("Install RealOS", l1, l2, 0, "Ready to install", "[Enter] Install RealOS now", "[Esc] Cancel and go back");
+    ksnprintf(l2, sizeof(l2), "ROS writes its own boot loader and kernel. This erases all data on the disk.");
+    inst_screen("Install ROS (RealOS)", l1, l2, 0, "Ready to install", "[Enter] Install ROS (RealOS) now", "[Esc] Cancel and go back");
     for (;;) {
         if (key_pressed("escape")) { input_frame_end(); return; }
         if (key_pressed("enter")) break;
@@ -655,25 +725,25 @@ void run_installer(void) {
         u32 klen = (u32)(_image_end - _kernel_start);
         u32 ks = (klen + 511) / 512;
         int ok = 1;
-        inst_screen("Installing RealOS", "Writing the boot loader ...", "Do not turn off the computer.", 15, "Boot loader -> disk sector 0", "", "");
+        inst_screen("Installing ROS", "Writing the boot loader ...", "Do not turn off the computer.", 15, "Boot loader -> disk sector 0", "", "");
         if (!ata_write(0, _bootimg_start, 17)) ok = 0;
-        inst_screen("Installing RealOS", "Writing the RealOS kernel ...", "Do not turn off the computer.", 45, "Kernel -> disk sector 32", "", "");
+        inst_screen("Installing ROS", "Writing the ROS kernel ...", "Do not turn off the computer.", 45, "Kernel -> disk sector 32", "", "");
         if (ok && !ata_write(32, _kernel_start, ks)) ok = 0;
-        inst_screen("Installing RealOS", "Writing RealScript apps and settings ...", "Do not turn off the computer.", 75, "RealFS -> disk sector 1024", "", "");
+        inst_screen("Installing ROS", "Writing RealScript apps and settings ...", "Do not turn off the computer.", 75, "RealFS -> disk sector 1024", "", "");
         if (ok && !fs_write_disk()) ok = 0;
-        inst_screen("Installing RealOS", "Checking the installed system ...", "Almost done.", 92, "Reading back the boot loader", "", "");
+        inst_screen("Installing ROS", "Checking the installed system ...", "Almost done.", 92, "Reading back the boot loader", "", "");
         if (ok) {
             u8 check[512];
             if (!ata_read(0, check, 1) || memcmp(check, _bootimg_start, 512) != 0) ok = 0;
         }
         ata_flush();
         if (!ok) {
-            inst_screen("Install RealOS", "The install did not finish.", "The disk could not be written. The live CD still works.", -1, "", "[Enter] Back", "");
+            inst_screen("Install ROS (RealOS)", "The install did not finish.", "The disk could not be written. The live CD still works.", -1, "", "[Enter] Back", "");
             for (;;) { if (key_pressed("enter") || key_pressed("escape")) break; input_frame_end(); hlt(); }
             input_frame_end();
             return;
         }
-        inst_screen("RealOS is installed", "RealOS is now on the hard disk together with its boot loader.", "Restart the computer and remove the CD to start RealOS from the disk.", -1, "", "[R] Restart now        [Enter] Continue with the live CD", "Startdesktopauto in the terminal makes the desktop start on boot.");
+        inst_screen("ROS (RealOS) is installed", "ROS (RealOS) is now on the hard disk together with its boot loader.", "Restart the computer and remove the CD to start ROS from the disk.", -1, "", "[R] Restart now        [Enter] Continue with the live CD", "Startdesktopauto in the terminal makes the desktop start on boot.");
         for (;;) {
             if (key_pressed("r")) { input_frame_end(); reboot_machine(); return; }
             if (key_pressed("enter") || key_pressed("escape")) break;
