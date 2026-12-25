@@ -79,7 +79,74 @@ function packFs(rootDir) {
   return buf;
 }
 
-/* ---------------- ISO9660 + El Torito (1.44MB floppy emulation) ---------------- */
+/* ---------------- FAT12 EFI boot image (contains /EFI/BOOT/BOOTX64.EFI) ---------------- */
+function makeEfiImg(loader) {
+  const SS = 512, SPC = 1, RES = 1, NFATS = 2, FATSECS = 9, ROOTENTS = 224, ROOTSECS = 14;
+  const totalSec = 2880;
+  const dataStart = RES + NFATS * FATSECS + ROOTSECS;
+  const maxClusters = totalSec - dataStart;
+  const img = Buffer.alloc(totalSec * SS);
+  img[0] = 0xEB; img[1] = 0x3C; img[2] = 0x90;
+  img.write('ROSREALO', 3, 'ascii');
+  img.writeUInt16LE(SS, 11);
+  img[13] = SPC;
+  img.writeUInt16LE(RES, 14);
+  img[16] = NFATS;
+  img.writeUInt16LE(ROOTENTS, 17);
+  img.writeUInt16LE(totalSec, 19);
+  img[21] = 0xF0;
+  img.writeUInt16LE(FATSECS, 22);
+  img.writeUInt16LE(63, 24);
+  img.writeUInt16LE(2, 26);
+  img[36] = 0x80; img[37] = 0;
+  img[38] = 0x29;
+  img.writeUInt32LE(0x12345678, 39);
+  img.write('REALOSEFI  ', 43, 11, 'ascii');
+  img.write('FAT12   ', 54, 8, 'ascii');
+  img[510] = 0x55; img[511] = 0xAA;
+
+  const fileClusters = Math.max(1, Math.ceil(loader.length / SS));
+  const firstFile = 2;
+  const efiDir = firstFile + fileClusters;
+  const bootDir = efiDir + 1;
+  if (bootDir - 2 > maxClusters) throw new Error('EFI loader too large for the 1.44MB EFI boot image');
+
+  const fat = Buffer.alloc(FATSECS * SS);
+  const setFat = (i, v) => {
+    const off = i + (i >> 1);
+    if (i & 1) { fat[off] = (fat[off] & 0x0F) | ((v << 4) & 0xF0); fat[off + 1] = (v >> 4) & 0xFF; }
+    else { fat[off] = v & 0xFF; fat[off + 1] = (fat[off + 1] & 0xF0) | ((v >> 8) & 0x0F); }
+  };
+  setFat(0, 0xFF0); setFat(1, 0xFFF);
+  for (let i = 0; i < fileClusters; i++) setFat(firstFile + i, i === fileClusters - 1 ? 0xFFF : firstFile + i + 1);
+  setFat(efiDir, 0xFFF); setFat(bootDir, 0xFFF);
+  for (let f = 0; f < NFATS; f++) fat.copy(img, (RES + f * FATSECS) * SS);
+
+  const dirEntry = (name, attr, cluster, size) => {
+    const e = Buffer.alloc(32);
+    e.write(name.padEnd(11, ' ').slice(0, 11), 0, 11, 'ascii');
+    e[11] = attr;
+    e.writeUInt16LE(cluster, 26);
+    e.writeUInt32LE(size, 28);
+    return e;
+  };
+  let p = (RES + NFATS * FATSECS) * SS;
+  dirEntry('REALOSEFI', 0x08, 0, 0).copy(img, p); p += 32;
+  dirEntry('EFI', 0x10, efiDir, 0).copy(img, p); p += 32;
+  const clusOff = (c) => (dataStart + (c - 2) * SPC) * SS;
+  let q = clusOff(efiDir);
+  dirEntry('.', 0x10, efiDir, 0).copy(img, q); q += 32;
+  dirEntry('..', 0x10, 0, 0).copy(img, q); q += 32;
+  dirEntry('BOOT', 0x10, bootDir, 0).copy(img, q); q += 32;
+  q = clusOff(bootDir);
+  dirEntry('.', 0x10, bootDir, 0).copy(img, q); q += 32;
+  dirEntry('..', 0x10, efiDir, 0).copy(img, q); q += 32;
+  dirEntry('BOOTX64 EFI', 0x20, firstFile, loader.length).copy(img, q); q += 32;
+  loader.copy(img, clusOff(firstFile));
+  return img;
+}
+
+/* ---------------- ISO9660 + El Torito (BIOS floppy emulation + UEFI no-emulation) ---------------- */
 function both16(buf, off, v) { buf.writeUInt16LE(v, off); buf.writeUInt16BE(v, off + 2); }
 function both32(buf, off, v) { buf.writeUInt32LE(v, off); buf.writeUInt32BE(v, off + 4); }
 function dirRec(name, lba, size, flags) {
@@ -95,10 +162,15 @@ function dirRec(name, lba, size, flags) {
   n.copy(b, 33);
   return b;
 }
-function makeIso(floppy, isoPath) {
-  const PVD = 16, BRVD = 17, TERM = 18, LPT = 19, MPT = 20, CAT = 21, ROOTDIR = 22, README = 23, IMG = 24;
+function makeIso(floppy, efiLoader, isoPath) {
+  const PVD = 16, BRVD = 17, TERM = 18, LPT = 19, MPT = 20, CAT = 21, ROOTDIR = 22, EFIDIR = 23, BOOTDIR = 24, README = 25, IMG = 26;
+  const efiImg = makeEfiImg(efiLoader);
   const imgSectors = Math.ceil(floppy.length / 2048);
-  const total = IMG + imgSectors;
+  const EFIIMG = IMG + imgSectors;
+  const efiImgSectors = Math.ceil(efiImg.length / 2048);
+  const BOOTEFI = EFIIMG + efiImgSectors;
+  const bootefiSectors = Math.ceil(efiLoader.length / 2048);
+  const total = BOOTEFI + bootefiSectors;
   const iso = Buffer.alloc(total * 2048);
   const readme = Buffer.from(
     'ROS (RealOS) 1.0.0\r\n' +
@@ -107,7 +179,7 @@ function makeIso(floppy, isoPath) {
     '1. Start the computer from this CD.\r\n' +
     '2. Pick "ROS (RealOS) v1.0.0 LiveCD" or "ROS (RealOS) v1.0.0 Installer".\r\n' +
     '3. ROS installs its own boot loader to the hard disk. It does not use Linux.\r\n\r\n' +
-    'The REALOS.IMG file is the boot image of the CD.\r\n', 'ascii');
+    'The disc starts on BIOS computers (REALOS.IMG) and on UEFI computers (EFI/BOOT/BOOTX64.EFI).\r\n', 'ascii');
 
   // Root directory
   const root = Buffer.alloc(2048);
@@ -115,19 +187,47 @@ function makeIso(floppy, isoPath) {
   for (const rec of [
     dirRec(Buffer.from([0]), ROOTDIR, 2048, 2),
     dirRec(Buffer.from([1]), ROOTDIR, 2048, 2),
+    dirRec('EFI', EFIDIR, 2048, 2),
     dirRec('README.TXT;1', README, readme.length, 0),
     dirRec('REALOS.IMG;1', IMG, floppy.length, 0),
   ]) { rec.copy(root, rp); rp += rec.length; }
   root.copy(iso, ROOTDIR * 2048);
+  // EFI directory
+  const efidir = Buffer.alloc(2048);
+  let ep = 0;
+  for (const rec of [
+    dirRec(Buffer.from([0]), EFIDIR, 2048, 2),
+    dirRec(Buffer.from([1]), ROOTDIR, 2048, 2),
+    dirRec('BOOT', BOOTDIR, 2048, 2),
+  ]) { rec.copy(efidir, ep); ep += rec.length; }
+  efidir.copy(iso, EFIDIR * 2048);
+  // EFI/BOOT directory
+  const bootdir = Buffer.alloc(2048);
+  let bp = 0;
+  for (const rec of [
+    dirRec(Buffer.from([0]), BOOTDIR, 2048, 2),
+    dirRec(Buffer.from([1]), EFIDIR, 2048, 2),
+    dirRec('BOOTX64.EFI;1', BOOTEFI, efiLoader.length, 0),
+  ]) { rec.copy(bootdir, bp); bp += rec.length; }
+  bootdir.copy(iso, BOOTDIR * 2048);
   readme.copy(iso, README * 2048);
   floppy.copy(iso, IMG * 2048);
+  efiImg.copy(iso, EFIIMG * 2048);
+  efiLoader.copy(iso, BOOTEFI * 2048);
 
-  // Path tables
-  const lpt = Buffer.alloc(10);
-  lpt[0] = 1; lpt[2] = ROOTDIR & 255; lpt[3] = (ROOTDIR >> 8) & 255; lpt[4] = 0; lpt[5] = 0; lpt[6] = 1; lpt[7] = 0; lpt[8] = 0; lpt[9] = 0;
+  // Path tables (root, EFI, BOOT)
+  const ptPaths = [[ROOTDIR, 1], [EFIDIR, 1], [BOOTDIR, 2]];
+  const lpt = Buffer.alloc(ptPaths.length * 10);
+  const mpt = Buffer.alloc(ptPaths.length * 10);
+  let pp = 0;
+  for (const [lba, parent] of ptPaths) {
+    lpt[pp] = 1; lpt[pp + 1] = 0;
+    lpt.writeUInt32LE(lba, pp + 2); lpt.writeUInt16LE(parent, pp + 6);
+    mpt[pp] = 1; mpt[pp + 1] = 0;
+    mpt.writeUInt32BE(lba, pp + 2); mpt.writeUInt16BE(parent, pp + 6);
+    pp += 10;
+  }
   lpt.copy(iso, LPT * 2048);
-  const mpt = Buffer.alloc(10);
-  mpt[0] = 1; mpt.writeUInt32BE(ROOTDIR, 2); mpt.writeUInt16BE(1, 6); mpt[8] = 0; mpt[9] = 0;
   mpt.copy(iso, MPT * 2048);
 
   // Boot catalog at CAT
@@ -138,11 +238,21 @@ function makeIso(floppy, isoPath) {
   let sum = 0;
   for (let i = 0; i < 32; i += 2) sum += cat.readUInt16LE(i);
   cat.writeUInt16LE((0x10000 - (sum & 0xFFFF)) & 0xFFFF, 28);
-  cat[32] = 0x88; cat[33] = 0x02; // bootable, 1.44MB floppy emulation
+  // Initial/default entry: 1.44MB floppy emulation (BIOS)
+  cat[32] = 0x88; cat[33] = 0x02;
   cat.writeUInt16LE(0, 34);        // load segment (0 = default)
   cat[36] = 0x00; cat[37] = 0x00;
   cat.writeUInt16LE(1, 38);        // sector count
   cat.writeUInt32LE(IMG, 40);      // load RBA
+  // Final section header for UEFI (platform 0xEF) + no-emulation entry
+  cat[64] = 0x91; cat[65] = 0xEF;
+  cat.writeUInt16LE(1, 66);        // one section entry
+  cat.write('REALOS UEFI', 68);
+  cat[96] = 0x88; cat[97] = 0x00;  // bootable, no emulation
+  cat.writeUInt16LE(0, 98);        // load segment
+  cat[100] = 0x00; cat[101] = 0x00;
+  cat.writeUInt16LE(efiImg.length / 512, 102); // 512-byte virtual sectors in the image
+  cat.writeUInt32LE(EFIIMG, 104);  // load RBA
 
   // Primary volume descriptor
   const pvd = iso.subarray(PVD * 2048, PVD * 2048 + 2048);
@@ -151,7 +261,7 @@ function makeIso(floppy, isoPath) {
   pvd.fill(0x20, 40, 72); pvd.write('REALOS', 40);
   both32(pvd, 80, total);
   both16(pvd, 120, 1); both16(pvd, 124, 1); both16(pvd, 128, 2048);
-  both32(pvd, 132, 10);
+  both32(pvd, 132, lpt.length);
   pvd.writeUInt32LE(LPT, 140);
   pvd.writeUInt32BE(MPT, 148);
   dirRec(Buffer.from([0]), ROOTDIR, 2048, 2).copy(pvd, 156);
@@ -307,13 +417,7 @@ kernelBuf.copy(floppy, KERNEL_LBA * 512);
 fsBlob.copy(floppy, FS_LBA * 512);
 fs.writeFileSync(path.join(B, 'RealOS.img'), floppy);
 
-const isoPath = path.join(ROOT, 'build', 'os', 'RealOS.iso');
-const sectors = makeIso(floppy, isoPath);
-fs.mkdirSync(path.join(ROOT, 'release'), { recursive: true });
-fs.copyFileSync(isoPath, path.join(ROOT, 'release', 'RealOS.iso'));
-console.log('ROS (RealOS) 1.0.0 image:', sectors * 2048, 'bytes,', sectors, 'sectors, RealScript', rsver);
-
-/* ---------------- UEFI boot loader for USB (BOOTX64.EFI) ---------------- */
+/* ---------------- UEFI boot loader for USB and ISO (BOOTX64.EFI) ---------------- */
 // lld is one binary with several driver names; lld-link.exe is the COFF link driver.
 function findLldLink() {
   if (process.env.LLD_LINK) return process.env.LLD_LINK;
@@ -329,6 +433,7 @@ function findLldLink() {
   return 'lld-link';
 }
 {
+  fs.mkdirSync(path.join(ROOT, 'release'), { recursive: true });
   const UEFI = path.join(OS, 'uefi');
   const uefiCflags = ['-target', 'x86_64-unknown-windows', '-mno-red-zone', '-mno-sse', '-mno-mmx', '-ffreestanding',
     '-fno-builtin', '-fno-stack-protector', '-fno-asynchronous-unwind-tables', '-fno-unwind-tables', '-fno-ident',
@@ -342,3 +447,9 @@ function findLldLink() {
   fs.copyFileSync(efi, path.join(ROOT, 'release', 'BOOTX64.EFI'));
   console.log('UEFI loader: BOOTX64.EFI', fs.statSync(efi).size, 'bytes');
 }
+
+const isoPath = path.join(ROOT, 'build', 'os', 'RealOS.iso');
+const efiLoaderBuf = fs.readFileSync(path.join(B, 'BOOTX64.EFI'));
+const sectors = makeIso(floppy, efiLoaderBuf, isoPath);
+fs.copyFileSync(isoPath, path.join(ROOT, 'release', 'RealOS.iso'));
+console.log('ROS (RealOS) 1.0.0 image:', sectors * 2048, 'bytes,', sectors, 'sectors, RealScript', rsver);

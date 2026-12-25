@@ -20,6 +20,10 @@ Add USB, sound and a disk for the installer:
 For speakers, replace `wav` with your host audio driver, for example
 `-audiodev dsound,id=snd0` (Windows) or `-audiodev pa,id=snd0` (Linux).
 
+The ISO starts on BIOS and on UEFI computers. It has a BIOS boot path
+(El Torito floppy emulation) and a UEFI boot path (`/EFI/BOOT/BOOTX64.EFI`).
+It also works with Rufus in ISO mode: pick GPT, UEFI and FAT32.
+
 In the boot manager use the up and down arrow keys, then press Enter:
 
 - **ROS (RealOS) v1.0.0 LiveCD** — runs from the CD in RAM. Nothing on the disk changes.
@@ -210,6 +214,6 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 - **RealScript:** 2D subset of the full engine; 3D calls are no-ops (see above).
 - **DOS:** text mode only; VGA graphics games do not run.
 - **Python:** small subset, not full Python.
-- **Graphics:** 32-bit linear framebuffer (VBE on CD, UEFI GOP on USB), 1024x768 (800x600 / 640x480 fallback).
+- **Graphics:** 32-bit linear framebuffer (VBE on BIOS boot, UEFI GOP on UEFI boot), 1024x768 (800x600 / 640x480 fallback).
 - **Installed disk:** the file system is saved at sector 1536 on the primary
   ATA disk.
