@@ -102,9 +102,12 @@ void ros_app_iteration(void) {
     if (toast_active()) toast_draw();
     ui_hotkey_poll();
     ui_cursor_draw();
+    if (key_pressed("escape")) script_wants_exit(a);
+    /* Latch input before presenting so keys that arrive while the frame is
+       copied to the screen are kept for the next game frame. */
+    input_frame_end();
     gfx_present();
     gfx_target_screen();
-    input_frame_end();
     if (script_exit_req(a)) {
         script_close(a);
         g_app = NULL;

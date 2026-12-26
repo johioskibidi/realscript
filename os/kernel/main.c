@@ -37,7 +37,7 @@ static void welcome(void) {
     ksnprintf(b, sizeof(b), "   [/dev/sound_ac97] [READY] [USB UHCI: %s] [HEAP %u MB]", bt_hw_present() ? "BLUETOOTH ADAPTER" : "READY", total / (1024 * 1024));
     term_print_col(b, 0x7FE6EA);
     logline(212, 0xDDEFF2, "SPAWNING ROS NODE GRAPH ARCHITECTURE...");
-    term_print_col(">> [==================================================] 100% (REALSCRIPT RUNTIME READY)", 0x7FE6EA);
+    term_print_col(">> [==================================================] 100% (REALSCRIPT ENGINE READY)", 0x7FE6EA);
     logline(306 + (int)(g_ticks_100 * 10 - ms), 0x6EE7A0, "ALL SUBSYSTEMS OPERATIONAL. REAL-TIME TELEMETRY ON.");
     term_print("");
     term_printf("Welcome, %s. This is ROS (RealOS) %s on %s.", fs_current_user(), ROS_VERSION, ROS_HOST);

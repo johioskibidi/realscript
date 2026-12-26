@@ -212,6 +212,7 @@ int key_shift(void) { return shift_down; }
 /* ---------- mouse ---------- */
 static int g_mx, g_my, g_mb, g_click;
 static volatile int g_click_next;
+static volatile int g_wheel, g_dx, g_dy;
 static int g_mx_max, g_my_max;
 void mouse_set_pos(int x, int y) { g_mx = x; g_my = y; }
 int mouse_x(void) { return g_mx; }
@@ -219,8 +220,11 @@ int mouse_y(void) { return g_my; }
 int mouse_down(int b) { return (g_mb & (1 << b)) != 0; }
 int mouse_clicked(int b) { return (g_click & (1 << b)) != 0; }
 int mouse_consumed(void) { return 0; }
-static u8 mouse_pkt[3];
-static int mouse_idx;
+int mouse_wheel(void) { return g_wheel; }
+int mouse_dx(void) { return g_dx; }
+int mouse_dy(void) { return g_dy; }
+static u8 mouse_pkt[4];
+static int mouse_idx, mouse_wheel_mode;
 static void ps2_wait_write(void) { int i; for (i = 0; i < 100000; i++) if (!(inb(0x64) & 2)) return; }
 static int ps2_wait_read(void) { int i; for (i = 0; i < 100000; i++) if (inb(0x64) & 1) return 1; return 0; }
 static void ps2_flush(void) { int i; for (i = 0; i < 64; i++) { if (!(inb(0x64) & 1)) break; (void)inb(0x60); } }
@@ -236,17 +240,23 @@ void mouse_irq(void) {
         u8 b = inb(0x60);
         if (!(mouse_idx == 0 && !(b & 0x08))) {
             mouse_pkt[mouse_idx++] = b;
-            if (mouse_idx == 3) {
+            if (mouse_idx == (mouse_wheel_mode ? 4 : 3)) {
                 int dx, dy, nb;
+                int wh = 0;
                 mouse_idx = 0;
                 dx = (int)mouse_pkt[1] - ((mouse_pkt[0] & 0x10) ? 256 : 0);
                 dy = (int)mouse_pkt[2] - ((mouse_pkt[0] & 0x20) ? 256 : 0);
                 nb = mouse_pkt[0] & 7;
+                if (mouse_wheel_mode) {
+                    wh = (int)(mouse_pkt[3] & 15);
+                    if (wh >= 8) wh -= 16;
+                }
                 g_mx += dx; g_my -= dy;
                 if (g_mx < 0) g_mx = 0;
                 if (g_my < 0) g_my = 0;
                 if (g_mx > g_mx_max) g_mx = g_mx_max;
                 if (g_my > g_my_max) g_my = g_my_max;
+                g_dx += dx; g_dy -= dy; g_wheel += wh;
                 g_click_next |= nb & ~g_mb;
                 g_mb = nb;
             }
@@ -263,6 +273,7 @@ void input_frame_end(void) {
     __asm__ volatile("pushfl; popl %0; cli" : "=r"(fl));
     g_click = g_click_next;
     g_click_next = 0;
+    g_dx = 0; g_dy = 0; g_wheel = 0;
     for (i = 0; i < 512; i++) kpress[i] = 0;
     __asm__ volatile("pushl %0; popfl" : : "r"(fl));
 }
@@ -327,6 +338,13 @@ void input_init(void) {
         ps2_wait_write(); outb(0x60, cmd);
     }
     ps2_flush();
+    /* Try to turn on IntelliMouse wheel reporting (4-byte packets). */
+    mouse_wheel_mode = 0;
+    mouse_cmd(0xF3); mouse_cmd(200);
+    mouse_cmd(0xF3); mouse_cmd(100);
+    mouse_cmd(0xF3); mouse_cmd(80);
+    mouse_cmd(0xF2);
+    { u8 id = 0; if (ps2_wait_read()) id = inb(0x60); if (id == 3 || id == 4) mouse_wheel_mode = 1; }
     mouse_cmd(0xF6);
     mouse_cmd(0xF4);
     ps2_flush();

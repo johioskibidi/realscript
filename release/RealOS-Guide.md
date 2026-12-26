@@ -114,7 +114,7 @@ Common commands:
 - `cat notes.txt` — show a text file
 - `edit notes.txt` — open the full screen text editor. Esc saves and closes.
 - `startbrowser /system/web/home.html` — open the full screen browser. Also `startbrowser http://example.com/` for a real web page. Without an argument it opens the RealOS network portal (`realscript://welcome.ros`).
-- `wifi` — scan PCI for a real Wi-Fi card and show its name. ROS 1.0.0 has no Wi-Fi driver, no scan list, no WPA, and no fake networks. Also `wifi scan`, `wifi status`, `wifi off`.
+- `wifi` — scan PCI for a real Wi-Fi card and show its name. The Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores do a PCI/MMIO probe only: no firmware load, no scan list, no WPA, no connection, and no fake networks. Also `wifi scan`, `wifi status`, `wifi off`.
 - `realscript /examples/snake.rs run` — run a RealScript app. UI apps close the terminal and draw full screen; Esc returns to the terminal.
 - `dos start example.exe` — run a DOS program from the current folder (use `cd dosgames` first). F12 exits.
 - `switchdrive D`, `switchdrive R` — switch between the R: RealOS drive and the D: USB drive
@@ -142,7 +142,7 @@ device name, the volume label, the size and file system, the status, the
 throughput and the file count. Press Esc, [X] or DISMISS to close it. OPEN SHELL
 and BROWSE switch to drive D:, DIAGNOSTICS shows the USB info.
 
-## Network: real Ethernet + DHCP, and Wi-Fi detection
+## Network: real Ethernet + DHCP, and Wi-Fi probe
 
 - Drivers: Intel e1000 and e1000e (including the Intel 82579LM IDs used in the
   HP ProBook 6460b), Realtek RTL8139 and virtio-net PCI cards. The drivers are
@@ -151,13 +151,17 @@ and BROWSE switch to drive D:, DIAGNOSTICS shows the USB info.
   `model=virtio-net-pci` (any of these works with SSH and DHCP).
 - Address: a real DHCP client runs at boot. In QEMU user mode the IP is
   10.0.2.15, gateway 10.0.2.2, DNS 10.0.2.3. `netinfo` shows the live values.
-- **Wi-Fi:** type `wifi`. ROS 1.0.0 has **no Wi-Fi driver** and shows **no
-  fake networks**. It scans the PCI bus for a real Wi-Fi card (class `0x0280`),
-  shows the card name and ID if one is found, and states that there is no
-  driver, no scan list, no password prompt and no WPA/WPA2/WPA3 support.
-  `wifi scan`, `wifi status` and `wifi off` work from the terminal and over
-  SSH and give the same honest status. Use the Ethernet port for real network
-  access.
+- **Wi-Fi:** type `wifi`. ROS 1.0.0 has Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom,
+  Ralink and Marvell Wi-Fi driver cores that do a PCI and MMIO probe only, and
+  show **no fake networks**. It scans the PCI bus for a real Wi-Fi card (class
+  `0x0280`) and, for Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom,
+  Ralink and Marvell cards, enables the device and reads hardware ID registers.
+  It does **not** load firmware, start the radio, scan, or connect with
+  WPA2/WPA3. Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and
+  Marvell firmware files are not in this image. USB Wi-Fi cards are not
+  supported. `wifi scan`, `wifi status` and `wifi off` work from the terminal
+  and over SSH and give the same honest status. Use the Ethernet port for real
+  network access.
 - Browser: `startbrowser` opens the RealScript Browser v2.1 window with the
   ROS network portal, `[G]` URL entry, `[S]` search, `[B]` bookmarks, `[H]`
   help, `[C]` reload and `[Q]`/Esc quit. Both keys and the mouse work for the
@@ -210,20 +214,30 @@ RealScript release are copied into `/examples` when the ISO is built, so an
 update to RealScript or its examples is included in the next ROS build.
 
 - `realscript /examples/clock.rs run` — 2D clock app, full screen, Esc closes.
-- `realscript /examples/breakout.rs run` — 2D game, mouse or arrow keys, Esc closes.
-- Other examples: calculator, snake, pong, tictactoe, blockverse, guess and more.
+- `realscript /examples/pong.rs run` — 2D game, keyboard and mouse, Esc closes.
+- `realscript /examples/island.rs run` — 3D game, WASD or arrow keys, Esc closes.
+- Other examples: breakout, calculator, snake, tictactoe, blockverse, blockcraft, metro, guess and more.
+
+RealScript engine features in ROS:
+
+- 2D drawing with alpha colors: rect, roundrect, circle, line, label, mono, ring, clear.
+- **Real 3D renderer** (software, on the ROS framebuffer): camera, ground, box, rbox,
+  block (top and side colors), sphere, tri, quad, sky gradient with sun, shading and fog.
+- Input: key, keypressed, mousex/y, mousedown, clicked, rightclicked/rightdown,
+  wheel, lockmouse/unlockmouse, movedx/movedy.
+- Script settings: game, gui, mode (2d/3d), width/height, background, title,
+  skytop, skyhorizon, fps, loop, fullapp. Lists and text positions start at 1.
+- Page scripts with `text()` open as a text page. `fetchimage()` shows the image
+  link as text, not the pixels.
 
 Limits (important):
 
-- ROS runs RealScript apps as scripts. It is not the full Windows engine.
-- 2D drawing and input work (rect, roundrect, circle, ring, line, label, clear,
-  key, keypressed, mouse, lists, loops, commands, math, text, file calls, now,
-  sound).
-- **3D drawing calls are accepted but not drawn.** `camera`, `ground`, `block`,
-  `box`, `rbox`, `sphere`, `tri`, `quad` do nothing in ROS 1.0.0, so 3D examples
-  such as blockverse show only their text or HUD.
-- Native dialogs, `ask()`, webview, fetchaudio/fetchvideo and OGG/MP3 playback
-  are not part of the ROS runtime.
+- ROS runs `.rs` files. Studio `.rsp` scene/model projects and `model()` are not supported.
+- Pages do not download or show images, audio or video.
+- `webview()` is a no-op; `playsound()` uses the ROS WAV player. `ask()` opens a
+  text input box.
+- Game frames run on the ROS main loop; the `fps` setting is parsed but the loop
+  speed sets the frame rate.
 
 ## DOS programs
 
@@ -250,7 +264,7 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 
 ## Honest limits
 
-- **Wi-Fi:** ROS 1.0.0 has **no Wi-Fi driver** and **no fake Wi-Fi networks**. `wifi` scans the PCI bus for a real Wi-Fi card (class `0x0280`) and shows its name and ID, then tells you there is no driver, no scan and no WPA/WPA2/WPA3 support. Use Ethernet for real network access.
+- **Wi-Fi:** ROS 1.0.0 has no complete Wi-Fi connection support and **no fake Wi-Fi networks**. The Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores are probe-only: `wifi` scans PCI (class `0x0280`), reads Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell hardware ID registers, and reports that firmware is not loaded and that there is no scan, association, or WPA/WPA2/WPA3. USB Wi-Fi cards are not supported (PCI cards only). Use Ethernet for real network access.
 - **Ethernet:** real drivers for Intel e1000/e1000e (including Intel 82579LM IDs used in the HP ProBook 6460b), Realtek RTL8139 and virtio-net, with a real DHCP client.
 - **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
   supported (PS/2 is used).
@@ -259,7 +273,7 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 - **Bluetooth:** only the legacy USB adapter check; pairing is not available.
 - **SSH:** one session at a time, password or none authentication, no SFTP/SCP.
 - **FTP:** no TLS, no user permissions; it shares the whole RealFS.
-- **RealScript:** 2D subset of the full engine; 3D calls are no-ops (see above).
+- **RealScript:** native 2D and 3D engine for .rs apps and games; Studio .rsp files and image/video page content are not supported (see above).
 - **DOS:** text mode only; VGA graphics games do not run.
 - **Python:** small subset, not full Python.
 - **Graphics:** 32-bit linear framebuffer (VBE on BIOS boot, UEFI GOP on UEFI boot), 1024x768 (800x600 / 640x480 fallback).

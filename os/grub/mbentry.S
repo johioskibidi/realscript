@@ -101,14 +101,9 @@ _start:
     mov [fb_h], eax
     movzx eax, byte ptr [ebx+108]   /* bpp */
     mov [fb_bpp], eax
-    /* Red field position 0 means red in the low byte (RGB order). */
-    movzx eax, byte ptr [ebx+110]
-    xor ecx, ecx
-    test eax, eax
-    jnz fb_order_done
-    mov ecx, 2                      /* BI_FLAG_RGB */
-fb_order_done:
-    mov [fb_flags], ecx
+    /* GRUB reports the framebuffer as RGB order on some firmware, but the
+       VBE 32 bpp framebuffer used here is BGR order. */
+    mov dword ptr [fb_flags], 0
     jmp have_fb
 
 vbe_fallback:
@@ -129,7 +124,8 @@ vbe_fallback:
     test eax, eax
     jz fb_fail
     mov [fb_addr], eax
-    mov dword ptr [fb_flags], 0     /* VBE 32 bpp is BGR */
+    mov dword ptr [fb_flags], 0
+    /* VBE 32 bpp linear framebuffer on QEMU and PC BIOS is BGR order. */
 
 have_fb:
     cmp dword ptr [fb_bpp], 32

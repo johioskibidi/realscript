@@ -105,7 +105,7 @@ static void br_builtin(const char *which, const char *extra) {
     else if (streq(which, "packages"))
         ksnprintf(b, sizeof(b), "SOFTWARE STORE\n\n* RealScript examples (cd /examples)\n* Text editor: edit <file>\n* Web browser: startbrowser\n* DOS runner: dos start example.exe\n* Settings: startdesktop then Settings\n");
     else if (streq(which, "forum"))
-        ksnprintf(b, sizeof(b), "DEVELOPER FORUMS\n\n* ROS (RealOS) terminal, network and RealScript topics.\n* Type help in the terminal for the full command list.\n* Type netinfo to see the real Ethernet card and DHCP address.\n* Wi-Fi: type wifi to see the Wi-Fi card. ROS 1.0.0 has no Wi-Fi driver.\n* Type sshenable to allow SSH logins from the same network.\n");
+        ksnprintf(b, sizeof(b), "DEVELOPER FORUMS\n\n* ROS (RealOS) terminal, network and RealScript topics.\n* Type help in the terminal for the full command list.\n* Type netinfo to see the real Ethernet card and DHCP address.\n* Wi-Fi: type wifi to see the card and Intel/Realtek/Atheros/MediaTek/Broadcom/Ralink/Marvell probe. No firmware or connection yet.\n* Type sshenable to allow SSH logins from the same network.\n");
     else if (streq(which, "weather")) {
         char n[160];
         ksnprintf(n, sizeof(n), "NETWORK STATUS\n\n* Network card: %s\n* Link: %s\n* IP address: %s (DHCP)\n* Gateway: %s\n* DNS server: %s\n* Wi-Fi: %s\n", net_nic_name(), net_link_text(), net_ip_text(), net_gw_text(), net_dns_text(), wifi_status_line());

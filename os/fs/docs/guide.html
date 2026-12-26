@@ -11,7 +11,7 @@
 <li>cat notes.txt - show a text file</li>
 <li>edit notes.txt - edit a file in the full screen text editor (Esc saves and closes)</li>
 <li>startbrowser [url] - open the RealScript Browser v2.1 with the ROS portal, local pages or real http:// pages</li>
-<li>wifi - scan PCI for a real Wi-Fi card and show its name; ROS 1.0.0 has no Wi-Fi driver, no scan list, no WPA, and no fake networks. Use Ethernet (type netinfo)</li>
+<li>wifi - scan PCI for a real Wi-Fi card and show its name. The Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores do a PCI/hardware probe only: no firmware load, no scan list, no WPA, no connection, and no fake networks. Use Ethernet (type netinfo)</li>
 <li>realscript file.rs run - run a RealScript app; UI apps open full screen and close the terminal while they run</li>
 <li>dos start example.exe - run a DOS program from the current folder</li>
 <li>switchdrive D / switchdrive R - switch between the R: RealOS drive and the D: USB drive</li>
@@ -33,11 +33,12 @@
 <p>ROS 1.0.0 has real Ethernet drivers (Intel e1000/e1000e including the HP ProBook 6460b 82579LM IDs, Realtek RTL8139, virtio-net) and a real DHCP client. QEMU: add -nic user,model=e1000e (or model=e1000, model=rtl8139 or model=virtio-net-pci).</p>
 <p>Type sshenable to start the SSH server. People on the same network can then connect to the terminal with: ssh user@ADDRESS</p>
 <p>Type startfileserver to start the FTP server. Press Enter on both questions for no user name and no password (anonymous). If you set only a password, ROS sets the user name to user.</p>
-<p>Type wifi to scan the PCI bus for a real Wi-Fi card. ROS 1.0.0 has no Wi-Fi driver and no fake Wi-Fi networks: it shows the card name and ID if found, then explains that there is no driver, no scan list and no WPA/WPA2/WPA3. Use Ethernet for real network access (type netinfo).</p>
+<p>Type wifi to scan the PCI bus for a real Wi-Fi card. ROS 1.0.0 has Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores that do a PCI and MMIO hardware probe only. They do not load firmware, start the radio, scan, or connect with WPA2/WPA3, and they show no fake Wi-Fi networks. Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell firmware files are not in this image. USB Wi-Fi cards are not supported. Use Ethernet for real network access (type netinfo).</p>
 <p>Full screen UI apps (RealScript apps, browser, editor, DOS) show a mouse cursor. Press Ctrl+Alt+G to enable it.</p>
 <h2>RealScript</h2>
-<p>All examples from RealScript 1.15.4 are in /examples. Run a 2D app or game full screen with: realscript /examples/snake.rs run</p>
-<p>2D drawing works. The 3D drawing calls are accepted but ROS 1.0.0 has no 3D renderer yet, so 3D examples show only their text.</p>
+<p>All examples from RealScript 1.15.4 are in /examples. Run an app or game full screen with: realscript /examples/island.rs run</p>
+<p>ROS has the RealScript engine with 2D drawing (rect, roundrect, circle, line, label, alpha colors) and 3D drawing (camera, ground, box, rbox, block, sphere, tri, quad, sky, shading, fog). Input includes keyboard, mouse, wheel and mouse lock. Pages with text() and fetchimage() open as a text page; images and videos show their link, not pixels.</p>
+<p>Studio .rsp scene projects and model files are not supported. Run 2D examples such as /examples/clock.rs, /examples/pong.rs and /examples/blockverse.rs, or 3D examples such as /examples/island.rs and /examples/blockcraft.rs.</p>
 <h2>Limits</h2>
-<p>ROS 1.0.0 has no Wi-Fi driver and shows no fake Wi-Fi networks; Wi-Fi is limited to real PCI card detection. Ethernet is real. USB storage is read only (FAT12, FAT16, FAT32). The DOS runner supports text mode programs (COM and MZ EXE with a part of the 8086 instruction set); VGA graphics DOS games do not work. Python is a small subset. Sound is WAV only through an AC'97 card. Browser supports http:// only, no HTTPS.</p>
+<p>ROS 1.0.0 has no complete Wi-Fi connection support and shows no fake Wi-Fi networks. Wi-Fi is limited to PCI card detection and Intel/Realtek/Atheros/MediaTek/Broadcom/Ralink/Marvell probe-only cores (no firmware, no scan, no WPA2/WPA3, PCI only). Ethernet is real. USB storage is read only (FAT12, FAT16, FAT32). The DOS runner supports text mode programs (COM and MZ EXE with a part of the 8086 instruction set); VGA graphics DOS games do not work. Python is a small subset. Sound is WAV only through an AC'97 card. Browser supports http:// only, no HTTPS.</p>
 </html>

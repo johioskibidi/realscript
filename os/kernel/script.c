@@ -85,7 +85,7 @@ static int val_equal(struct Value a, struct Value b) {
 }
 
 /* ---------------- lexer ---------------- */
-enum { TK_EOF, TK_NL, TK_NUM, TK_STR, TK_ID, TK_OP };
+enum { TK_EOF, TK_NL, TK_NUM, TK_STR, TK_ID, TK_OP, TK_RAW };
 struct Tok { int type; double num; char *str; int line; };
 struct Node;
 struct Command { char *name; struct Node *body; struct Node **params; int nparams; };
@@ -93,7 +93,7 @@ struct Program {
     struct Tok *toks; int ntoks;
     struct Node *top, *start;
     struct Node **frames; int nframes;
-    struct Command cmds[24]; int ncmds;
+    struct Command cmds[64]; int ncmds;
     double app_w, app_h; int has_app; char app_title[48];
     int is_gui;
 };
@@ -101,7 +101,7 @@ struct Node { int kind; int line; double num; char *str; struct Node *a, *b, *c,
 enum {
     N_NUM, N_STR, N_BOOL, N_VAR, N_LIST, N_BIN, N_NOT, N_NEG, N_CALL, N_INDEX,
     N_BLOCK, N_SET, N_SAY, N_IF, N_REPEAT, N_WHILE, N_FOREVER, N_FOR, N_FORIN,
-    N_CMD, N_RETURN, N_BREAK, N_CONTINUE, N_FINISH, N_EXPR, N_FRAME, N_START, N_APP
+    N_CMD, N_RETURN, N_BREAK, N_CONTINUE, N_FINISH, N_EXPR, N_FRAME, N_START, N_APP, N_PAGE
 };
 
 static char g_err[160];
@@ -123,6 +123,9 @@ static int is_alnum_c(int c) { return is_alpha_c(c) || is_digit_c(c); }
 static void lex_script(const char *text, struct Program *p) {
     int cap = 256, n = 0, line = 1;
     int i = 0, len = strlen(text);
+    int at_line_start = 1, raw_pending = 0;
+    const char *raw_tail = NULL;
+    int raw_len = 0;
     p->toks = (struct Tok *)kmalloc((u32)cap * sizeof(struct Tok));
     while (i < len && !g_has_err) {
         char c = text[i];
@@ -130,6 +133,13 @@ static void lex_script(const char *text, struct Program *p) {
         if (c == ' ' || c == '\t' || c == '\r') { i++; continue; }
         if (c == '\n') { tk.type = TK_NL; tk.num = 0; tk.str = 0; tk.line = line; line++; i++; goto push; }
         if (c == '#' || (c == '/' && i + 1 < len && text[i + 1] == '/')) { while (i < len && text[i] != '\n') i++; continue; }
+        if (c == '.' && i + 1 < len && is_digit_c((unsigned char)text[i + 1])) {
+            double v = 0, p10 = 0.1;
+            i++;
+            while (i < len && is_digit_c((unsigned char)text[i])) { v += (text[i] - '0') * p10; p10 *= 0.1; i++; }
+            tk.type = TK_NUM; tk.num = v; tk.str = 0; tk.line = line;
+            goto push;
+        }
         if (c == '"') {
             char sb[256]; int sn = 0;
             int st = i;
@@ -180,6 +190,26 @@ static void lex_script(const char *text, struct Program *p) {
             id = (char *)kmalloc((u32)(i - st + 1));
             memcpy(id, text + st, i - st); id[i - st] = 0;
             tk.type = TK_ID; tk.num = 0; tk.str = id; tk.line = line;
+            /* Page item with a raw text line: text(1) Hello ... */
+            if (at_line_start && (streq(id, "text") || streq(id, "fetchimage") || streq(id, "fetchvideo")) && i < len && text[i] == '(') {
+                int j = i, depth = 0, inq = 0;
+                while (j < len && text[j] != '\n') {
+                    char d = text[j];
+                    if (d == '"') inq = !inq;
+                    else if (!inq && d == '(') depth++;
+                    else if (!inq && d == ')') { depth--; if (depth == 0) { j++; break; } }
+                    j++;
+                }
+                if (depth == 0 && j > i + 1) {
+                    while (j < len && (text[j] == ' ' || text[j] == '\t')) j++;
+                    if (j < len && text[j] != '\n' && text[j] != '#' && j > 0) {
+                        int k = j;
+                        while (k < len && text[k] != '\n') k++;
+                        while (k > j && (text[k - 1] == ' ' || text[k - 1] == '\t' || text[k - 1] == '\r')) k--;
+                        raw_tail = text + j; raw_len = k - j; raw_pending = 1;
+                    }
+                }
+            }
             goto push;
         }
         {
@@ -196,6 +226,18 @@ static void lex_script(const char *text, struct Program *p) {
                 i++; found = 1; break;
             }
             if (!found) { serr_line(line, "I do not understand this symbol."); break; }
+            if (c == ')' && raw_pending && raw_tail) {
+                struct Tok rtk;
+                char *rs = (char *)kmalloc((u32)raw_len + 1);
+                if (rs) { memcpy(rs, raw_tail, (unsigned int)raw_len); rs[raw_len] = 0; }
+                if (n + 2 >= cap) { cap *= 2; { struct Tok *nt = (struct Tok *)krealloc(p->toks, (u32)cap * sizeof(struct Tok)); if (nt) p->toks = nt; } }
+                p->toks[n++] = tk;
+                rtk.type = TK_RAW; rtk.num = 0; rtk.str = rs; rtk.line = line;
+                p->toks[n++] = rtk;
+                raw_pending = 0; raw_tail = NULL; at_line_start = 0;
+                while (i < len && text[i] != '\n') i++;
+                continue;
+            }
             goto push;
         }
     push:
@@ -203,6 +245,7 @@ static void lex_script(const char *text, struct Program *p) {
             if (n >= cap) { cap *= 2; { struct Tok *nt = (struct Tok *)krealloc(p->toks, (u32)cap * sizeof(struct Tok)); if (nt) p->toks = nt; } }
             p->toks[n++] = tk;
         }
+        at_line_start = (tk.type == TK_NL);
     }
     { struct Tok tk; tk.type = TK_EOF; tk.num = 0; tk.str = 0; tk.line = line;
       if (n >= cap) { struct Tok *nt = (struct Tok *)krealloc(p->toks, (u32)(cap + 1) * sizeof(struct Tok)); if (nt) p->toks = nt; }
@@ -222,7 +265,7 @@ static int nn_count = 0;
 static struct Node *nn(int kind, int line) {
     struct Node *n = (struct Node *)kcalloc(sizeof(struct Node));
     n->kind = kind; n->line = line;
-    if (++nn_count > 20000 && !g_has_err) serr_line(T()->line, "This script has too many parts.");
+    if (++nn_count > 60000 && !g_has_err) serr_line(T()->line, "This script has too many parts.");
     return n;
 }
 static void nadd(struct Node *parent, struct Node *child) {
@@ -291,8 +334,28 @@ static struct Node *mkbin(const char *op, struct Node *a, struct Node *b, int li
     n->str = (char *)op; n->a = a; n->b = b;
     return n;
 }
+static struct Node *parse_page_item(void) {
+    int line = T()->line;
+    int kind = at_id("text") ? 0 : (at_id("fetchimage") ? 1 : 2);
+    struct Node *n = nn(N_PAGE, line);
+    n->num = kind;
+    tp++;
+    if (!eat_op("(")) { serr_line(line, "Put a number in ( ) after 'text' or 'fetchimage'."); return n; }
+    n->a = parse_or();
+    if (at_op(",")) {
+        nadd(n, n->a);
+        while (eat_op(",")) nadd(n, parse_or());
+        if (!eat_op(")")) serr_line(line, "I need a ')' here.");
+        if (T()->type == TK_RAW) { n->str = T()->str; tp++; }
+    } else {
+        if (!eat_op(")")) serr_line(line, "I need a ')' here.");
+        if (T()->type == TK_RAW) { n->str = T()->str; tp++; }
+    }
+    return n;
+}
 static struct Node *parse_stmt(void) {
     int line = T()->line;
+    if (at_id("text") || at_id("fetchimage") || at_id("fetchvideo")) return parse_page_item();
     if (at_id("say")) { struct Node *n = nn(N_SAY, line); tp++; n->a = parse_or(); return n; }
     if (at_id("if")) return parse_if();
     if (at_id("repeat")) {
@@ -341,7 +404,7 @@ static struct Node *parse_stmt(void) {
         skip_nl();
         n->d = parse_block();
         expect_end("command");
-        if (CP->ncmds < 24) {
+        if (CP->ncmds < 64) {
             cm = &CP->cmds[CP->ncmds++];
             cm->name = n->str; cm->body = n->d; cm->params = n->v; cm->nparams = n->nv;
         }
@@ -397,6 +460,7 @@ static struct Node *parse_stmt(void) {
         char *name = T()->str;
         char *op = Tat(1)->str;
         tp += 2;
+        if (streq(name, "gui") || streq(name, "game") || streq(name, "mode")) CP->is_gui = 1;
         if (streq(op, "=")) { n->str = name; n->a = parse_or(); return n; }
         {
             struct Node *lv = nn(N_VAR, line); lv->str = name;
@@ -522,6 +586,9 @@ static struct Program *compile_program(const char *src) {
 }
 
 /* ---------------- runtime ---------------- */
+typedef struct { double r, g, b, a; } RsCol;
+typedef struct { const char *kind; double n[12]; u32 col, col2; double alpha; char *s; } GOp;
+typedef struct { int kind; double num; char *s; } RsPage;
 struct Env;
 struct ScriptApp {
     struct Program *prog;
@@ -534,6 +601,13 @@ struct ScriptApp {
     char arg[160];
     char out[8192];
     int outlen;
+    int game, mode3d, loop, fullapp, fps, set_frames, renderfps;
+    u32 bg, skytop, skyhor;
+    int bg_set, skytop_set, skyhor_set;
+    double bg_a;
+    int mouse_locked;
+    GOp *ops; int nops, capops;
+    RsPage *pages; int npages, cappages;
 };
 struct Var { char *name; struct Value v; struct Var *next; };
 struct Env { struct Var *vars; struct Env *parent; };
@@ -592,30 +666,71 @@ static const struct NamedColor ncolors[] = {
     {"coral", 0xFF7F50}, {"salmon", 0xFA8072}, {"olive", 0x808000}, {"beige", 0xF5F5DC}, {"mint", 0x98F5E1},
     {"crimson", 0xDC143C}, {"slate", 0x64748B}, {"ivory", 0xFFFFF0}, {"turquoise", 0x40E0D0}, {"tan", 0xD2B48C}
 };
-static int parse_rgba(const char *s, u32 *out) {
-    int vals[4] = { 255, 255, 255, 255 }, k = 0;
-    if (!s || strncmp(s, "rgba(", 5) != 0) return 0;
-    s += 5;
-    while (*s && *s != ')' && k < 4) {
-        while (*s == ' ') s++;
-        if (*s == '.' || *s == ',' || *s == ')') { if (*s == ',') s++; else break; }
-        vals[k++] = (int)parse_num(s);
-        while (*s && ((*s >= '0' && *s <= '9') || *s == '.' || *s == '-')) s++;
-        while (*s == ' ') s++;
-        if (*s == ',') s++;
-    }
-    if (k < 3) return 0;
-    if (vals[0] < 0) vals[0] = 0; if (vals[0] > 255) vals[0] = 255;
-    if (vals[1] < 0) vals[1] = 0; if (vals[1] > 255) vals[1] = 255;
-    if (vals[2] < 0) vals[2] = 0; if (vals[2] > 255) vals[2] = 255;
-    *out = ((u32)vals[0] << 16) | ((u32)vals[1] << 8) | (u32)vals[2];
-    return 1;
+static int hexval_c(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
 }
-static int color_from_val(struct Value v, u32 *out) {
-    if (v.type == V_STR) { if (parse_rgba(v.str, out)) return 1; *out = gfx_hex(v.str, 0xFFFFFF); return 1; }
-    if (v.type == V_NUM || v.type == V_BOOL) { *out = (u32)v.num & 0xFFFFFF; return 1; }
-    *out = 0xFFFFFF;
-    return 0;
+static RsCol color_rgb(u32 rgbv) { RsCol c; c.r = (double)((rgbv >> 16) & 255); c.g = (double)((rgbv >> 8) & 255); c.b = (double)(rgbv & 255); c.a = 1.0; return c; }
+static u32 color_pack(RsCol c) {
+    int r = (int)(c.r + 0.5), g = (int)(c.g + 0.5), b = (int)(c.b + 0.5);
+    if (r < 0) r = 0; if (r > 255) r = 255;
+    if (g < 0) g = 0; if (g > 255) g = 255;
+    if (b < 0) b = 0; if (b > 255) b = 255;
+    return ((u32)r << 16) | ((u32)g << 8) | (u32)b;
+}
+static RsCol color_str(const char *s) {
+    RsCol c = color_rgb(0xFFFFFF);
+    const char *p = s;
+    int i;
+    if (!s) return c;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '#') {
+        int n = 0, v[8];
+        p++;
+        while (*p && n < 8) { int h = hexval_c(*p); if (h < 0) break; v[n++] = h; p++; }
+        if (n == 3 || n == 4) { c.r = v[0] * 17; c.g = v[1] * 17; c.b = v[2] * 17; c.a = n == 4 ? (double)v[3] * 17 / 255.0 : 1.0; return c; }
+        if (n >= 6) {
+            c.r = v[0] * 16 + v[1]; c.g = v[2] * 16 + v[3]; c.b = v[4] * 16 + v[5];
+            c.a = n >= 8 ? (double)(v[6] * 16 + v[7]) / 255.0 : 1.0;
+            return c;
+        }
+        return c;
+    }
+    if ((p[0] == 'r' || p[0] == 'R') && (p[1] == 'g' || p[1] == 'G') && (p[2] == 'b' || p[2] == 'B')) {
+        int k = 0;
+        double num[4] = { 0, 0, 0, 1 };
+        p += 3;
+        if (*p == 'a' || *p == 'A') p++;
+        if (*p == '(') {
+            p++;
+            while (*p && *p != ')' && k < 4) {
+                while (*p == ' ' || *p == ',' || *p == '\t') p++;
+                if (*p == ')' || !*p) break;
+                num[k++] = parse_num(p);
+                while (*p && ((*p >= '0' && *p <= '9') || *p == '.' || *p == '-')) p++;
+            }
+        }
+        if (k >= 3) {
+            c.r = num[0]; c.g = num[1]; c.b = num[2]; c.a = k >= 4 ? num[3] : 1.0;
+            if (c.r < 0) c.r = 0; if (c.r > 255) c.r = 255;
+            if (c.g < 0) c.g = 0; if (c.g > 255) c.g = 255;
+            if (c.b < 0) c.b = 0; if (c.b > 255) c.b = 255;
+            if (c.a > 1.5) c.a /= 255.0;
+            if (c.a < 0) c.a = 0;
+            if (c.a > 1) c.a = 1;
+            return c;
+        }
+    }
+    for (i = 0; i < (int)(sizeof(ncolors) / sizeof(ncolors[0])); i++)
+        if (streq(p, ncolors[i].name)) return color_rgb(ncolors[i].c);
+    return c;
+}
+static RsCol color_from_val(struct Value v) {
+    if (v.type == V_STR) return color_str(v.str);
+    if (v.type == V_NUM || v.type == V_BOOL) return color_rgb((u32)v.num & 0xFFFFFF);
+    return color_rgb(0xFFFFFF);
 }
 static struct Value eval(struct Node *n);
 
@@ -738,6 +853,661 @@ static struct Value asktext_box(const char *question, const char *start) {
         hlt();
     }
 }
+/* ---------------- RealScript engine renderer (2D + 3D) ---------------- */
+static int rs_ox, rs_oy, rs_w, rs_h;
+static RsCol rs_fog = {0, 0, 0, 1};
+static void rs_pixel_blend(int x, int y, RsCol c) {
+    u32 *row, *p;
+    if (x < 0 || y < 0 || x >= rs_w || y >= rs_h || c.a <= 0.002) return;
+    row = gfx_target_row(rs_oy + y);
+    if (!row) return;
+    p = &row[rs_ox + x];
+    if (c.a >= 0.998) { *p = gfx_pack_rgb(color_pack(c)); return; }
+    {
+        int ia = (int)(c.a * 256.0 + 0.5), na = 256 - ia;
+        u32 o = gfx_unpack_rgb(*p);
+        int rr = ((int)(c.r * ia + 0.5) + (int)((o >> 16) & 255) * na + 128) >> 8;
+        int gg = ((int)(c.g * ia + 0.5) + (int)((o >> 8) & 255) * na + 128) >> 8;
+        int bb = ((int)(c.b * ia + 0.5) + (int)(o & 255) * na + 128) >> 8;
+        *p = gfx_pack_rgb(((u32)rr << 16) | ((u32)gg << 8) | (u32)bb);
+    }
+}
+static void rs_span(double xa, double xb, int y, RsCol c) {
+    int x0, x1, x;
+    u32 *row;
+    if (y < 0 || y >= rs_h || c.a <= 0.002) return;
+    if (xa > xb) { double t = xa; xa = xb; xb = t; }
+    x0 = (int)kfloor(xa + 0.5); x1 = (int)kfloor(xb + 0.5);
+    if (x0 < 0) x0 = 0; if (x1 > rs_w) x1 = rs_w;
+    if (x1 <= x0) return;
+    row = gfx_target_row(rs_oy + y);
+    if (!row) return;
+    row += rs_ox;
+    if (c.a >= 0.998) {
+        u32 p = gfx_pack_rgb(color_pack(c));
+        for (x = x0; x < x1; x++) row[x] = p;
+    } else {
+        int ia = (int)(c.a * 256.0 + 0.5), na = 256 - ia;
+        int pr = (int)(c.r * ia + 0.5), pg = (int)(c.g * ia + 0.5), pb = (int)(c.b * ia + 0.5);
+        for (x = x0; x < x1; x++) {
+            u32 o = gfx_unpack_rgb(row[x]);
+            int rr = (pr + (int)((o >> 16) & 255) * na + 128) >> 8;
+            int gg = (pg + (int)((o >> 8) & 255) * na + 128) >> 8;
+            int bb = (pb + (int)(o & 255) * na + 128) >> 8;
+            row[x] = gfx_pack_rgb(((u32)rr << 16) | ((u32)gg << 8) | (u32)bb);
+        }
+    }
+}
+static void rs_fill_rect(double x, double y, double w, double h, RsCol c) {
+    int x0, x1, y0, y1, yy;
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    x0 = (int)kfloor(x + 0.5); x1 = (int)kfloor(x + w + 0.5);
+    y0 = (int)kfloor(y + 0.5); y1 = (int)kfloor(y + h + 0.5);
+    if (x0 < 0) x0 = 0; if (x1 > rs_w) x1 = rs_w;
+    if (y0 < 0) y0 = 0; if (y1 > rs_h) y1 = rs_h;
+    if (x1 <= x0 || y1 <= y0) return;
+    for (yy = y0; yy < y1; yy++) rs_span(x0, x1, yy, c);
+}
+static void rs_fill_circle(double cx, double cy, double r, RsCol c) {
+    int y0, y1, y;
+    if (r <= 0) return;
+    y0 = (int)kfloor(cy - r); y1 = (int)(-kfloor(-(cy + r)));
+    if (y0 < 0) y0 = 0; if (y1 > rs_h) y1 = rs_h;
+    for (y = y0; y < y1; y++) {
+        double dy = (double)y + 0.5 - cy;
+        double d2 = r * r - dy * dy;
+        if (d2 <= 0) continue;
+        { double dx = ksqrt(d2); rs_span(cx - dx, cx + dx, y, c); }
+    }
+}
+static void rs_fill_poly(const double *pts, int n, RsCol c) {
+    int i, y, y0, y1;
+    double miny = 1e18, maxy = -1e18;
+    double ey0[64], ey1[64], ex0[64], edx[64];
+    if (n < 3 || n > 64 || c.a <= 0.002) return;
+    for (i = 0; i < n; i++) {
+        double yy = pts[i * 2 + 1];
+        if (yy < miny) miny = yy;
+        if (yy > maxy) maxy = yy;
+    }
+    y0 = (int)kfloor(miny); y1 = (int)(-kfloor(-maxy));
+    if (y0 < 0) y0 = 0; if (y1 > rs_h) y1 = rs_h;
+    if (y1 <= y0) return;
+    for (i = 0; i < n; i++) {
+        int j = (i + 1) % n;
+        double ax = pts[i * 2], ay = pts[i * 2 + 1], bx = pts[j * 2], by = pts[j * 2 + 1];
+        if (ay == by) { ey0[i] = 1.0; ey1[i] = 0.0; ex0[i] = 0.0; edx[i] = 0.0; }
+        else {
+            double dy = by - ay;
+            ey0[i] = ay < by ? ay : by;
+            ey1[i] = ay < by ? by : ay;
+            ex0[i] = ay < by ? ax : bx;
+            edx[i] = (bx - ax) / dy;
+        }
+    }
+    for (y = y0; y < y1; y++) {
+        double sy = (double)y + 0.5;
+        double xs[64];
+        int nx = 0, a, b;
+        for (i = 0; i < n; i++) {
+            if (sy >= ey0[i] && sy < ey1[i]) { if (nx < 64) xs[nx++] = ex0[i] + (sy - ey0[i]) * edx[i]; }
+        }
+        for (a = 1; a < nx; a++) {
+            double v = xs[a]; b = a - 1;
+            while (b >= 0 && xs[b] > v) { xs[b + 1] = xs[b]; b--; }
+            xs[b + 1] = v;
+        }
+        for (i = 0; i + 1 < nx; i += 2) rs_span(xs[i], xs[i + 1], y, c);
+    }
+}
+static void rs_fill_line(double x1, double y1, double x2, double y2, RsCol c, double hw) {
+    double dx = x2 - x1, dy = y2 - y1, len, nx, ny, q[8];
+    if (c.a <= 0.002) return;
+    if (dx == 0 && dy == 0) return;
+    len = ksqrt(dx * dx + dy * dy);
+    if (hw < 0.5) hw = 0.5;
+    nx = -dy / len * hw; ny = dx / len * hw;
+    q[0] = x1 + nx; q[1] = y1 + ny;
+    q[2] = x2 + nx; q[3] = y2 + ny;
+    q[4] = x2 - nx; q[5] = y2 - ny;
+    q[6] = x1 - nx; q[7] = y1 - ny;
+    rs_fill_poly(q, 4, c);
+}
+static void rs_fill_roundrect(double x, double y, double w, double h, double r, RsCol c) {
+    int y0, y1, yy;
+    double rr;
+    if (w <= 0 || h <= 0 || c.a <= 0.002) return;
+    rr = r; if (rr > w / 2) rr = w / 2; if (rr > h / 2) rr = h / 2; if (rr < 0) rr = 0;
+    y0 = (int)kfloor(y); y1 = (int)(-kfloor(-(y + h)));
+    if (y0 < 0) y0 = 0; if (y1 > rs_h) y1 = rs_h;
+    for (yy = y0; yy < y1; yy++) {
+        double sy = (double)yy + 0.5, inset = 0;
+        if (sy < y + rr && rr > 0) {
+            double d = (y + rr) - sy;
+            double v = rr * rr - d * d;
+            inset = rr - (v > 0 ? ksqrt(v) : 0);
+        } else if (sy > y + h - rr && rr > 0) {
+            double d = sy - (y + h - rr);
+            double v = rr * rr - d * d;
+            inset = rr - (v > 0 ? ksqrt(v) : 0);
+        }
+        rs_span(x + inset, x + w - inset, yy, c);
+    }
+}
+static void rs_draw_ring(double cx, double cy, double r, RsCol c) {
+    int x, y, err;
+    if (r < 0) return;
+    x = (int)(r + 0.5); y = 0; err = 1 - x;
+    while (x >= y) {
+        int px[8], py[8], k;
+        px[0] = (int)cx + x; py[0] = (int)cy + y; px[1] = (int)cx - x; py[1] = (int)cy + y;
+        px[2] = (int)cx + x; py[2] = (int)cy - y; px[3] = (int)cx - x; py[3] = (int)cy - y;
+        px[4] = (int)cx + y; py[4] = (int)cy + x; px[5] = (int)cx - y; py[5] = (int)cy + x;
+        px[6] = (int)cx + y; py[6] = (int)cy - x; px[7] = (int)cx - y; py[7] = (int)cy - x;
+        for (k = 0; k < 8; k++) rs_pixel_blend(px[k], py[k], c);
+        y++;
+        if (err < 0) err += 2 * y + 1; else { x--; err += 2 * (y - x) + 1; }
+    }
+}
+static void rs_draw_text(double x, double y, const char *txt, double size, RsCol c) {
+    int sc;
+    if (!txt || !txt[0]) return;
+    if (size <= 0) size = 18;
+    sc = (int)(size / 16.0 + 0.5);
+    if (sc < 1) sc = 1; if (sc > 6) sc = 6;
+    gfx_text(rs_ox + (int)x, rs_oy + (int)y, txt, sc, color_pack(c));
+}
+
+/* ---- 3D scene ---- */
+typedef struct { double p[12]; int n; RsCol c; double d; } RsPoly;
+typedef struct { double x, y, r, d; RsCol cl, cm, cd; } RsBall;
+typedef struct { double pts[16]; int n; RsCol c; double d; } RsFill;
+typedef struct { int ball; int idx; double d; } RsDraw;
+static RsPoly *rs_polys = 0; static int rs_npolys = 0, rs_cappolys = 0;
+static RsBall *rs_balls = 0; static int rs_nballs = 0, rs_capballs = 0;
+static RsFill *rs_fills = 0; static int rs_nfills = 0, rs_capfills = 0;
+static double rs_vc[3], rs_vr[3], rs_vu[3], rs_vfw[3], rs_vf, rs_vhw, rs_vhh;
+static double rs_light[3] = { -0.4, 0.85, 0.35 };
+static double rs_nrm(double *v) {
+    double l = ksqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (l < 1e-9) return 0;
+    v[0] /= l; v[1] /= l; v[2] /= l;
+    return 1;
+}
+static RsCol rs_shade(RsCol c, double f) {
+    RsCol o;
+    o.r = c.r * f; if (o.r > 255) o.r = 255; if (o.r < 0) o.r = 0;
+    o.g = c.g * f; if (o.g > 255) o.g = 255; if (o.g < 0) o.g = 0;
+    o.b = c.b * f; if (o.b > 255) o.b = 255; if (o.b < 0) o.b = 0;
+    o.a = 1.0;
+    return o;
+}
+static RsCol rs_fog_col(RsCol c, double dep) {
+    double t = (dep - 45.0) / 280.0, tt;
+    RsCol o;
+    if (t <= 0) return c;
+    if (t > 0.72) t = 0.72;
+    tt = t;
+    o.r = c.r + (rs_fog.r - c.r) * tt;
+    o.g = c.g + (rs_fog.g - c.g) * tt;
+    o.b = c.b + (rs_fog.b - c.b) * tt;
+    o.a = 1.0;
+    return o;
+}
+static void rs_push_poly(const double *p, int n, RsCol c, double d) {
+    RsPoly *po; int i;
+    if (rs_npolys >= rs_cappolys) {
+        rs_cappolys = rs_cappolys ? rs_cappolys * 2 : 1024;
+        rs_polys = (RsPoly *)krealloc(rs_polys, (u32)rs_cappolys * sizeof(RsPoly));
+        if (!rs_polys) { rs_cappolys = 0; return; }
+    }
+    po = &rs_polys[rs_npolys++];
+    for (i = 0; i < n * 3 && i < 12; i++) po->p[i] = p[i];
+    po->n = n; po->c = c; po->d = d;
+}
+static void rs_push_ball(double x, double y, double r, double d, RsCol cl, RsCol cm, RsCol cd) {
+    RsBall *b;
+    if (rs_nballs >= rs_capballs) {
+        rs_capballs = rs_capballs ? rs_capballs * 2 : 256;
+        rs_balls = (RsBall *)krealloc(rs_balls, (u32)rs_capballs * sizeof(RsBall));
+        if (!rs_balls) { rs_capballs = 0; return; }
+    }
+    b = &rs_balls[rs_nballs++];
+    b->x = x; b->y = y; b->r = r; b->d = d; b->cl = cl; b->cm = cm; b->cd = cd;
+}
+static void rs_push_fill(const double *pts, int n, RsCol c, double d) {
+    RsFill *f; int i;
+    if (rs_nfills >= rs_capfills) {
+        rs_capfills = rs_capfills ? rs_capfills * 2 : 1024;
+        rs_fills = (RsFill *)krealloc(rs_fills, (u32)rs_capfills * sizeof(RsFill));
+        if (!rs_fills) { rs_capfills = 0; return; }
+    }
+    f = &rs_fills[rs_nfills++];
+    for (i = 0; i < n && i < 8; i++) { f->pts[i * 2] = pts[i * 2]; f->pts[i * 2 + 1] = pts[i * 2 + 1]; }
+    f->n = n; f->c = c; f->d = d;
+}
+static void rs_add_box(RsCol col, RsCol topcol, int has_top, double x, double y, double z, double sx, double sy, double sz, double rot) {
+    static const double bxc[8][3] = {
+        {-1,-1,-1},{1,-1,-1},{1,1,-1},{-1,1,-1},{-1,-1,1},{1,-1,1},{1,1,1},{-1,1,1}
+    };
+    static const double bxf[6][7] = {
+        {1,0,0, 1,2,6,5}, {-1,0,0, 0,4,7,3}, {0,1,0, 3,7,6,2},
+        {0,-1,0, 0,1,5,4}, {0,0,1, 4,5,6,7}, {0,0,-1, 0,3,2,1}
+    };
+    double ca = 1, sa = 0, hx = sx / 2, hy = sy / 2, hz = sz / 2, w[8][3];
+    int k, f;
+    if (rot) { double ra = rot * 3.141592653589793 / 180.0; ca = kcos(ra); sa = ksin(ra); }
+    for (k = 0; k < 8; k++) {
+        double lx = bxc[k][0] * hx, lz = bxc[k][2] * hz;
+        w[k][0] = lx * ca + lz * sa + x;
+        w[k][1] = bxc[k][1] * hy + y;
+        w[k][2] = -lx * sa + lz * ca + z;
+    }
+    for (f = 0; f < 6; f++) {
+        double nx = bxf[f][0] * ca + bxf[f][2] * sa, ny = bxf[f][1], nz = -bxf[f][0] * sa + bxf[f][2] * ca;
+        int i0 = (int)bxf[f][3], i1 = (int)bxf[f][4], i2 = (int)bxf[f][5], i3 = (int)bxf[f][6];
+        double lam, dep, fx, fy, fz, p[12];
+        RsCol fc;
+        if (nx * (rs_vc[0] - w[i0][0]) + ny * (rs_vc[1] - w[i0][1]) + nz * (rs_vc[2] - w[i0][2]) <= 0) continue;
+        lam = nx * rs_light[0] + ny * rs_light[1] + nz * rs_light[2];
+        if (lam < 0) lam = 0;
+        if (lam > 1) lam = 1;
+        fx = (w[i0][0] + w[i1][0] + w[i2][0] + w[i3][0]) * 0.25;
+        fy = (w[i0][1] + w[i1][1] + w[i2][1] + w[i3][1]) * 0.25;
+        fz = (w[i0][2] + w[i1][2] + w[i2][2] + w[i3][2]) * 0.25;
+        dep = (fx - rs_vc[0]) * rs_vfw[0] + (fy - rs_vc[1]) * rs_vfw[1] + (fz - rs_vc[2]) * rs_vfw[2];
+        p[0] = w[i0][0]; p[1] = w[i0][1]; p[2] = w[i0][2];
+        p[3] = w[i1][0]; p[4] = w[i1][1]; p[5] = w[i1][2];
+        p[6] = w[i2][0]; p[7] = w[i2][1]; p[8] = w[i2][2];
+        p[9] = w[i3][0]; p[10] = w[i3][1]; p[11] = w[i3][2];
+        fc = (f == 2 && has_top) ? topcol : col;
+        rs_push_poly(p, 4, rs_shade(fc, 0.44 + 0.68 * lam), dep);
+    }
+}
+static void rs_add_sphere(RsCol c, double x, double y, double z, double r) {
+    double dx = x - rs_vc[0], dy = y - rs_vc[1], dz = z - rs_vc[2];
+    double cx = dx * rs_vr[0] + dy * rs_vr[1] + dz * rs_vr[2];
+    double cy = dx * rs_vu[0] + dy * rs_vu[1] + dz * rs_vu[2];
+    double cz = dx * rs_vfw[0] + dy * rs_vfw[1] + dz * rs_vfw[2];
+    double px, py, rad;
+    if (cz < 0.3) return;
+    px = rs_vhw + cx / cz * rs_vf;
+    py = rs_vhh - cy / cz * rs_vf;
+    rad = r * rs_vf / cz;
+    if (rad < 0.4 || px + rad < 0 || px - rad > rs_w || py + rad < 0 || py - rad > rs_h) return;
+    rs_push_ball(px, py, rad, cz, rs_shade(c, 1.32), rs_shade(c, 0.95), rs_shade(c, 0.56));
+}
+static void rs_add_face(RsCol c, const double *p, int n) {
+    double ux = p[3] - p[0], uy = p[4] - p[1], uz = p[5] - p[2];
+    double vx = p[6] - p[0], vy = p[7] - p[1], vz = p[8] - p[2];
+    double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    double nl = ksqrt(nx * nx + ny * ny + nz * nz), lam, cx = 0, cy = 0, cz = 0, dep;
+    int i;
+    if (nl < 1e-9) return;
+    lam = (nx * rs_light[0] + ny * rs_light[1] + nz * rs_light[2]) / nl;
+    if (lam < 0) lam = -lam;
+    for (i = 0; i < n; i++) { cx += p[i * 3]; cy += p[i * 3 + 1]; cz += p[i * 3 + 2]; }
+    cx /= n; cy /= n; cz /= n;
+    dep = (cx - rs_vc[0]) * rs_vfw[0] + (cy - rs_vc[1]) * rs_vfw[1] + (cz - rs_vc[2]) * rs_vfw[2];
+    rs_push_poly(p, n, rs_shade(c, 0.62 + 0.48 * lam), dep);
+}
+static int rs_clip_project(const double *cs, int n, double *out) {
+    double cx[16], cy[16], cz[16];
+    int i, nc = 0;
+    double x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
+    for (i = 0; i < n; i++) {
+        double ax = cs[i * 3], ay = cs[i * 3 + 1], az = cs[i * 3 + 2];
+        int j = (i + 1) % n;
+        double bx = cs[j * 3], by = cs[j * 3 + 1], bz = cs[j * 3 + 2];
+        int ina = az >= 0.2, inb = bz >= 0.2;
+        if (ina) { if (nc < 16) { cx[nc] = ax; cy[nc] = ay; cz[nc] = az; nc++; } }
+        if (ina != inb) {
+            double t = (0.2 - az) / (bz - az);
+            if (nc < 16) { cx[nc] = ax + (bx - ax) * t; cy[nc] = ay + (by - ay) * t; cz[nc] = 0.2; nc++; }
+        }
+    }
+    if (nc < 3) return 0;
+    for (i = 0; i < nc; i++) {
+        double sx = rs_vhw + cx[i] / cz[i] * rs_vf;
+        double sy = rs_vhh - cy[i] / cz[i] * rs_vf;
+        out[i * 2] = sx; out[i * 2 + 1] = sy;
+        if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
+        if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+    }
+    if (x1 < 0 || x0 > rs_w || y1 < 0 || y0 > rs_h) return 0;
+    return nc;
+}
+static RsCol op_col(GOp *o) { RsCol c = color_rgb(o->col); c.a = o->alpha; return c; }
+static void rs_ground(GOp *o) {
+    RsCol raw = op_col(o);
+    double x1 = o->n[0], z1 = o->n[1], x2 = o->n[2], z2 = o->n[3], gy = o->n[4];
+    double ex = x2 - x1, ez = z2 - z1, cs[12], pts[16];
+    int n;
+    double dx1 = x1 - rs_vc[0], dy1 = gy - rs_vc[1], dz1 = z1 - rs_vc[2];
+    double ax = dx1 * rs_vr[0] + dy1 * rs_vr[1] + dz1 * rs_vr[2];
+    double ay = dx1 * rs_vu[0] + dy1 * rs_vu[1] + dz1 * rs_vu[2];
+    double az = dx1 * rs_vfw[0] + dy1 * rs_vfw[1] + dz1 * rs_vfw[2];
+    double szx = ez * rs_vr[2], szy = ez * rs_vu[2], szz = ez * rs_vfw[2];
+    double sxx = ex * rs_vr[0], sxy = ex * rs_vu[0], sxz = ex * rs_vfw[0];
+    cs[0] = ax; cs[1] = ay; cs[2] = az;
+    cs[3] = ax + szx; cs[4] = ay + szy; cs[5] = az + szz;
+    cs[6] = ax + szx + sxx; cs[7] = ay + szy + sxy; cs[8] = az + szz + sxz;
+    cs[9] = ax + sxx; cs[10] = ay + sxy; cs[11] = az + sxz;
+    n = rs_clip_project(cs, 4, pts);
+    if (n < 3) return;
+    raw.a = 1.0;
+    rs_fill_poly(pts, n, raw);
+}
+static void rs_draw_ball(const RsBall *b) {
+    int x0 = (int)kfloor(b->x - b->r), x1 = (int)(-kfloor(-(b->x + b->r)));
+    int y0 = (int)kfloor(b->y - b->r), y1 = (int)(-kfloor(-(b->y + b->r)));
+    int xx, yy;
+    double gx = b->x - b->r * 0.32, gy = b->y - b->r * 0.36, r0 = b->r * 0.08;
+    if (x0 < 0) x0 = 0; if (y0 < 0) y0 = 0;
+    if (x1 > rs_w) x1 = rs_w; if (y1 > rs_h) y1 = rs_h;
+    for (yy = y0; yy < y1; yy++) {
+        for (xx = x0; xx < x1; xx++) {
+            double dx = (double)xx + 0.5 - b->x, dy = (double)yy + 0.5 - b->y;
+            double ddx, ddy, dd, t;
+            RsCol c;
+            if (dx * dx + dy * dy > b->r * b->r) continue;
+            ddx = (double)xx + 0.5 - gx; ddy = (double)yy + 0.5 - gy;
+            dd = ksqrt(ddx * ddx + ddy * ddy);
+            t = (dd - r0) / (b->r - r0);
+            if (t < 0) t = 0; if (t > 1) t = 1;
+            if (t < 0.55) {
+                double u = t / 0.55;
+                c.r = b->cl.r + (b->cm.r - b->cl.r) * u;
+                c.g = b->cl.g + (b->cm.g - b->cl.g) * u;
+                c.b = b->cl.b + (b->cm.b - b->cl.b) * u;
+            } else {
+                double u = (t - 0.55) / 0.45;
+                c.r = b->cm.r + (b->cd.r - b->cm.r) * u;
+                c.g = b->cm.g + (b->cd.g - b->cm.g) * u;
+                c.b = b->cm.b + (b->cd.b - b->cm.b) * u;
+            }
+            c.a = 1.0;
+            rs_pixel_blend(xx, yy, c);
+        }
+    }
+}
+static void rs_sky(RsCol bcg, int have_top, RsCol topcol, int have_hor, RsCol horcol,
+                   const double *fw, const double *rt, const double *up) {
+    RsCol top, hz;
+    double hfw[3], hdz, hdy, hy;
+    int lim, y;
+    (void)rt;
+    if (have_top) top = topcol;
+    else { top.r = bcg.r * 0.4; top.g = bcg.g * 0.55; top.b = bcg.b * 0.95; top.a = 1; }
+    if (have_hor) { hz = horcol; bcg = horcol; }
+    else {
+        hz.r = bcg.r * 1.22 + 42; if (hz.r > 255) hz.r = 255;
+        hz.g = bcg.g * 1.12 + 28; if (hz.g > 255) hz.g = 255;
+        hz.b = bcg.b * 1.05 + 12; if (hz.b > 255) hz.b = 255;
+        hz.a = 1;
+    }
+    rs_fog = hz; rs_fog.a = 1;
+    hfw[0] = fw[0]; hfw[1] = 0; hfw[2] = fw[2];
+    if (!rs_nrm(hfw)) { hfw[0] = 0; hfw[1] = 0; hfw[2] = 1; }
+    hdz = hfw[0] * fw[0] + hfw[2] * fw[2];
+    hdy = hfw[0] * up[0] + hfw[1] * up[1] + hfw[2] * up[2];
+    hy = hdz > 0.05 ? (double)rs_h / 2.0 - hdy / hdz * rs_vf : (double)rs_h * 0.5;
+    if (hy < rs_h * 0.1) hy = rs_h * 0.1;
+    if (hy > rs_h * 0.98) hy = rs_h * 0.98;
+    lim = (int)hy + 1;
+    if (lim > rs_h) lim = rs_h;
+    for (y = 0; y < rs_h; y++) {
+        RsCol c;
+        if (y < lim) {
+            double t = hy > 0 ? (double)y / hy : 0;
+            if (t <= 0.58) {
+                double q = t / 0.58;
+                c.r = top.r + (bcg.r - top.r) * q;
+                c.g = top.g + (bcg.g - top.g) * q;
+                c.b = top.b + (bcg.b - top.b) * q;
+            } else {
+                double q = (t - 0.58) / 0.42;
+                c.r = bcg.r + (hz.r - bcg.r) * q;
+                c.g = bcg.g + (hz.g - bcg.g) * q;
+                c.b = bcg.b + (hz.b - bcg.b) * q;
+            }
+        } else { c = hz; }
+        c.a = 1.0;
+        rs_span(0, rs_w, y, c);
+    }
+    {
+        double sd[3] = { 0.35, 0.5, 0.72 }, sx2, sy2, sz2, spx, spy, sr;
+        if (rs_nrm(sd)) {
+            sx2 = sd[0] * rt[0] + sd[1] * rt[1] + sd[2] * rt[2];
+            sy2 = sd[0] * up[0] + sd[1] * up[1] + sd[2] * up[2];
+            sz2 = sd[0] * fw[0] + sd[1] * fw[1] + sd[2] * fw[2];
+            if (sz2 > 0.05) {
+                spx = rs_w / 2.0 + sx2 / sz2 * rs_vf;
+                spy = rs_h / 2.0 - sy2 / sz2 * rs_vf;
+                sr = rs_h * 0.028; if (sr < 6.0) sr = 6.0;
+                rs_fill_circle(spx, spy, sr, color_rgb(0xFFFBE8));
+            }
+        }
+    }
+}
+static void rs_sort_draw(RsDraw *d, int n) {
+    int gap, i, j;
+    for (gap = n / 2; gap > 0; gap /= 2) {
+        for (i = gap; i < n; i++) {
+            RsDraw key = d[i];
+            for (j = i; j >= gap && d[j - gap].d < key.d; j -= gap) d[j] = d[j - gap];
+            d[j] = key;
+        }
+    }
+}
+static void rs_render_3d(struct ScriptApp *a) {
+    double cam[6] = { 0, 4, 12, 0, 1, 0 };
+    GOp **grounds = 0;
+    int ngrounds = 0, capgrounds = 0;
+    RsCol bg;
+    RsDraw *draw = 0;
+    int ndraw = 0, capdraw = 0;
+    double fw[3], rt[3], up[3];
+    int i, k;
+    bg = color_rgb(a->bg_set ? a->bg : 0x000000); bg.a = a->bg_set ? a->bg_a : 1.0;
+    for (i = 0; i < a->nops; i++) {
+        GOp *o = &a->ops[i];
+        if (streq(o->kind, "camera")) { for (k = 0; k < 6; k++) cam[k] = o->n[k]; }
+        else if (streq(o->kind, "clear")) { bg = op_col(o); bg.a = 1.0; }
+    }
+    rs_vc[0] = cam[0]; rs_vc[1] = cam[1]; rs_vc[2] = cam[2];
+    fw[0] = cam[3] - cam[0]; fw[1] = cam[4] - cam[1]; fw[2] = cam[5] - cam[2];
+    if (!rs_nrm(fw)) { fw[0] = 0; fw[1] = 0; fw[2] = 1; }
+    rt[0] = -fw[2]; rt[1] = 0; rt[2] = fw[0];
+    if (!rs_nrm(rt)) { rt[0] = 1; rt[1] = 0; rt[2] = 0; }
+    up[0] = rt[1] * fw[2] - rt[2] * fw[1];
+    up[1] = rt[2] * fw[0] - rt[0] * fw[2];
+    up[2] = rt[0] * fw[1] - rt[1] * fw[0];
+    rs_vr[0] = rt[0]; rs_vr[1] = rt[1]; rs_vr[2] = rt[2];
+    rs_vu[0] = up[0]; rs_vu[1] = up[1]; rs_vu[2] = up[2];
+    rs_vfw[0] = fw[0]; rs_vfw[1] = fw[1]; rs_vfw[2] = fw[2];
+    rs_light[0] = -0.4; rs_light[1] = 0.85; rs_light[2] = 0.35; rs_nrm(rs_light);
+    rs_vhw = rs_w / 2.0; rs_vhh = rs_h / 2.0; rs_vf = rs_h * 0.866;
+    rs_sky(bg, a->skytop_set, color_rgb(a->skytop), a->skyhor_set, color_rgb(a->skyhor), fw, rt, up);
+
+    rs_npolys = 0; rs_nballs = 0; rs_nfills = 0;
+    for (i = 0; i < a->nops; i++) {
+        GOp *o = &a->ops[i];
+        if (streq(o->kind, "ground")) {
+            if (ngrounds >= capgrounds) {
+                capgrounds = capgrounds ? capgrounds * 2 : 64;
+                grounds = (GOp **)krealloc(grounds, (u32)capgrounds * sizeof(GOp *));
+                if (!grounds) { capgrounds = 0; break; }
+            }
+            grounds[ngrounds++] = o;
+        }
+        else if (streq(o->kind, "rbox")) { RsCol c = op_col(o); c.a = 1; rs_add_box(c, c, 0, o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], o->n[6]); }
+        else if (streq(o->kind, "box")) { RsCol c = op_col(o); c.a = 1; rs_add_box(c, c, 0, o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], 0); }
+        else if (streq(o->kind, "block")) {
+            RsCol tc = color_rgb(o->col); RsCol sc = color_rgb(o->col2);
+            rs_add_box(sc, tc, 1, o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], o->n[5], 0);
+        }
+        else if (streq(o->kind, "sphere")) { RsCol c = op_col(o); rs_add_sphere(c, o->n[0], o->n[1], o->n[2], o->n[3]); }
+        else if (streq(o->kind, "tri")) { RsCol c = op_col(o); rs_add_face(c, o->n, 3); }
+        else if (streq(o->kind, "quad")) { RsCol c = op_col(o); rs_add_face(c, o->n, 4); }
+    }
+    for (i = 1; i < ngrounds; i++) {
+        GOp *g = grounds[i]; int j = i - 1;
+        while (j >= 0 && grounds[j]->n[4] > g->n[4]) { grounds[j + 1] = grounds[j]; j--; }
+        grounds[j + 1] = g;
+    }
+    for (i = 0; i < ngrounds; i++) rs_ground(grounds[i]);
+    if (grounds) kfree(grounds);
+
+    for (i = 0; i < rs_npolys; i++) {
+        RsPoly *po = &rs_polys[i];
+        double cs[12], pts[16];
+        int j, anybehind = 0;
+        for (j = 0; j < po->n; j++) {
+            double dx = po->p[j * 3] - rs_vc[0], dy = po->p[j * 3 + 1] - rs_vc[1], dz = po->p[j * 3 + 2] - rs_vc[2];
+            double cx = dx * rs_vr[0] + dy * rs_vr[1] + dz * rs_vr[2];
+            double cy = dx * rs_vu[0] + dy * rs_vu[1] + dz * rs_vu[2];
+            double cz = dx * rs_vfw[0] + dy * rs_vfw[1] + dz * rs_vfw[2];
+            cs[j * 3] = cx; cs[j * 3 + 1] = cy; cs[j * 3 + 2] = cz;
+            if (cz < 0.2) anybehind = 1;
+        }
+        if (!anybehind) {
+            double x0 = 1e18, x1 = -1e18, y0 = 1e18, y1 = -1e18;
+            int ok = 1;
+            for (j = 0; j < po->n; j++) {
+                double sx = rs_vhw + cs[j * 3] / cs[j * 3 + 2] * rs_vf;
+                double sy = rs_vhh - cs[j * 3 + 1] / cs[j * 3 + 2] * rs_vf;
+                pts[j * 2] = sx; pts[j * 2 + 1] = sy;
+                if (sx < x0) x0 = sx; if (sx > x1) x1 = sx;
+                if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+            }
+            if (x1 < 0 || x0 > rs_w || y1 < 0 || y0 > rs_h) ok = 0;
+            if (ok) {
+                rs_push_fill(pts, po->n, rs_fog_col(po->c, po->d), po->d);
+                if (ndraw >= capdraw) { capdraw = capdraw ? capdraw * 2 : 1024; draw = (RsDraw *)krealloc(draw, (u32)capdraw * sizeof(RsDraw)); if (!draw) { capdraw = 0; break; } }
+                draw[ndraw].ball = 0; draw[ndraw].idx = rs_nfills - 1; draw[ndraw].d = po->d; ndraw++;
+            }
+        } else {
+            int nc = rs_clip_project(cs, po->n, pts);
+            if (nc >= 3) {
+                rs_push_fill(pts, nc, rs_fog_col(po->c, po->d), po->d);
+                if (ndraw >= capdraw) { capdraw = capdraw ? capdraw * 2 : 1024; draw = (RsDraw *)krealloc(draw, (u32)capdraw * sizeof(RsDraw)); if (!draw) { capdraw = 0; break; } }
+                draw[ndraw].ball = 0; draw[ndraw].idx = rs_nfills - 1; draw[ndraw].d = po->d; ndraw++;
+            }
+        }
+    }
+    for (i = 0; i < rs_nballs; i++) {
+        RsBall *b = &rs_balls[i];
+        RsBall fb = *b;
+        fb.cl = rs_fog_col(b->cl, b->d);
+        fb.cm = rs_fog_col(b->cm, b->d);
+        fb.cd = rs_fog_col(b->cd, b->d);
+        *b = fb;
+        if (ndraw >= capdraw) { capdraw = capdraw ? capdraw * 2 : 1024; draw = (RsDraw *)krealloc(draw, (u32)capdraw * sizeof(RsDraw)); if (!draw) { capdraw = 0; break; } }
+        draw[ndraw].ball = 1; draw[ndraw].idx = i; draw[ndraw].d = b->d; ndraw++;
+    }
+    rs_sort_draw(draw, ndraw);
+    for (i = 0; i < ndraw; i++) {
+        if (draw[i].ball) rs_draw_ball(&rs_balls[draw[i].idx]);
+        else { RsFill *f = &rs_fills[draw[i].idx]; rs_fill_poly(f->pts, f->n, f->c); }
+    }
+    if (draw) kfree(draw);
+}
+static void rs_draw_2d_op(GOp *o, int allow_clear) {
+    const char *k = o->kind;
+    RsCol c = op_col(o);
+    if (streq(k, "clear")) { if (allow_clear) rs_fill_rect(0, 0, rs_w, rs_h, c); }
+    else if (streq(k, "rect")) rs_fill_rect(o->n[0], o->n[1], o->n[2], o->n[3], c);
+    else if (streq(k, "circle")) rs_fill_circle(o->n[0], o->n[1], o->n[2] < 0 ? 0 : o->n[2], c);
+    else if (streq(k, "ring")) rs_draw_ring(o->n[0], o->n[1], o->n[2], c);
+    else if (streq(k, "line")) {
+        double hw = o->n[5] > 1 ? o->n[5] * 0.5 : 0.5;
+        rs_fill_line(o->n[0], o->n[1], o->n[2], o->n[3], c, hw);
+    }
+    else if (streq(k, "roundrect")) rs_fill_roundrect(o->n[0], o->n[1], o->n[2], o->n[3], o->n[4], c);
+    else if (streq(k, "outline")) {
+        gfx_round_line(rs_ox + (int)o->n[0], rs_oy + (int)o->n[1], (int)o->n[2], (int)o->n[3], (int)o->n[4], color_pack(c));
+    }
+    else if (streq(k, "label")) rs_draw_text(o->n[0], o->n[1], o->s ? o->s : "", o->n[4], c);
+    else if (streq(k, "mono")) rs_draw_text(o->n[0], o->n[1], o->s ? o->s : "", o->n[4], c);
+}
+static void rs_render_page(struct ScriptApp *a) {
+    int i, j, y;
+    RsCol bg = color_rgb(a->bg_set ? a->bg : 0x101830);
+    if (a->bg_set) bg.a = a->bg_a;
+    rs_fill_rect(0, 0, rs_w, rs_h, bg);
+    for (i = 1; i < a->npages; i++) {
+        RsPage pg = a->pages[i]; j = i - 1;
+        while (j >= 0 && a->pages[j].num > pg.num) { a->pages[j + 1] = a->pages[j]; j--; }
+        a->pages[j + 1] = pg;
+    }
+    rs_draw_text(24, 20, a->title, 28, color_rgb(0x7FE6EA));
+    y = 68;
+    for (i = 0; i < a->npages && y < rs_h - 16; i++) {
+        RsPage *pg = &a->pages[i];
+        if (pg->kind == 0) {
+            const char *s = pg->s ? pg->s : "";
+            int maxch = (rs_w - 48) / 8; if (maxch < 8) maxch = 8; if (maxch > 150) maxch = 150;
+            while (*s && y < rs_h - 16) {
+                char line[160]; int n = 0;
+                while (s[n] && s[n] != '\n' && n < maxch && n < 150) { line[n] = s[n]; n++; }
+                line[n] = 0;
+                gfx_text(rs_ox + 24, rs_oy + y, line, 1, 0xDDEFF2);
+                y += 18;
+                if (s[n] == '\n') n++;
+                s += n;
+            }
+            y += 8;
+        } else {
+            char line[180];
+            ksnprintf(line, sizeof(line), "[%s] %s", pg->kind == 1 ? "image" : "video", pg->s ? pg->s : "");
+            gfx_text_limit(rs_ox + 24, rs_oy + y, line, 1, 0x9FC7EF, rs_ox + rs_w - 24);
+            y += 24;
+        }
+    }
+}
+
+/* ---- per-app draw list ---- */
+static void op_reset(struct ScriptApp *a) {
+    int i;
+    if (!a) return;
+    for (i = 0; i < a->nops; i++) { if (a->ops[i].s) kfree(a->ops[i].s); a->ops[i].s = NULL; }
+    a->nops = 0;
+}
+static GOp *op_new(const char *kind) {
+    GOp *o;
+    if (!cur || cur->nops >= 20000) return NULL;
+    if (cur->nops >= cur->capops) {
+        int nc = cur->capops ? cur->capops * 2 : 128;
+        GOp *no = (GOp *)krealloc(cur->ops, (u32)nc * sizeof(GOp));
+        if (!no) return NULL;
+        cur->ops = no; cur->capops = nc;
+    }
+    o = &cur->ops[cur->nops++];
+    memset(o, 0, sizeof(*o));
+    o->kind = kind; o->alpha = 1.0;
+    return o;
+}
+static void op_set_col(GOp *o, struct Value v) { RsCol c; if (!o) return; c = color_from_val(v); o->col = color_pack(c); o->alpha = c.a; }
+static void render_frame(struct ScriptApp *a) {
+    int i;
+    if (!a || !a->is_gui || a->cw <= 0 || a->ch <= 0) return;
+    rs_ox = a->cx; rs_oy = a->cy; rs_w = a->cw; rs_h = a->ch;
+    gfx_setclip(a->cx, a->cy, a->cw, a->ch);
+    if (a->npages > 0) { rs_render_page(a); gfx_noclip(); return; }
+    if (a->mode3d) {
+        rs_render_3d(a);
+        for (i = 0; i < a->nops; i++) rs_draw_2d_op(&a->ops[i], 0);
+    } else {
+        RsCol bg = color_rgb(a->bg_set ? a->bg : 0x000000);
+        if (a->bg_set) bg.a = a->bg_a;
+        rs_fill_rect(0, 0, rs_w, rs_h, bg);
+        for (i = 0; i < a->nops; i++) rs_draw_2d_op(&a->ops[i], 1);
+    }
+    gfx_noclip();
+}
+
 static struct Value eval_call(struct Node *n, const char *name, struct Value *args, int nargs, int line) {
     struct Program *p = cur->prog;
     struct Value a0 = nargs > 0 ? args[0] : v_null();
@@ -757,6 +1527,12 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
     if (streq(name, "max")) { double a = NUM1(); double b = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0; return v_num(a > b ? a : b); }
     if (streq(name, "clamp")) { double v = NUM1(); double lo = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0; double hi = nargs > 2 ? val_num(args[2], tb, sizeof(tb)) : 1; return v_num(v < lo ? lo : v > hi ? hi : v); }
     if (streq(name, "pow")) { double a = NUM1(); double b = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 1; return v_num(kpow(a, b)); }
+    if (streq(name, "lerp")) { double a = NUM1(); double b = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0; double t = nargs > 2 ? val_num(args[2], tb, sizeof(tb)) : 0; return v_num(a + (b - a) * t); }
+    if (streq(name, "dist")) {
+        double p[6]; int k;
+        for (k = 0; k < 6; k++) p[k] = k < nargs ? val_num(args[k], tb, sizeof(tb)) : 0;
+        { double dx = p[0] - p[3], dy = p[1] - p[4], dz = p[2] - p[5]; return v_num(ksqrt(dx * dx + dy * dy + dz * dz)); }
+    }
     if (streq(name, "random")) {
         double lo = nargs > 0 ? NUM1() : 0;
         double hi = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 1;
@@ -821,10 +1597,16 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
         rtc_parts(&y, &mo, &d, &h, &mi, &se);
         return v_num((double)(h * 3600 + mi * 60 + se));
     }
-    if (streq(name, "movedx") || streq(name, "movedy") || streq(name, "wheel")) return v_num(0);
-    if (streq(name, "locked")) return v_bool(0);
-    if (streq(name, "lockmouse") || streq(name, "unlockmouse")) return v_null();
-    if (streq(name, "rightclicked") || streq(name, "rightdown")) return v_bool(0);
+    if (streq(name, "movedx")) return v_num(cur->mouse_locked ? (double)mouse_dx() : 0);
+    if (streq(name, "movedy")) return v_num(cur->mouse_locked ? (double)mouse_dy() : 0);
+    if (streq(name, "wheel")) return v_num((double)(-mouse_wheel()) * 100.0);
+    if (streq(name, "locked")) return v_bool(cur->mouse_locked);
+    if (streq(name, "lockmouse")) { cur->mouse_locked = 1; return v_null(); }
+    if (streq(name, "unlockmouse")) { cur->mouse_locked = 0; return v_null(); }
+    if (streq(name, "rightclicked")) return v_bool(cur->active && mouse_clicked(1) && (cur->mouse_locked || (mouse_x() >= cur->cx && mouse_x() < cur->cx + cur->cw && mouse_y() >= cur->cy && mouse_y() < cur->cy + cur->ch)));
+    if (streq(name, "rightdown")) return v_bool(cur->active && mouse_down(1));
+    if (streq(name, "mobile")) return v_bool(0);
+    if (streq(name, "mobilebutton") || streq(name, "webview") || streq(name, "webviewclose")) return v_null();
     if (streq(name, "hash")) {
         double x = NUM1(), y = nargs > 1 ? val_num(args[1], tb, sizeof(tb)) : 0, z = nargs > 2 ? val_num(args[2], tb, sizeof(tb)) : 0;
         return v_num(rs_hash01(x, y, 0, z));
@@ -844,16 +1626,6 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
         return v_bool(1);
     }
     if (streq(name, "monowidth")) { double sz = NUM1(); if (sz <= 0) sz = 18; return v_num(sz * 0.6); }
-    if (streq(name, "mono") && nargs >= 4) {
-        u32 c = 0xFFFFFF;
-        const char *s = val_str(args[2], tb, sizeof(tb));
-        int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
-        int sz = (int)val_num(args[3], tb, sizeof(tb));
-        int sc = sz / 16; if (sc < 1) sc = 1; if (sc > 4) sc = 4;
-        if (nargs > 4) color_from_val(args[4], &c);
-        gfx_text(cur->cx + x, cur->cy + y, s, sc, c);
-        return v_null();
-    }
     if (streq(name, "asktext")) return asktext_box(nargs > 0 ? STR1() : "Type:", nargs > 1 ? val_str(args[1], tb, sizeof(tb)) : "");
     if (streq(name, "clipcopy")) {
         const char *t = STR1();
@@ -869,9 +1641,6 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
     }
     if (streq(name, "openfile") || streq(name, "filedone")) return v_bool(0);
     if (streq(name, "filename") || streq(name, "filetext")) return v_str("");
-    /* 3D drawing calls are accepted (HUD/text still shows) but ROS 1.0.0 has no 3D renderer. */
-    if (streq(name, "camera") || streq(name, "ground") || streq(name, "box") || streq(name, "block") ||
-        streq(name, "rbox") || streq(name, "sphere") || streq(name, "tri") || streq(name, "quad")) return v_null();
     if (streq(name, "upper") || streq(name, "lower")) {
         const char *s = STR1();
         int i, l = (int)strlen(s);
@@ -965,70 +1734,108 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
         print_out(cur, val_str(a0, b, sizeof(b)));
         return v_null();
     }
-    if (streq(name, "ask")) return v_str("");
-    /* ---------- drawing ---------- */
+    if (streq(name, "ask")) return asktext_box(nargs > 0 ? STR1() : "Type:", "");
+    /* ---------- drawing (queued and rendered by the engine each frame) ---------- */
     if (streq(name, "clear")) {
-        u32 c; color_from_val(a0, &c);
-        if (nargs == 0) c = 0x101830;
-        gfx_fill(cur->cx, cur->cy, cur->cw, cur->ch, c);
+        GOp *o = op_new("clear");
+        if (o) { if (nargs == 0) { o->col = cur->bg_set ? cur->bg : 0x101830; o->alpha = cur->bg_set ? cur->bg_a : 1.0; } else op_set_col(o, a0); }
         return v_null();
     }
     if (streq(name, "rect") && nargs >= 5) {
-        u32 c; int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
-        int w = (int)val_num(args[2], tb, sizeof(tb)), h = (int)val_num(args[3], tb, sizeof(tb));
-        color_from_val(args[4], &c);
-        gfx_fill(cur->cx + x, cur->cy + y, w, h, c);
+        GOp *o = op_new("rect");
+        if (o) { int k; for (k = 0; k < 4; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[4]); }
         return v_null();
     }
     if (streq(name, "roundrect") && nargs >= 6) {
-        u32 c; int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
-        int w = (int)val_num(args[2], tb, sizeof(tb)), h = (int)val_num(args[3], tb, sizeof(tb));
-        int r = (int)val_num(args[4], tb, sizeof(tb));
-        color_from_val(args[5], &c);
-        gfx_round(cur->cx + x, cur->cy + y, w, h, r, c);
+        GOp *o = op_new("roundrect");
+        if (o) { int k; for (k = 0; k < 5; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[5]); }
         return v_null();
     }
     if (streq(name, "outline") && nargs >= 6) {
-        u32 c; int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
-        int w = (int)val_num(args[2], tb, sizeof(tb)), h = (int)val_num(args[3], tb, sizeof(tb));
-        int r = (int)val_num(args[4], tb, sizeof(tb));
-        color_from_val(args[5], &c);
-        gfx_round_line(cur->cx + x, cur->cy + y, w, h, r, c);
+        GOp *o = op_new("outline");
+        if (o) { int k; for (k = 0; k < 5; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[5]); }
         return v_null();
     }
     if (streq(name, "circle") && nargs >= 4) {
-        u32 c; int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
-        int r = (int)val_num(args[2], tb, sizeof(tb));
-        color_from_val(args[3], &c);
-        if (r > 300) r = 300;
-        gfx_circle_fill(cur->cx + x, cur->cy + y, r, c);
+        GOp *o = op_new("circle");
+        if (o) { int k; for (k = 0; k < 3; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[3]); }
         return v_null();
     }
     if (streq(name, "ring") && nargs >= 4) {
-        u32 c; int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
-        int r = (int)val_num(args[2], tb, sizeof(tb));
-        color_from_val(args[3], &c);
-        gfx_circle(cur->cx + x, cur->cy + y, r, c);
+        GOp *o = op_new("ring");
+        if (o) { int k; for (k = 0; k < 3; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[3]); }
         return v_null();
     }
     if (streq(name, "line") && nargs >= 5) {
-        u32 c; int x1 = (int)val_num(args[0], tb, sizeof(tb)), y1 = (int)val_num(args[1], tb, sizeof(tb));
-        int x2 = (int)val_num(args[2], tb, sizeof(tb)), y2 = (int)val_num(args[3], tb, sizeof(tb));
-        int th = nargs > 5 ? (int)val_num(args[5], tb, sizeof(tb)) : 1;
-        color_from_val(args[4], &c);
-        if (th < 1) th = 1;
-        gfx_line_t(cur->cx + x1, cur->cy + y1, cur->cx + x2, cur->cy + y2, c, th);
+        GOp *o = op_new("line");
+        if (o) {
+            int k;
+            for (k = 0; k < 4; k++) o->n[k] = val_num(args[k], tb, sizeof(tb));
+            o->n[5] = nargs > 5 ? val_num(args[5], tb, sizeof(tb)) : 1;
+            if (o->n[5] < 1) o->n[5] = 1;
+            op_set_col(o, args[4]);
+        }
         return v_null();
     }
-    if ((streq(name, "label") || streq(name, "text")) && nargs >= 5) {
-        u32 c; int x = (int)val_num(args[0], tb, sizeof(tb)), y = (int)val_num(args[1], tb, sizeof(tb));
+    if ((streq(name, "label") || streq(name, "text") || streq(name, "mono")) && nargs >= 4) {
         const char *s = val_str(args[2], tb, sizeof(tb));
-        int size = (int)val_num(args[3], tb, sizeof(tb));
-        int sc = size / 16;
-        if (sc < 1) sc = 1;
-        if (sc > 5) sc = 5;
-        color_from_val(args[4], &c);
-        gfx_text(cur->cx + x, cur->cy + y, s, sc, c);
+        GOp *o = op_new(streq(name, "mono") ? "mono" : "label");
+        if (o) {
+            unsigned int sl = strlen(s);
+            o->n[0] = val_num(args[0], tb, sizeof(tb));
+            o->n[1] = val_num(args[1], tb, sizeof(tb));
+            o->n[4] = val_num(args[3], tb, sizeof(tb));
+            o->s = (char *)kmalloc(sl + 1);
+            if (o->s) { memcpy(o->s, s, sl); o->s[sl] = 0; }
+            if (nargs > 4) op_set_col(o, args[4]); else { o->col = 0xFFFFFF; o->alpha = 1.0; }
+        }
+        return v_null();
+    }
+    /* ---------- 3D engine drawing ---------- */
+    if (streq(name, "camera") && nargs >= 6) {
+        GOp *o = op_new("camera");
+        if (o) { int k; for (k = 0; k < 6; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); }
+        return v_null();
+    }
+    if (streq(name, "ground") && nargs >= 6) {
+        GOp *o = op_new("ground");
+        if (o) { int k; for (k = 0; k < 5; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[5]); }
+        return v_null();
+    }
+    if (streq(name, "box") && nargs >= 7) {
+        GOp *o = op_new("box");
+        if (o) { int k; for (k = 0; k < 6; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[6]); }
+        return v_null();
+    }
+    if (streq(name, "block") && nargs >= 8) {
+        GOp *o = op_new("block");
+        if (o) {
+            int k; RsCol tc, sc;
+            for (k = 0; k < 6; k++) o->n[k] = val_num(args[k], tb, sizeof(tb));
+            tc = color_from_val(args[6]); sc = color_from_val(args[7]);
+            o->col = color_pack(tc); o->col2 = color_pack(sc); o->alpha = 1.0;
+        }
+        return v_null();
+    }
+    if (streq(name, "rbox") && nargs >= 8) {
+        GOp *o = op_new("rbox");
+        if (o) { int k; for (k = 0; k < 7; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[7]); }
+        return v_null();
+    }
+    if (streq(name, "sphere") && nargs >= 5) {
+        GOp *o = op_new("sphere");
+        if (o) { int k; for (k = 0; k < 4; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[4]); }
+        return v_null();
+    }
+    if (streq(name, "model")) return v_null();
+    if (streq(name, "tri") && nargs >= 10) {
+        GOp *o = op_new("tri");
+        if (o) { int k; for (k = 0; k < 9; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[9]); }
+        return v_null();
+    }
+    if (streq(name, "quad") && nargs >= 13) {
+        GOp *o = op_new("quad");
+        if (o) { int k; for (k = 0; k < 12; k++) o->n[k] = val_num(args[k], tb, sizeof(tb)); op_set_col(o, args[12]); }
         return v_null();
     }
     /* ---------- input ---------- */
@@ -1036,10 +1843,10 @@ static struct Value eval_call(struct Node *n, const char *name, struct Value *ar
     if (streq(name, "keypressed")) return v_bool(cur->active && key_pressed(STR1()));
     if (streq(name, "ctrl")) return v_bool(key_ctrl());
     if (streq(name, "shift")) return v_bool(key_shift());
-    if (streq(name, "mousex")) return v_num((double)(mouse_x() - cur->cx));
-    if (streq(name, "mousey")) return v_num((double)(mouse_y() - cur->cy));
+    if (streq(name, "mousex")) { int mx = mouse_x() - cur->cx; if (mx < 0) mx = 0; if (mx > cur->cw) mx = cur->cw; return v_num((double)mx); }
+    if (streq(name, "mousey")) { int my = mouse_y() - cur->cy; if (my < 0) my = 0; if (my > cur->ch) my = cur->ch; return v_num((double)my); }
     if (streq(name, "mousedown")) return v_bool(cur->active && mouse_down(0));
-    if (streq(name, "clicked")) return v_bool(cur->active && mouse_clicked(0) && mouse_x() >= cur->cx && mouse_x() < cur->cx + cur->cw && mouse_y() >= cur->cy && mouse_y() < cur->cy + cur->ch);
+    if (streq(name, "clicked")) return v_bool(cur->active && mouse_clicked(0) && (cur->mouse_locked || (mouse_x() >= cur->cx && mouse_x() < cur->cx + cur->cw && mouse_y() >= cur->cy && mouse_y() < cur->cy + cur->ch)));
     if (streq(name, "keychar")) {
         char b[2];
         int ch = cur->active ? key_pop_char() : 0;
@@ -1224,17 +2031,18 @@ static struct Value eval(struct Node *n) {
             struct Value b = eval(n->a);
             struct Value ix = eval(n->b);
             int i = (int)val_num(ix, 0, 0);
-            if (b.type == V_LIST && b.list && i >= 0 && i < b.list->n) return b.list->it[i];
+            /* RealScript lists and text start at position 1. */
+            if (b.type == V_LIST && b.list && i >= 1 && i <= b.list->n) return b.list->it[i - 1];
             if (b.type == V_STR && b.str) {
                 int l = (int)strlen(b.str);
-                if (i >= 0 && i < l) return v_strn(b.str + i, 1);
+                if (i >= 1 && i <= l) return v_strn(b.str + i - 1, 1);
             }
             return v_null();
         }
         case N_CALL: {
-            struct Value args[8];
+            struct Value args[16];
             int i, na = n->nv;
-            if (na > 8) na = 8;
+            if (na > 16) na = 16;
             for (i = 0; i < na; i++) { args[i] = eval(n->v[i]); if (g_sig) return v_null(); }
             return eval_call(n, n->str, args, na, n->line);
         }
@@ -1308,6 +2116,33 @@ static struct Value call_command(struct Command *cm, struct Value *args, int nar
     return v_null();
 }
 
+static int is_setting_name(const char *n) {
+    return streq(n, "gui") || streq(n, "game") || streq(n, "title") || streq(n, "theme") ||
+           streq(n, "background") || streq(n, "skytop") || streq(n, "skyhorizon") || streq(n, "color") ||
+           streq(n, "loop") || streq(n, "width") || streq(n, "height") || streq(n, "frames") ||
+           streq(n, "fps") || streq(n, "renderfps") || streq(n, "mode") || streq(n, "fullapp") ||
+           streq(n, "mobilecontrols");
+}
+static void apply_setting(struct ScriptApp *a, const char *name, struct Value v) {
+    char tb[64];
+    if (streq(name, "gui")) { a->is_gui = truthy(v); }
+    else if (streq(name, "game")) { a->game = truthy(v); if (a->game) a->is_gui = 1; }
+    else if (streq(name, "title")) { char b[256]; script_set_title(a, val_str(v, b, sizeof(b))); }
+    else if (streq(name, "background")) { RsCol c = color_from_val(v); a->bg = color_pack(c); a->bg_a = c.a; a->bg_set = 1; }
+    else if (streq(name, "skytop")) { RsCol c = color_from_val(v); a->skytop = color_pack(c); a->skytop_set = 1; }
+    else if (streq(name, "skyhorizon")) { RsCol c = color_from_val(v); a->skyhor = color_pack(c); a->skyhor_set = 1; }
+    else if (streq(name, "loop")) { a->loop = truthy(v); }
+    else if (streq(name, "fps")) { int x = (int)val_num(v, tb, sizeof(tb)); if (x < 1) x = 1; if (x > 500) x = 500; a->fps = x; }
+    else if (streq(name, "frames")) { int x = (int)val_num(v, tb, sizeof(tb)); if (x < 1) x = 1; if (x > 3600) x = 3600; a->set_frames = x; }
+    else if (streq(name, "renderfps")) { int x = (int)val_num(v, tb, sizeof(tb)); if (x < 1) x = 1; if (x > 500) x = 500; a->renderfps = x; }
+    else if (streq(name, "fullapp")) { a->fullapp = truthy(v); }
+    else if (streq(name, "mode")) {
+        if (v.type == V_STR) a->mode3d = (streq(v.str, "3d") || streq(v.str, "3D") || streq(v.str, "3"));
+        else a->mode3d = (val_num(v, tb, sizeof(tb)) >= 2.5);
+    }
+    else if (streq(name, "width")) { int x = (int)val_num(v, tb, sizeof(tb)); if (x >= 100 && x <= 2000 && !a->started) a->win_w = x; }
+    else if (streq(name, "height")) { int x = (int)val_num(v, tb, sizeof(tb)); if (x >= 100 && x <= 2000 && !a->started) a->win_h = x; }
+}
 static void exec(struct Node *n) {
     if (!n || g_sig) return;
     if (++g_steps > 3000000) { rerr(n->line, "The script is doing too much work."); return; }
@@ -1319,7 +2154,44 @@ static void exec(struct Node *n) {
         }
         case N_SET: {
             struct Value v = eval(n->a);
-            if (!g_sig) env_set(cur->env, n->str, v);
+            if (!g_sig) {
+                if (cur->env == genv && is_setting_name(n->str)) apply_setting(cur, n->str, v);
+                else env_set(cur->env, n->str, v);
+            }
+            return;
+        }
+        case N_PAGE: {
+            struct Value nv = eval(n->a);
+            double num; char *txt = NULL; int i;
+            if (g_sig) return;
+            num = val_num(nv, 0, 0);
+            if (num < 1) num = 1; if (num > 100000) num = 100000;
+            if (n->str && n->str[0]) txt = n->str;
+            else if (n->nv > 0) {
+                char out[1024]; int pos = 0;
+                out[0] = 0;
+                for (i = 1; i < n->nv && pos < 1000; i++) {
+                    char b[256]; const char *s = val_str(eval(n->v[i]), b, sizeof(b));
+                    int l = (int)strlen(s);
+                    if (pos + l > 1000) l = 1000 - pos;
+                    memcpy(out + pos, s, (unsigned int)l); pos += l; out[pos] = 0;
+                    if (g_sig) return;
+                }
+                txt = out;
+            } else txt = "";
+            if (cur->npages >= cur->cappages) {
+                int nc = cur->cappages ? cur->cappages * 2 : 16;
+                RsPage *np = (RsPage *)krealloc(cur->pages, (u32)nc * sizeof(RsPage));
+                if (!np) return;
+                cur->pages = np; cur->cappages = nc;
+            }
+            {
+                RsPage *pg = &cur->pages[cur->npages];
+                unsigned int sl = (unsigned int)strlen(txt);
+                pg->kind = (int)n->num; pg->num = num; pg->s = (char *)kmalloc(sl + 1);
+                if (pg->s) { memcpy(pg->s, txt, sl); pg->s[sl] = 0; }
+                cur->npages++;
+            }
             return;
         }
         case N_SAY: {
@@ -1452,28 +2324,36 @@ struct ScriptApp *script_open(const char *src, const char *path, char *err, int 
     }
     a = (struct ScriptApp *)kcalloc(sizeof(struct ScriptApp));
     a->prog = p;
-    if (p->has_app) {
-        ksnprintf(title, sizeof(title), "%s", p->app_title);
-        if (p->top) {
-            /* app width/height are stored as the N_APP node's number expressions */
-            int i;
-            struct Node *blk = p->top;
-            for (i = 0; i < blk->nv; i++) if (blk->v[i]->kind == N_APP) {
-                struct Node *an = blk->v[i];
-                if (an->a && an->a->kind == N_NUM) w = (int)an->a->num;
-                if (an->b && an->b->kind == N_NUM) h = (int)an->b->num;
+    a->loop = 1; a->fps = 60; a->set_frames = 240;
+    {
+        char st[48]; int sw = 0, sh = 0, sgui = 0;
+        script_title(src, st, sizeof(st), &sw, &sh, &sgui);
+        if (p->has_app) {
+            ksnprintf(title, sizeof(title), "%s", p->app_title);
+            if (p->top) {
+                int i;
+                struct Node *blk = p->top;
+                for (i = 0; i < blk->nv; i++) if (blk->v[i]->kind == N_APP) {
+                    struct Node *an = blk->v[i];
+                    if (an->a && an->a->kind == N_NUM) w = (int)an->a->num;
+                    if (an->b && an->b->kind == N_NUM) h = (int)an->b->num;
+                }
             }
+        } else if (p->is_gui || sgui) {
+            if (sw > 0) w = sw;
+            if (sh > 0) h = sh;
+            if (st[0]) ksnprintf(title, sizeof(title), "%s", st);
+            else strcpy(title, "RealScript app");
+            p->is_gui = 1;
+        } else {
+            strcpy(title, "Script output");
+            w = 580; h = 360;
         }
-    } else if (p->is_gui) {
-        strcpy(title, "RealScript app");
-    } else {
-        strcpy(title, "Script output");
-        w = 580; h = 360;
     }
     if (w < 320) w = 320;
     if (h < 220) h = 220;
-    if (w > 1000) w = 1000;
-    if (h > 700) h = 700;
+    if (w > 1600) w = 1600;
+    if (h > 1200) h = 1200;
     a->win_w = w; a->win_h = h; a->is_gui = p->is_gui;
     strncpy(a->title, title, 47);
     a->env = env_new(NULL);
@@ -1494,7 +2374,20 @@ void script_set_active(struct ScriptApp *a, int active) { a->active = active; }
 void script_set_arg(struct ScriptApp *a, const char *arg) { if (a) { strncpy(a->arg, arg ? arg : "", 159); a->arg[159] = 0; } }
 int script_exit_req(struct ScriptApp *a) { return a ? a->exit_req : 0; }
 void script_set_title(struct ScriptApp *a, const char *t) { if (a && t) { strncpy(a->title, t, 47); a->title[47] = 0; } }
-void script_close(struct ScriptApp *a) { if (a) kfree(a); }
+void script_close(struct ScriptApp *a) {
+    int i;
+    if (!a) return;
+    if (a->ops) {
+        for (i = 0; i < a->nops; i++) if (a->ops[i].s) kfree(a->ops[i].s);
+        kfree(a->ops);
+    }
+    if (a->pages) {
+        for (i = 0; i < a->npages; i++) if (a->pages[i].s) kfree(a->pages[i].s);
+        kfree(a->pages);
+    }
+    if (a == cur) cur = NULL;
+    kfree(a);
+}
 
 void script_start(struct ScriptApp *a) {
     if (!a || a->started) return;
@@ -1520,8 +2413,10 @@ void script_frame(struct ScriptApp *a) {
     g_sig = SIG_NONE;
     g_steps = 0;
     gfx_setclip(a->cx, a->cy, a->cw, a->ch);
+    op_reset(a);
     for (i = 0; i < a->prog->nframes && !g_sig; i++) exec(a->prog->frames[i]->d);
     app_stop_on_error(a);
+    if (a->is_gui) render_frame(a);
     gfx_noclip();
 }
 
@@ -1532,7 +2427,8 @@ int script_title(const char *src, char *out, int cap, int *w, int *h, int *is_gu
     char tt[48];
     tt[0] = 0;
     if (out && cap > 0) out[0] = 0;
-    if (strstr(src, "every frame") || strstr(src, "when game starts") || strstr(src, "mode = \"2d\"")) gui = 1;
+    if (strstr(src, "every frame") || strstr(src, "when game starts") || strstr(src, "gui = enabled") ||
+        strstr(src, "game = enabled") || strstr(src, "mode = \"2d\"") || strstr(src, "mode = \"3d\"")) gui = 1;
     while (p && *p) {
         const char *nl = strchr(p, '\n');
         int len = nl ? (int)(nl - p) : (int)strlen(p);

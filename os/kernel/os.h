@@ -72,6 +72,9 @@ void gfx_init(void);
 void gfx_backbuffer(void);
 void gfx_present(void);
 void gfx_target_screen(void);
+u32 *gfx_target_row(int y);
+u32 gfx_pack_rgb(u32 c);
+u32 gfx_unpack_rgb(u32 p);
 u32 rgb(u8 r, u8 g, u8 b);
 u32 gfx_hex(const char *s, u32 def);
 void gfx_setclip(int x, int y, int w, int h);
@@ -119,6 +122,9 @@ int mouse_y(void);
 int mouse_down(int button);
 int mouse_clicked(int button);
 int mouse_consumed(void);
+int mouse_wheel(void);
+int mouse_dx(void);
+int mouse_dy(void);
 extern volatile u32 g_ticks_100;
 u32 ticks_ms(void);
 void sleep_ms(u32 ms);
@@ -393,6 +399,69 @@ int wifi_is_connected(void);
 void wifi_cli_status(void);
 void wifi_cli_list(void);
 void wifi_cli_off(void);
+
+/* Intel Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void intel_wifi_probe(void);
+int intel_wifi_present(void);
+int intel_wifi_probe_ok(void);
+const char *intel_wifi_name(void);
+const char *intel_wifi_hw_line(void);
+const char *intel_wifi_status(void);
+const char *intel_wifi_firmware_name(void);
+
+/* Realtek Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void realtek_wifi_probe(void);
+int realtek_wifi_present(void);
+int realtek_wifi_probe_ok(void);
+const char *realtek_wifi_name(void);
+const char *realtek_wifi_hw_line(void);
+const char *realtek_wifi_status(void);
+const char *realtek_wifi_firmware_name(void);
+
+/* Qualcomm Atheros Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void atheros_wifi_probe(void);
+int atheros_wifi_present(void);
+int atheros_wifi_probe_ok(void);
+const char *atheros_wifi_name(void);
+const char *atheros_wifi_hw_line(void);
+const char *atheros_wifi_status(void);
+const char *atheros_wifi_firmware_name(void);
+
+/* MediaTek Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void mediatek_wifi_probe(void);
+int mediatek_wifi_present(void);
+int mediatek_wifi_probe_ok(void);
+const char *mediatek_wifi_name(void);
+const char *mediatek_wifi_hw_line(void);
+const char *mediatek_wifi_status(void);
+const char *mediatek_wifi_firmware_name(void);
+
+/* Broadcom Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void broadcom_wifi_probe(void);
+int broadcom_wifi_present(void);
+int broadcom_wifi_probe_ok(void);
+const char *broadcom_wifi_name(void);
+const char *broadcom_wifi_hw_line(void);
+const char *broadcom_wifi_status(void);
+const char *broadcom_wifi_firmware_name(void);
+
+/* Ralink Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void ralink_wifi_probe(void);
+int ralink_wifi_present(void);
+int ralink_wifi_probe_ok(void);
+const char *ralink_wifi_name(void);
+const char *ralink_wifi_hw_line(void);
+const char *ralink_wifi_status(void);
+const char *ralink_wifi_firmware_name(void);
+
+/* Marvell Wi-Fi driver core: PCI probe only, no firmware load and no connection */
+void marvell_wifi_probe(void);
+int marvell_wifi_present(void);
+int marvell_wifi_probe_ok(void);
+const char *marvell_wifi_name(void);
+const char *marvell_wifi_hw_line(void);
+const char *marvell_wifi_status(void);
+const char *marvell_wifi_firmware_name(void);
 
 #endif
 

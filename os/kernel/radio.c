@@ -1,10 +1,10 @@
-/* RealOS radio settings: Wi-Fi (real detection only, no fake list) and Bluetooth. */
+/* RealOS radio settings: Wi-Fi (detection/probe only, no fake list) and Bluetooth. */
 #include "os.h"
 
 static const char *btd[] = { "RealPhone", "PixelBuds", "BT Keyboard", "Living Room Speaker" };
 #define NBT ((int)(sizeof(btd) / sizeof(btd[0])))
 
-/* No Wi-Fi driver and no fake SSID list. */
+/* No Wi-Fi connection and no fake SSID list (probe cores are in intelwifi.c, realtekwifi.c, athwifi.c, mtwifi.c, broadcomwifi.c, ralinkwifi.c and marvellwifi.c). */
 int wifi_count(void) { return 0; }
 const char *wifi_ssid_at(int i) { (void)i; return ""; }
 int wifi_enabled(void) { return 0; }

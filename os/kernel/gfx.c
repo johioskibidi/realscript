@@ -34,6 +34,16 @@ void gfx_present(void) {
     }
 }
 void gfx_target_screen(void) { target = fb; }
+/* Raw scanline of the current drawing target (backbuffer or screen). */
+u32 *gfx_target_row(int y) {
+    if (!target || y < 0 || y >= gfx_h) return NULL;
+    return target + (u32)y * gfx_w;
+}
+u32 gfx_pack_rgb(u32 c) { return pixfmt(c); }
+u32 gfx_unpack_rgb(u32 p) {
+    if (!(bootinfo->flags & BI_FLAG_RGB)) return p;
+    return ((p & 0xFFu) << 16) | (p & 0xFF00u) | ((p >> 16) & 0xFFu);
+}
 void gfx_setclip(int x, int y, int w, int h) {
     clip_x0 = x < 0 ? 0 : x; clip_y0 = y < 0 ? 0 : y;
     clip_x1 = x + w > gfx_w ? gfx_w : x + w; clip_y1 = y + h > gfx_h ? gfx_h : y + h;

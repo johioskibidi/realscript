@@ -162,6 +162,11 @@ m_done:
     mov eax, [0x5f08]
     mov [0x501c], eax
     mov dword ptr [0x5020], 0
+    /* Red field position 0 means RGB order (red in the low byte). */
+    cmp byte ptr [0x6400+0x20], 0
+    jne vbe_order_done
+    mov dword ptr [0x5020], 2
+vbe_order_done:
     mov eax, [0x5f50]
     mov [0x5024], eax
 

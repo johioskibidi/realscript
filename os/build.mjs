@@ -133,7 +133,7 @@ if (bootsector.length !== 512) throw new Error('boot sector is ' + bootsector.le
 
 const stage2Src = fs.readFileSync(path.join(OS, 'stage2.S'), 'utf8');
 const cflags = ['-target', 'i386-none-elf', '-march=i686', '-ffreestanding', '-fno-pic', '-fno-pie', '-fno-stack-protector',
-  '-fno-builtin', '-fno-asynchronous-unwind-tables', '-mno-sse', '-mno-mmx', '-mno-red-zone', '-O2', '-Wall', '-Wno-unused',
+  '-fno-builtin', '-fno-asynchronous-unwind-tables', '-mno-sse', '-mno-mmx', '-mno-red-zone', '-Os', '-Wall', '-Wno-unused',
   '-Wno-unused-but-set-variable', '-Wno-pointer-sign'];
 
 const csrc = fs.readdirSync(KDIR).filter(f => f.endsWith('.c')).sort();

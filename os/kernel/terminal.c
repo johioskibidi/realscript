@@ -305,7 +305,7 @@ static void print_help(void) {
     term_print("  switchdrive D    use the USB drive      switchdrive R   back to RealOS drive");
     term_print("  drives           show R: and D:         usb             show USB storage");
     term_print_col("Programs, apps and games", C_BLUE);
-    term_print("  realscript <file.rs> run    run a RealScript app (UI apps open full screen)");
+    term_print("  realscript <file.rs> run    run a RealScript app or game (2D/3D, opens full screen)");
     term_print("  run <file.rs>    same as realscript <file.rs> run");
     term_print("  startbrowser [url]          open the ROS web browser");
     term_print("  dos start <file.exe>        run a DOS program or game from this folder");
@@ -314,7 +314,7 @@ static void print_help(void) {
     term_print("  startdesktop     start the window desktop   startdesktopauto  desktop on boot");
     term_print_col("Network", C_BLUE);
     term_print("  netinfo / ip     show the real network card (e1000, rtl8139, virtio-net), IP and gateway");
-    term_print("  wifi             show the real Wi-Fi card found (no Wi-Fi driver in 1.0.0)");
+    term_print("  wifi             show the real Wi-Fi card and Wi-Fi probe driver status");
     term_print("  mac              show the MAC address   netmac [default|random|aa:bb:..]");
     term_print("  sshenable        start the SSH server (port 22) and accept logins");
     term_print("  sshdisable       stop the SSH server    sshstatus       show SSH state");
@@ -395,7 +395,7 @@ static void cmd_netinfo(void) {
     if (!ok) {
         term_print("  Network card: none found. Supported: Intel e1000/e1000e, Realtek RTL8139, virtio-net.");
         term_print("  Add one in QEMU with: -nic user,model=e1000 (or model=rtl8139, or model=virtio-net-pci)");
-        term_print("  Wi-Fi: no Wi-Fi radio is available on this network card.");
+        term_print("  Wi-Fi: type wifi for the Wi-Fi probe status. No Wi-Fi connection yet.");
         return;
     }
     term_printf("  Ethernet    %s (real PCI driver)", net_nic_name());
@@ -440,7 +440,7 @@ static void cmd_sysinfo(void) {
     term_printf("  Filesystem  RealFS, %d files, %u bytes used", fs_total_files(), fs_used_bytes());
     term_printf("  Network     %s  %s", net_link_text(), net_ip_text());
     term_printf("  USB storage %s", usb_msc_present() ? usb_msc_name() : "none");
-    term_printf("  RealScript  runtime in ROM, examples in /examples (%s)", cfg_get("rsver", "1.15.4"));
+    term_printf("  RealScript  2D/3D engine in ROM, examples in /examples (%s)", cfg_get("rsver", "1.15.4"));
     term_printf("  Uptime      %u seconds", g_ticks_100 / 100);
 }
 static void cmd_neofetch(void) {
@@ -673,9 +673,9 @@ void term_exec(const char *linein) {
             else if (argc >= 2 && streq(argv[1], "scan") || argc >= 2 && streq(argv[1], "list")) wifi_cli_list();
             else if (argc >= 2 && streq(argv[1], "off") || argc >= 2 && streq(argv[1], "disable")) wifi_cli_off();
             else if (argc >= 2 && streq(argv[1], "help")) {
-                term_print("Use: wifi                show the real Wi-Fi card found by PCI scan");
-                term_print("     wifi scan           explain that there is no Wi-Fi driver");
-                term_print("     wifi status         show the Wi-Fi card and real Ethernet state");
+                term_print("Use: wifi                show the Wi-Fi card and Wi-Fi probe drivers");
+                term_print("     wifi scan           show why Wi-Fi scan is not available");
+                term_print("     wifi status         show the Wi-Fi card, probe drivers and Ethernet state");
                 term_print("     wifi off            no fake adapter: nothing to turn off");
             } else if (cap_on) {
                 wifi_cli_status();
@@ -763,8 +763,8 @@ void term_exec(const char *linein) {
             if (streq(c, "realscript")) {
                 if (argc >= 3 && streq(argv[2], "run")) f = argv[1];
                 else if (argc >= 2 && streq(argv[1], "help")) {
-                    term_print("realscript <file.rs> run   run a RealScript app");
-                    term_print("UI apps open full screen and close the terminal while they run.");
+                    term_print("realscript <file.rs> run   run a RealScript app or game");
+                    term_print("2D and 3D drawing, pages and input work. Esc closes UI apps.");
                 }
                 else if (argc >= 2) f = argv[1];
             } else if (argc >= 2) f = argv[1];
@@ -774,7 +774,7 @@ void term_exec(const char *linein) {
                 ksnprintf(cmd, sizeof(cmd), "python %s", f);
                 term_exec(cmd);
             } else if (g_drive == 0 && !fs_exists(f)) term_printf("I cannot find '%s'.", f);
-            else if (ends_with(f, ".rsp")) term_print("ROS runs .rs apps. Studio .rsp projects run with the RealScript engine on Windows/Linux.");
+            else if (ends_with(f, ".rsp")) term_print("ROS runs .rs files with its RealScript engine. Studio .rsp scene projects are not supported.");
             else {
                 term_full_redraw();
                 ros_run_file(f);
@@ -829,7 +829,7 @@ void term_exec(const char *linein) {
             term_printf("%02d:%02d:%02d", hh, mm, ss);
         }
         else if (streq(c, "uname")) term_printf("%s %s i686 native (%s)", ROS_NAME, ROS_VERSION, ROS_KERNEL);
-        else if (streq(c, "version")) term_printf("%s %s (RealScript runtime in ROM, Python subset 1.0)", ROS_NAME, ROS_VERSION);
+        else if (streq(c, "version")) term_printf("%s %s (RealScript 2D/3D engine in ROM, Python subset 1.0)", ROS_NAME, ROS_VERSION);
         else if (streq(c, "sysinfo")) cmd_sysinfo();
         else if (streq(c, "neofetch")) cmd_neofetch();
         else if (streq(c, "free") || streq(c, "mem")) {

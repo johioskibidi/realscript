@@ -184,6 +184,18 @@ void *krealloc(void *p, u32 n) {
     return np;
 }
 
+/* 64-bit divide helper for the freestanding -Os build (no libgcc). */
+u64 __udivdi3(u64 n, u64 d) {
+    u64 q = 0, r = 0;
+    int i;
+    if (!d) return 0;
+    for (i = 63; i >= 0; i--) {
+        r = (r << 1) | ((n >> i) & 1ULL);
+        if (r >= d) { r -= d; q |= 1ULL << i; }
+    }
+    return q;
+}
+
 /* ---------- formatting ---------- */
 static void fmt_out(char *out, int cap, int *pos, const char *s, int len) {
     int i;
