@@ -85,6 +85,7 @@ void mediatek_wifi_probe(void) {
             mt_reg = mt_mmio_r(MT_MISC);
             if (mt_reg == 0xFFFFFFFFu) { mt_err = "MMIO read failed"; return; }
             mt_ok = 1;
+            wifi_fw_stage_rel(mt_fw);
             return;
         }
     }

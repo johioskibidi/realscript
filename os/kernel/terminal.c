@@ -395,7 +395,7 @@ static void cmd_netinfo(void) {
     if (!ok) {
         term_print("  Network card: none found. Supported: Intel e1000/e1000e, Realtek RTL8139, virtio-net.");
         term_print("  Add one in QEMU with: -nic user,model=e1000 (or model=rtl8139, or model=virtio-net-pci)");
-        term_print("  Wi-Fi: type wifi for the Wi-Fi probe status. No Wi-Fi connection yet.");
+        term_print("  Wi-Fi: type wifi for the probe status and wifi firmware for firmware files. No connection yet.");
         return;
     }
     term_printf("  Ethernet    %s (real PCI driver)", net_nic_name());
@@ -672,10 +672,12 @@ void term_exec(const char *linein) {
             if (argc >= 2 && streq(argv[1], "status")) wifi_cli_status();
             else if (argc >= 2 && streq(argv[1], "scan") || argc >= 2 && streq(argv[1], "list")) wifi_cli_list();
             else if (argc >= 2 && streq(argv[1], "off") || argc >= 2 && streq(argv[1], "disable")) wifi_cli_off();
+            else if (argc >= 2 && streq(argv[1], "firmware") || argc >= 2 && streq(argv[1], "fw")) wifi_cli_firmware();
             else if (argc >= 2 && streq(argv[1], "help")) {
                 term_print("Use: wifi                show the Wi-Fi card and Wi-Fi probe drivers");
                 term_print("     wifi scan           show why Wi-Fi scan is not available");
                 term_print("     wifi status         show the Wi-Fi card, probe drivers and Ethernet state");
+                term_print("     wifi firmware       list firmware files in the image and staging state");
                 term_print("     wifi off            no fake adapter: nothing to turn off");
             } else if (cap_on) {
                 wifi_cli_status();

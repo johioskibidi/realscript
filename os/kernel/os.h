@@ -463,5 +463,18 @@ const char *marvell_wifi_hw_line(void);
 const char *marvell_wifi_status(void);
 const char *marvell_wifi_firmware_name(void);
 
+/* Wi-Fi firmware staging: reads a firmware file into RAM, no card upload yet */
+void wifi_fw_reset(void);
+void wifi_fw_unload(void);
+int wifi_fw_stage(const char *path);
+int wifi_fw_stage_rel(const char *rel);
+int wifi_fw_check_file(const char *path, char *out, int cap);
+int wifi_fw_staged(void);
+int wifi_fw_failed(void);
+u32 wifi_fw_size(void);
+const char *wifi_fw_path_name(void);
+const char *wifi_fw_info_line(void);
+void wifi_cli_firmware(void);
+
 #endif
 

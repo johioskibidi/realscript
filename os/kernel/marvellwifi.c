@@ -75,6 +75,7 @@ void marvell_wifi_probe(void) {
             mv_reg = mv_mmio_r(MV_REG0);
             if (mv_reg == 0xFFFFFFFFu) { mv_err = "MMIO read failed"; return; }
             mv_ok = 1;
+            wifi_fw_stage_rel(mv_fw);
             return;
         }
     }

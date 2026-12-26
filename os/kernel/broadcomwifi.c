@@ -85,6 +85,7 @@ void broadcom_wifi_probe(void) {
             bc_reg = bc_mmio_r(BC_REG0);
             if (bc_reg == 0xFFFFFFFFu) { bc_err = "MMIO read failed"; return; }
             bc_ok = 1;
+            wifi_fw_stage_rel(bc_fw);
             return;
         }
     }

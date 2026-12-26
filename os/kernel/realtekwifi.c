@@ -89,6 +89,7 @@ void realtek_wifi_probe(void) {
             rw_reg = rw_mmio_r(RT_SYS_CFG);
             if (rw_reg == 0xFFFFFFFFu) { rw_err = "MMIO read failed"; return; }
             rw_ok = 1;
+            wifi_fw_stage_rel(rw_fw);
             return;
         }
     }
@@ -101,7 +102,7 @@ const char *realtek_wifi_firmware_name(void) { return rw_fw; }
 const char *realtek_wifi_status(void) {
     if (!rw_present) return "no Realtek Wi-Fi card found";
     if (!rw_ok) return rw_err ? rw_err : "probe failed";
-    return "probe only: firmware not loaded, no scan, no connection";
+    return "probe only: no firmware upload, no scan, no connection";
 }
 const char *realtek_wifi_hw_line(void) {
     static char b[180];

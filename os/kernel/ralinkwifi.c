@@ -93,6 +93,7 @@ void ralink_wifi_probe(void) {
             ra_reg = ra_mmio_r(RA_REG0);
             if (ra_reg == 0xFFFFFFFFu) { ra_err = "MMIO read failed"; return; }
             ra_ok = 1;
+            wifi_fw_stage_rel(ra_fw);
             return;
         }
     }

@@ -130,6 +130,7 @@ void intel_wifi_probe(void) {
             iw_rf = iw_mmio_r(CSR_HW_RF_ID);
             if (iw_rev == 0xFFFFFFFFu) { iw_err = "MMIO read failed"; return; }
             iw_ok = 1;
+            wifi_fw_stage_rel(iw_fw);
             return;
         }
     }

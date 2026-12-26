@@ -114,7 +114,7 @@ Common commands:
 - `cat notes.txt` — show a text file
 - `edit notes.txt` — open the full screen text editor. Esc saves and closes.
 - `startbrowser /system/web/home.html` — open the full screen browser. Also `startbrowser http://example.com/` for a real web page. Without an argument it opens the RealOS network portal (`realscript://welcome.ros`).
-- `wifi` — scan PCI for a real Wi-Fi card and show its name. The Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores do a PCI/MMIO probe only: no firmware load, no scan list, no WPA, no connection, and no fake networks. Also `wifi scan`, `wifi status`, `wifi off`.
+- `wifi` — scan PCI for a real Wi-Fi card and show its name. The Intel, Realtek, Qualcomm Atheros/Qualcomm, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores do a PCI/MMIO probe and firmware file staging only: no firmware upload to the card, no scan list, no WPA, no connection, and no fake networks. Also `wifi scan`, `wifi status`, `wifi firmware`, `wifi off`.
 - `realscript /examples/snake.rs run` — run a RealScript app. UI apps close the terminal and draw full screen; Esc returns to the terminal.
 - `dos start example.exe` — run a DOS program from the current folder (use `cd dosgames` first). F12 exits.
 - `switchdrive D`, `switchdrive R` — switch between the R: RealOS drive and the D: USB drive
@@ -156,10 +156,14 @@ and BROWSE switch to drive D:, DIAGNOSTICS shows the USB info.
   show **no fake networks**. It scans the PCI bus for a real Wi-Fi card (class
   `0x0280`) and, for Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom,
   Ralink and Marvell cards, enables the device and reads hardware ID registers.
-  It does **not** load firmware, start the radio, scan, or connect with
-  WPA2/WPA3. Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and
-  Marvell firmware files are not in this image. USB Wi-Fi cards are not
-  supported. `wifi scan`, `wifi status` and `wifi off` work from the terminal
+  It does **not** upload firmware to the card, start the radio, scan, or
+  connect with WPA2/WPA3. All probe cores try to load their firmware file from
+  `/system/firmware` into RAM and check its header (`wifi firmware` shows
+  this), but none uploads it to the card yet. The image has the Realtek
+  RTL8192CE firmware files (`/system/firmware/rtlwifi/rtl8192cfw.bin` and
+  `rtl8192cfwU.bin`); other vendor firmware files are not in this image.
+  Qualcomm Wi-Fi 6/7 cards (vendor `17cb`) are also matched. USB Wi-Fi cards
+  are not supported. `wifi scan`, `wifi status` and `wifi off` work from the terminal
   and over SSH and give the same honest status. Use the Ethernet port for real
   network access.
 - Browser: `startbrowser` opens the RealScript Browser v2.1 window with the
@@ -264,7 +268,7 @@ waits until the download ends or fails (30 s timeout, 8 MB limit).
 
 ## Honest limits
 
-- **Wi-Fi:** ROS 1.0.0 has no complete Wi-Fi connection support and **no fake Wi-Fi networks**. The Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores are probe-only: `wifi` scans PCI (class `0x0280`), reads Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell hardware ID registers, and reports that firmware is not loaded and that there is no scan, association, or WPA/WPA2/WPA3. USB Wi-Fi cards are not supported (PCI cards only). Use Ethernet for real network access.
+- **Wi-Fi:** ROS 1.0.0 has no complete Wi-Fi connection support and **no fake Wi-Fi networks**. The Intel, Realtek, Qualcomm Atheros, MediaTek, Broadcom, Ralink and Marvell Wi-Fi driver cores are probe-only: `wifi` scans PCI (class `0x0280`), reads hardware ID registers, and reports that firmware is not uploaded and that there is no scan, association, or WPA/WPA2/WPA3. All probe cores try to stage a firmware file from `/system/firmware` in RAM; the image has the Realtek RTL8192CE files, and no firmware is uploaded to the card. USB Wi-Fi cards are not supported (PCI cards only). Use Ethernet for real network access.
 - **Ethernet:** real drivers for Intel e1000/e1000e (including Intel 82579LM IDs used in the HP ProBook 6460b), Realtek RTL8139 and virtio-net, with a real DHCP client.
 - **USB storage:** read only. FAT12/16/32 only. USB keyboard and mouse are not
   supported (PS/2 is used).

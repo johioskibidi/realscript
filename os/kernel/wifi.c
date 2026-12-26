@@ -20,7 +20,6 @@ static u32 pci_read32(u8 dev, u8 fn, u8 off) {
 /* Probe core accessors: Intel, Realtek, Atheros, MediaTek, Broadcom, Ralink, Marvell. */
 static int probe_present(void) { return intel_wifi_present() || realtek_wifi_present() || atheros_wifi_present() || mediatek_wifi_present() || broadcom_wifi_present() || ralink_wifi_present() || marvell_wifi_present(); }
 static int probe_is_intel(void) { return intel_wifi_present(); }
-static int probe_is_realtek(void) { return realtek_wifi_present(); }
 static int probe_ok(void) {
     if (intel_wifi_present()) return intel_wifi_probe_ok();
     if (realtek_wifi_present()) return realtek_wifi_probe_ok();
@@ -43,7 +42,7 @@ static const char *probe_name(void) {
 }
 static const char *probe_brand(void) {
     if (probe_is_intel()) return "Intel";
-    if (probe_is_realtek()) return "Realtek";
+    if (realtek_wifi_present()) return "Realtek";
     if (atheros_wifi_present()) return "Qualcomm Atheros";
     if (mediatek_wifi_present()) return "MediaTek";
     if (broadcom_wifi_present()) return "Broadcom";
@@ -77,9 +76,19 @@ static const char *wifi_vendor(u16 ven) {
     case 0x14E4: return "Broadcom";
     case 0x10EC: return "Realtek";
     case 0x168C: return "Qualcomm Atheros";
+    case 0x17CB: return "Qualcomm";
     case 0x1814: return "Ralink";
     case 0x14C3: return "MediaTek";
     case 0x11AB: return "Marvell";
+    case 0x104C: return "Texas Instruments";
+    case 0x1106: return "VIA";
+    case 0x1260: return "Intersil";
+    case 0x1137: return "Cisco";
+    case 0x17F7: return "Airgo";
+    case 0x1B9A: return "Quantenna";
+    case 0x1AE9: return "Wilocity";
+    case 0x1114: return "Atmel";
+    case 0x0ACE: return "ZyDAS";
     default: return "PCI";
     }
 }
@@ -109,7 +118,7 @@ static void wifi_scan(void) {
                 ksnprintf(hw_name, sizeof(hw_name), "%s [%x:%x]", realtek_wifi_name(), (u32)ven, (u32)did);
                 return;
             }
-            if (ven == 0x168C && atheros_wifi_present()) {
+            if ((ven == 0x168C || ven == 0x17CB) && atheros_wifi_present()) {
                 hw_found = 1; hw_ven = ven; hw_dev = did;
                 ksnprintf(hw_name, sizeof(hw_name), "%s [%x:%x]", atheros_wifi_name(), (u32)ven, (u32)did);
                 return;
@@ -148,7 +157,7 @@ static void wifi_scan(void) {
     }
 }
 
-void wifi_init(void) { intel_wifi_probe(); realtek_wifi_probe(); atheros_wifi_probe(); mediatek_wifi_probe(); broadcom_wifi_probe(); ralink_wifi_probe(); marvell_wifi_probe(); wifi_scan(); }
+void wifi_init(void) { wifi_fw_reset(); intel_wifi_probe(); realtek_wifi_probe(); atheros_wifi_probe(); mediatek_wifi_probe(); broadcom_wifi_probe(); ralink_wifi_probe(); marvell_wifi_probe(); wifi_scan(); }
 int wifi_hw_present(void) { return hw_found || probe_present(); }
 const char *wifi_hw_name(void) {
     if (hw_found) return hw_name;
@@ -164,9 +173,15 @@ const char *wifi_short_status(void) {
 }
 const char *wifi_status_line(void) {
     static char b[220];
-    if (probe_present())
-        ksnprintf(b, sizeof(b), "%s: %s driver %s. No firmware loaded, no 802.11 or WPA2 connection.",
-                  probe_name(), probe_brand(), probe_ok() ? "probe OK" : "probe FAILED");
+    if (probe_present()) {
+        if (wifi_fw_staged())
+            ksnprintf(b, sizeof(b), "%s: %s driver probe OK. Firmware file staged in RAM (not uploaded). No scan or WPA2 connection.", probe_name(), probe_brand());
+        else if (wifi_fw_failed())
+            ksnprintf(b, sizeof(b), "%s: %s driver probe OK. Firmware %s. No scan or WPA2 connection.", probe_name(), probe_brand(), wifi_fw_info_line());
+        else
+            ksnprintf(b, sizeof(b), "%s: %s driver %s. No firmware upload, no 802.11 or WPA2 connection.",
+                      probe_name(), probe_brand(), probe_ok() ? "probe OK" : "probe FAILED");
+    }
     else if (hw_found)
         ksnprintf(b, sizeof(b), "%s found, but ROS has no driver for this card. Use Ethernet.", hw_name);
     else
@@ -182,8 +197,17 @@ void wifi_cli_status(void) {
     if (probe_present()) {
         term_printf("  Driver      %s Wi-Fi core: %s.", probe_brand(), probe_ok() ? "PCI probe OK" : "PCI probe FAILED");
         term_printf("  Hardware    %s", probe_hw_line());
-        term_printf("  Firmware    NOT loaded. Needs %s", probe_fw());
-        term_print("  Connection  No firmware, no scan, no WPA2. No fake networks.");
+        if (wifi_fw_staged()) {
+            term_printf("  Firmware    %s (staged in RAM)", wifi_fw_info_line());
+            term_print("  Upload      NOT uploaded to the card. Upload, scan and WPA2 are next.");
+        } else if (wifi_fw_failed()) {
+            term_printf("  Firmware    %s", wifi_fw_info_line());
+            term_print("  Upload      NOT uploaded to the card. No scan, no WPA2.");
+        } else {
+            term_printf("  Firmware    NOT loaded. Needs %s", probe_fw());
+            term_print("  Upload      NOT implemented. No scan, no WPA2.");
+        }
+        term_print("  Connection  No firmware upload, no scan, no WPA2. No fake networks.");
     } else {
         term_print("  Driver      NONE for this card. No scan, no WPA2.");
     }
@@ -201,6 +225,33 @@ void wifi_cli_list(void) {
     else
         term_print("  Scan is not available: ROS has no driver for this Wi-Fi card.");
     term_print("  No fake networks are shown. Use Ethernet (type netinfo).");
+}
+
+void wifi_cli_firmware(void) {
+    struct FsEntry ents[16];
+    int n, i;
+    term_print_col("ROS (RealOS) Wi-Fi firmware", 0x7FE6EA);
+    term_print("  Files in /system/firmware/rtlwifi:");
+    n = fs_list("/system/firmware/rtlwifi", ents, 16);
+    if (n <= 0) term_print("    (none)");
+    for (i = 0; i < n; i++) {
+        if (ents[i].isdir) continue;
+        term_printf("    %s  %u bytes", ents[i].name, (u32)ents[i].size);
+        if (ends_with(ents[i].name, ".bin")) {
+            char fp[128], msg[160];
+            ksnprintf(fp, sizeof(fp), "/system/firmware/rtlwifi/%s", ents[i].name);
+            if (wifi_fw_check_file(fp, msg, sizeof(msg))) term_printf("      Check: %s", msg);
+            else term_printf("      Check: FAILED %s", msg);
+        }
+    }
+    if (wifi_fw_staged())
+        term_printf("  Staged      %s", wifi_fw_info_line());
+    else if (wifi_fw_failed())
+        term_printf("  Staged      FAILED: %s", wifi_fw_info_line());
+    else
+        term_print("  Staged      none (a supported card must be found first)");
+    term_print("  Note        Staged means loaded into RAM only. It is NOT uploaded to the card.");
+    term_print("  Connection  No scan, no WPA2, no connection yet. No fake networks.");
 }
 
 void wifi_cli_off(void) {
@@ -226,10 +277,13 @@ static void wifi_draw_ui(void) {
         ksnprintf(b, sizeof(b), "Found: %s", wifi_hw_name());
         gfx_text(48, 154, b, 1, white);
         if (probe_present()) {
-            ksnprintf(b, sizeof(b), "%s driver: %s. Probe only, no firmware load.",
+            ksnprintf(b, sizeof(b), "%s driver: %s. Probe only, no firmware upload.",
                       probe_brand(), probe_ok() ? "PCI probe OK" : "PCI probe FAILED");
             gfx_text(48, 184, b, 1, white);
-            ksnprintf(b, sizeof(b), "Firmware: %s (NOT loaded)", probe_fw());
+            if (wifi_fw_staged())
+                ksnprintf(b, sizeof(b), "Firmware file staged in RAM (NOT uploaded): %s", wifi_fw_path_name());
+            else
+                ksnprintf(b, sizeof(b), "Firmware: %s (NOT uploaded)", probe_fw());
             gfx_text(48, 210, b, 1, dim);
         } else {
             gfx_text(48, 184, "Driver: NONE for this card. Scan and WPA2 are not available.", 1, white);

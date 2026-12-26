@@ -11,9 +11,9 @@
 
 struct AwModel { u16 dev; const char *name; const char *fw; };
 static const struct AwModel aw_models[] = {
-    { 0x1104, "Qualcomm Atheros QCN9074", "ath11k/QCN9074/hw1.0/amss.bin" },
-    { 0x1103, "Qualcomm Atheros WCN6855", "ath11k/WCN6855/hw2.0/amss.bin" },
-    { 0x1101, "Qualcomm Atheros QCA6390", "ath11k/QCA6390/hw2.0/amss.bin" },
+    { 0x1104, "Qualcomm QCN9074", "ath11k/QCN9074/hw1.0/amss.bin" },
+    { 0x1103, "Qualcomm WCN6855", "ath11k/WCN6855/hw2.0/amss.bin" },
+    { 0x1101, "Qualcomm QCA6390", "ath11k/QCA6390/hw2.0/amss.bin" },
     { 0x0056, "Qualcomm Atheros QCA9888", "ath10k/QCA9888/hw2.0/firmware-5.bin" },
     { 0x0046, "Qualcomm Atheros QCA9984", "ath10k/QCA9984/hw1.0/firmware-5.bin" },
     { 0x0042, "Qualcomm Atheros QCA9377", "ath10k/QCA9377/hw1.0/firmware-5.bin" },
@@ -36,7 +36,7 @@ static const struct AwModel aw_models[] = {
 };
 
 static int aw_present, aw_ok;
-static u16 aw_dev, aw_subven, aw_subdev;
+static u16 aw_ven, aw_dev, aw_subven, aw_subdev;
 static u8 aw_devno, aw_fn, aw_rev;
 static u32 aw_bar, aw_srev, aw_cmd;
 static const char *aw_name = "Qualcomm Atheros Wi-Fi card";
@@ -57,7 +57,7 @@ static u32 aw_mmio_r(u32 reg) { return *(volatile u32 *)(aw_bar + reg); }
 
 void atheros_wifi_probe(void) {
     int dev, fn;
-    aw_present = 0; aw_ok = 0; aw_err = 0; aw_bar = 0; aw_srev = 0; aw_rev = 0;
+    aw_present = 0; aw_ok = 0; aw_err = 0; aw_bar = 0; aw_srev = 0; aw_rev = 0; aw_ven = 0;
     aw_name = "Qualcomm Atheros Wi-Fi card";
     aw_fw = "model-specific Qualcomm Atheros Wi-Fi firmware";
     for (dev = 0; dev < 32; dev++) {
@@ -69,9 +69,10 @@ void atheros_wifi_probe(void) {
             if (id == 0xFFFFFFFFu) continue;
             ven = (u16)(id & 0xFFFF); did = (u16)(id >> 16);
             cls = aw_cfg_r((u8)dev, (u8)fn, 0x08);
-            if (ven != 0x168C || ((cls >> 24) & 0xFF) != 0x02 || ((cls >> 16) & 0xFF) != 0x80) continue;
+            if ((ven != 0x168C && ven != 0x17CB) || ((cls >> 24) & 0xFF) != 0x02 || ((cls >> 16) & 0xFF) != 0x80) continue;
             aw_present = 1;
-            aw_dev = did; aw_devno = (u8)dev; aw_fn = (u8)fn;
+            aw_ven = ven; aw_dev = did; aw_devno = (u8)dev; aw_fn = (u8)fn;
+            aw_name = (ven == 0x17CB) ? "Qualcomm Wi-Fi card" : "Qualcomm Atheros Wi-Fi card";
             aw_rev = (u8)(cls & 0xFF);
             aw_subven = (u16)(aw_cfg_r((u8)dev, (u8)fn, 0x2C) & 0xFFFF);
             aw_subdev = (u16)(aw_cfg_r((u8)dev, (u8)fn, 0x2C) >> 16);
@@ -93,6 +94,7 @@ void atheros_wifi_probe(void) {
             aw_srev = aw_mmio_r(AR_SREV);
             if (aw_srev == 0xFFFFFFFFu) { aw_err = "MMIO read failed"; return; }
             aw_ok = 1;
+            wifi_fw_stage_rel(aw_fw);
             return;
         }
     }
@@ -111,11 +113,11 @@ const char *atheros_wifi_hw_line(void) {
     static char b[180];
     if (!aw_present) return "none";
     if (!aw_ok)
-        ksnprintf(b, sizeof(b), "%s [168c:%x] PCI 0:%u.%u, probe failed: %s",
-                  aw_name, (u32)aw_dev, (u32)aw_devno, (u32)aw_fn, aw_err ? aw_err : "unknown");
+        ksnprintf(b, sizeof(b), "%s [%x:%x] PCI 0:%u.%u, probe failed: %s",
+                  aw_name, (u32)aw_ven, (u32)aw_dev, (u32)aw_devno, (u32)aw_fn, aw_err ? aw_err : "unknown");
     else
-        ksnprintf(b, sizeof(b), "%s [168c:%x] PCI 0:%u.%u, BAR0 0x%x, rev 0x%x, AR_SREV 0x%x, sub %x:%x",
-                  aw_name, (u32)aw_dev, (u32)aw_devno, (u32)aw_fn, aw_bar, (u32)aw_rev, aw_srev,
+        ksnprintf(b, sizeof(b), "%s [%x:%x] PCI 0:%u.%u, BAR0 0x%x, rev 0x%x, AR_SREV 0x%x, sub %x:%x",
+                  aw_name, (u32)aw_ven, (u32)aw_dev, (u32)aw_devno, (u32)aw_fn, aw_bar, (u32)aw_rev, aw_srev,
                   (u32)aw_subven, (u32)aw_subdev);
     return b;
 }
